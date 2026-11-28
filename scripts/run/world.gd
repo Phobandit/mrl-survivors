@@ -245,11 +245,16 @@ func _pick_type(strongest: bool = false) -> String:
 
 
 func _hp_mult() -> float:
-	return float(stage["hp_mult"]) * (1.0 + time / float(stage["hp_growth"]))
+	return float(stage["hp_mult"]) * (1.0 + time / float(stage["hp_growth"])) * GameData.ENEMY_HP_SCALE
+
+
+## Early-run spawn damping: SPAWN_RAMP_START at 0:00, rising linearly to 1.0 at SPAWN_RAMP_TIME.
+func _spawn_ramp() -> float:
+	return lerpf(GameData.SPAWN_RAMP_START, 1.0, clampf(time / GameData.SPAWN_RAMP_TIME, 0.0, 1.0))
 
 
 func _update_spawning(delta: float) -> void:
-	var rate := (1.0 + time / 16.0) * float(stage["spawn_mult"])  # enemies per second
+	var rate := (1.0 + time / 16.0) * float(stage["spawn_mult"]) * _spawn_ramp()  # enemies per second
 	if boss_spawned:
 		rate = (1.0 + GameData.RUN_LENGTH / 16.0) * float(stage["spawn_mult"]) * float(boss_def["spawn_rate_mult"])
 	spawn_acc += rate * delta
@@ -269,7 +274,7 @@ func _update_spawning(delta: float) -> void:
 
 
 func _spawn_swarm() -> void:
-	var n := 14 + int(time / 15.0)
+	var n := maxi(4, roundi((14 + int(time / 15.0)) * _spawn_ramp()))
 	var type_id := _pick_type()
 	var r := _spawn_radius() * 0.85
 	for i in n:

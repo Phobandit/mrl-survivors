@@ -5,7 +5,7 @@ extends Node
 signal changed
 
 const SAVE_PATH := "user://save.json"
-const STARTER_HERO := "wren"
+const STARTER_HERO := "vixen"
 
 var crystals := 0
 var heroes: Dictionary = {}  # hero id -> copies owned

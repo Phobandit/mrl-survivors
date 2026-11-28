@@ -5,6 +5,13 @@ extends Node
 const RUN_LENGTH := 600.0  # seconds until the boss appears; defeating it wins the run
 const VICTORY_BONUS := 200  # crystals for defeating the boss
 
+# Spawn ramp: enemy spawning starts at SPAWN_RAMP_START of full rate and rises linearly to
+# full rate at SPAWN_RAMP_TIME seconds. Applies to the steady spawns and swarm sizes.
+const SPAWN_RAMP_START := 0.25
+const SPAWN_RAMP_TIME := 480.0  # 8 minutes
+# Global HP scale for non-boss enemies (regular, elite, champion, nests). Bosses are unaffected.
+const ENEMY_HP_SCALE := 0.7
+
 # --- Gacha tuning -----------------------------------------------------------
 const RARITY_NAMES := ["R", "SR", "SSR"]
 const MAX_COPIES := 6         # heroes: first copy + 5 rank-ups
