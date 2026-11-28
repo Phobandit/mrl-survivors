@@ -275,7 +275,33 @@ func add_weapon(id: String) -> void:
 
 # --- Level-up choices ------------------------------------------------------------
 
-func get_upgrade_options(n: int = 3) -> Array:
+## Rolls n level-up cards. `exclude` = option keys (option_key) already on screen, so a
+## refilled slot never repeats a card. Banished cards (Banish Seal) never appear.
+func get_upgrade_options(n: int = 3, exclude: Array = []) -> Array:
+	var opts: Array = []
+	for o in _candidate_options():
+		if not option_key(o) in exclude:
+			opts.append(o)
+	# Each slot is either a weapon/passive upgrade or (by chance, or when nothing else is
+	# left) a generic stat trait with a rolled rarity tier. No repeated generic stat per menu.
+	opts.shuffle()
+	var result: Array = []
+	var used_generic := {}
+	for o in exclude:
+		if o.begins_with("generic:"):
+			used_generic[o.trim_prefix("generic:")] = true
+	for i in n:
+		var generic := _roll_generic(used_generic) if opts.is_empty() or randf() < GameData.GENERIC_TRAIT_CHANCE else {}
+		if not generic.is_empty():
+			result.append(generic)
+		elif not opts.is_empty():
+			result.append(opts.pop_back())
+		# else: nothing left to offer (everything maxed or banished), so the menu is shorter
+	return result
+
+
+## Every weapon / passive card that could be offered now (no generic traits), banishes removed.
+func _candidate_options() -> Array:
 	var opts: Array = []
 	for wid in weapons:
 		var w = weapons[wid]
@@ -284,33 +310,94 @@ func get_upgrade_options(n: int = 3) -> Array:
 			# Every 3rd level is a trait level: offered as a "Weapon Trait" that opens a choice.
 			opts.append({"kind": "trait" if GameData.is_trait_level(next) else "weapon", "id": wid, "level": next})
 	for wid in GameData.WEAPONS:
-		if not weapons.has(wid) and has_slot_for(wid):
+		if not weapons.has(wid) and has_slot_for(wid) and not banished.has("weapon:" + wid):
 			opts.append({"kind": "weapon", "id": wid, "level": 1})
 	for pid in passives:
-		if passives[pid] < GameData.PASSIVES[pid]["max"]:
+		if passives[pid] < GameData.PASSIVES[pid]["max"] and not banished.has("passive:" + pid):
 			opts.append({"kind": "passive", "id": pid, "level": passives[pid] + 1})
 	if passives.size() < MAX_PASSIVES:
 		for pid in GameData.PASSIVES:
-			if not passives.has(pid):
+			if not passives.has(pid) and not banished.has("passive:" + pid):
 				opts.append({"kind": "passive", "id": pid, "level": 1})
-	# Each slot is either a weapon/passive upgrade or (by chance, or when nothing else is
-	# left) a generic stat trait with a rolled rarity tier. No repeated generic stat per menu.
-	opts.shuffle()
-	var result: Array = []
-	var used_generic := {}
-	for i in n:
-		if opts.is_empty() or randf() < GameData.GENERIC_TRAIT_CHANCE:
-			result.append(_roll_generic(used_generic))
-		else:
-			result.append(opts.pop_back())
-	return result
+	return opts
 
 
+## A generic trait card, or {} when every generic stat is used in this menu or banished.
 func _roll_generic(used: Dictionary) -> Dictionary:
-	var ids: Array = GameData.GENERIC_TRAITS.keys().filter(func(k): return not used.has(k))
+	var ids: Array = GameData.GENERIC_TRAITS.keys().filter(func(k): return not used.has(k) and not banished.has("generic:" + k))
+	if ids.is_empty():
+		return {}
 	var id: String = ids.pick_random()
 	used[id] = true
 	return {"kind": "generic", "id": id, "tier": GameData.roll_generic_tier()}
+
+
+## True if a level-up menu could show at least one card right now.
+func has_any_option() -> bool:
+	if not _candidate_options().is_empty():
+		return true
+	for k in GameData.GENERIC_TRAITS:
+		if not banished.has("generic:" + k):
+			return true
+	return false
+
+
+## What a card is, for banishing and de-duplication: "generic:might", "passive:power",
+## "weapon:rapier" (a new weapon or a level of one), "trait:rifle" (a weapon trait fork).
+static func option_key(o: Dictionary) -> String:
+	return "%s:%s" % [o["kind"], o["id"]]
+
+
+# --- Workshop consumables (Banish Seal, Echo Charm) ------------------------------------
+# Banishing removes the natural unit behind a card for the rest of the run: a generic trait
+# with all its tiers, a passive with all its levels, or a weapon you don't hold. Levels and
+# trait forks of weapons you hold are the game's required progression: never banishable.
+
+var banished := {}  # option_key -> true, for this run only (never saved)
+
+
+## [can_banish, reason when not]
+func banish_check(o: Dictionary) -> Array:
+	match o["kind"]:
+		"trait":
+			return [false, "Weapon trait forks are part of the weapon's progression and can't be banished."]
+		"weapon":
+			if weapons.has(o["id"]):
+				return [false, "Levels of a weapon you carry can't be banished."]
+			return [true, "Banish %s: it won't be offered again this run." % GameData.WEAPONS[o["id"]]["name"]]
+		"passive":
+			return [true, "Banish %s and all its levels for the rest of this run." % GameData.PASSIVES[o["id"]]["name"]]
+		"generic":
+			return [true, "Banish %s and all its tiers for the rest of this run." % GameData.GENERIC_TRAITS[o["id"]]["name"]]
+	return [false, "This card can't be banished."]
+
+
+func banish(o: Dictionary) -> void:
+	banished[option_key(o)] = true
+
+
+## [can_echo, reason when not]. Echo applies a card twice, so it needs room for two steps.
+func echo_check(o: Dictionary) -> Array:
+	match o["kind"]:
+		"trait":
+			return [false, "A weapon trait fork is a single permanent choice: it can't be taken twice."]
+		"weapon":
+			if int(o["level"]) == 1:
+				return [false, "A new weapon is a one-time unlock: it can't be taken twice."]
+			var after := int(o["level"]) + 1
+			if after > GameData.WEAPON_MAX_LEVEL:
+				return [false, "This weapon reaches its level cap (%d) with this pick." % GameData.WEAPON_MAX_LEVEL]
+			if GameData.is_trait_level(after):
+				return [false, "The level after this one is a trait fork, which needs its own choice."]
+			return [true, "Echo: %s gains two levels (to %d)." % [GameData.WEAPONS[o["id"]]["name"], after]]
+		"passive":
+			var after_p := int(o["level"]) + 1
+			if after_p > int(GameData.PASSIVES[o["id"]]["max"]):
+				return [false, "%s reaches its cap (level %d) with this pick." % [GameData.PASSIVES[o["id"]]["name"], int(GameData.PASSIVES[o["id"]]["max"])]]
+			return [true, "Echo: %s gains two levels (to %d)." % [GameData.PASSIVES[o["id"]]["name"], after_p]]
+		"generic":
+			return [true, "Echo: take %s twice." % GameData.GENERIC_TRAITS[o["id"]]["name"]]
+	return [false, "This card can't be echoed."]
 
 
 func apply_upgrade(o: Dictionary) -> void:

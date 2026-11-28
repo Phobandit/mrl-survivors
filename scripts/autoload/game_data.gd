@@ -42,6 +42,10 @@ var RARITY_COLORS := [Color("8fb3d9"), Color("c08cff"), Color("ffc94d")]
 # Currencies. Crystals are the basic currency (both Common banners share them); every
 # higher banner has its own: Sigils for hero banners, Keys for relic banners.
 const CURRENCY_ORDER := ["crystals", "silver_sigil", "gold_sigil", "silver_key", "gold_key"]
+# Materials: the town-upgrade resource, made by the Workshop. Rename it here (the id stays).
+const MATERIALS := "materials"
+const MATERIALS_NAME := "Materials"
+const TOWN_CURRENCIES := [MATERIALS]  # shown in Haven's wallet, not in the banner wallets
 const STARTER_TOKENS := {"silver_sigil": 3, "gold_sigil": 1, "silver_key": 3, "gold_key": 1}
 var CURRENCIES := {
 	"crystals": {"name": "Crystals", "plural": "Crystals", "color": Color("ff8ee6"), "source": "Earned from every run"},
@@ -49,6 +53,7 @@ var CURRENCIES := {
 	"gold_sigil": {"name": "Gold Sigil", "plural": "Gold Sigils", "color": Color("ffc94d"), "source": "Defeating the boss"},
 	"silver_key": {"name": "Silver Key", "plural": "Silver Keys", "color": Color("c9d3e3"), "source": "Elite chests and crystal clusters"},
 	"gold_key": {"name": "Gold Key", "plural": "Gold Keys", "color": Color("ffc94d"), "source": "Defeating the boss"},
+	MATERIALS: {"name": MATERIALS_NAME, "plural": MATERIALS_NAME, "color": Color("d9a066"), "source": "Made by the Workshop from crystals; pays for building upgrades in Haven"},
 }
 
 # How runs pay out the higher currencies.
@@ -405,29 +410,52 @@ const DODGE_TIME := 0.16       # dash duration
 const DODGE_GRACE := 0.1       # extra invulnerability after the dash ends
 
 # --- Haven (the home base) ----------------------------------------------------------------
-# A town reached from the main menu. Each building is a button that opens its own menu; for
-# now all five are placeholders. Buildings have levels (saved in Meta.base_levels), and each
-# level changes how the building looks. "screen" names a Main.show_<screen>() to open
-# instead of the placeholder panel, once that building gets a real menu. "x" is where it
-# stands across the town (0..1 of the screen width), "row" 0 = back, 1 = front.
+# A town reached from the main menu. Each building is a button that opens its own menu.
+# Buildings have levels (saved in Meta.base_levels), and each level changes how the building
+# looks. "screen" names a Main.show_<screen>() to open instead of the building's panel.
+# "x" is where it stands across the town (0..1 of the screen width), "row" 0 = back, 1 = front.
+# "upgrade_cost"[i] = Materials to go from level i+1 to i+2 (so [Lv1->2, Lv2->3]). What a level
+# does is up to the building: see Meta.building_upgraded and Meta.building_effect().
 const BASE_NAME := "Haven"
 const BASE_MAX_LEVEL := 3
+const BASE_UPGRADE_COST := [120, 300]
 var BASE_BUILDINGS := {
 	"armory": {"name": "Armory", "color": Color("d9614c"), "x": 0.12, "row": 1, "screen": "armory",
 		"blurb": "Racks of guns and a forge that never cools.",
-		"future": "Your relics and weapons."},
+		"future": "Your relics and weapons.", "upgrade_cost": BASE_UPGRADE_COST},
 	"barracks": {"name": "Barracks", "color": Color("5f9de0"), "x": 0.31, "row": 0, "screen": "barracks",
 		"blurb": "Bunks and a training yard for your heroes.",
-		"future": "Your heroes, and who fights next."},
+		"future": "Your heroes, and who fights next.", "upgrade_cost": BASE_UPGRADE_COST},
 	"parlor": {"name": "The Royal Parlor", "color": Color("a77bf0"), "x": 0.50, "row": 0, "screen": "gacha",
 		"blurb": "A columned mansion where royal guests are received.",
-		"future": "Summoning heroes and relics."},
+		"future": "Summoning heroes and relics.", "upgrade_cost": BASE_UPGRADE_COST},
 	"workshop": {"name": "Workshop", "color": Color("e3a845"), "x": 0.69, "row": 0, "screen": "",
 		"blurb": "Gears, smoke and half-built contraptions.",
-		"future": "Crafting relics and converting currencies."},
+		"future": "Turns crystals into Materials between runs, and crafts consumables for runs.", "upgrade_cost": BASE_UPGRADE_COST},
 	"watchtower": {"name": "Watchtower", "color": Color("6cc48a"), "x": 0.88, "row": 1, "screen": "",
 		"blurb": "A lookout over the dark beyond the walls.",
-		"future": "Stage intel, scouting and run modifiers."},
+		"future": "Stage intel, scouting and run modifiers.", "upgrade_cost": BASE_UPGRADE_COST},
+}
+
+# --- Workshop ------------------------------------------------------------------------------
+# Crystals deposited in the hopper are turned into Materials each time a run ends (win or
+# loss): up to WORKSHOP_THROUGHPUT crystals per run, at WORKSHOP_RATIO crystals per Material.
+# Index = Workshop level - 1. Only whole Materials are made; leftover crystals stay in the hopper.
+const WORKSHOP_THROUGHPUT := [200, 350, 500]
+const WORKSHOP_RATIO := [5, 4, 3]
+const HOPPER_STEPS := [100, 500]  # deposit buttons (plus "All")
+
+# Consumables, crafted in the Workshop and packed before a run (run_setup). Used on level-up
+# cards and Event Chests. "unlock" = Workshop level needed to craft it.
+const CONSUMABLE_CARRY_LIMIT := 3
+const CONSUMABLE_ORDER := ["reroll", "banish", "echo"]
+var CONSUMABLES := {
+	"reroll": {"name": "Reroll Token", "short": "Reroll", "unlock": 1, "cost": {"crystals": 150, MATERIALS: 5}, "color": Color("4fa8ff"),
+		"desc": "Replaces all the offered cards with a new roll."},
+	"banish": {"name": "Banish Seal", "short": "Banish", "unlock": 2, "cost": {"crystals": 250, MATERIALS: 10}, "color": Color("e0605a"),
+		"desc": "Removes a card's trait, passive or new weapon from the pool for the rest of the run. The offer refills that slot."},
+	"echo": {"name": "Echo Charm", "short": "Echo", "unlock": 3, "cost": {"crystals": 400, MATERIALS: 20}, "color": Color("c08cff"),
+		"desc": "Applies the chosen card twice."},
 }
 
 # --- Map events -----------------------------------------------------------------------

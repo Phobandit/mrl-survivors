@@ -358,6 +358,16 @@ func _weapon_tooltip(icon) -> Array:
 	return [WeaponIcon.color_of(wid), wd["name"], sub, rows, wd["desc"]]
 
 
+## 1200 -> "1,200"
+func _comma(v: int) -> String:
+	var s := str(absi(v))
+	var out := ""
+	while s.length() > 3:
+		out = "," + s.substr(s.length() - 3) + out
+		s = s.substr(0, s.length() - 3)
+	return ("-" if v < 0 else "") + s + out
+
+
 func _short_num(v: float) -> String:
 	if v >= 1000000.0:
 		return "%.2fM" % (v / 1000000.0)
@@ -605,23 +615,122 @@ func _close_modal() -> void:
 		modal = null
 	mode = ""
 	option_actions.clear()
+	card_banish.clear()
+	card_echo.clear()
+	reroll_action = null
 
 
-func show_level_up(options: Array) -> void:
+## quiet = redrawn after a Reroll or Banish (no level-up sound, no confirm grace reset).
+func show_level_up(options: Array, quiet: bool = false) -> void:
 	var from_trait := mode == "trait"  # coming back from the trait screen isn't a new level
 	var v := _open_modal(0.5)
-	if not from_trait:
+	if not from_trait and not quiet:
 		Sfx.play("level_up")
 	mode = "level"
 	v.add_child(UI.label("LEVEL UP!", 40, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 4))
-	v.add_child(UI.label("Choose an upgrade   (keys 1-%d)" % options.size(), 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	var hint := "Choose an upgrade   (keys 1-%d)" % options.size()
+	if world.consumable_left("banish") > 0:
+		hint += "      Shift+N: Banish"
+	if world.consumable_left("echo") > 0:
+		hint += "      Ctrl+N: Echo"
+	v.add_child(UI.label(hint, 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var first: Button = null
 	for i in options.size():
 		var b := _option_button(options[i], i, options)
-		v.add_child(b)
+		var tools := _card_tools(options[i], i)
+		if tools == null:
+			v.add_child(b)
+		else:
+			var line := UI.hbox(8)
+			line.add_child(b)
+			line.add_child(tools)
+			v.add_child(line)
 		if first == null:
 			first = b
-	first.call_deferred("grab_focus")
+	var bar := _consumable_bar("level")
+	if bar != null:
+		v.add_child(bar)
+	if first != null:
+		first.call_deferred("grab_focus")
+
+
+# --- Workshop consumables on level-up cards and Event Chests ----------------------------------
+# Reroll is one button for the whole offer (R). Banish and Echo sit beside each card, so each
+# card can say why it can't be banished or echoed: Shift+N banishes card N, Ctrl+N echoes it.
+
+var card_banish: Array = []  # index -> Callable (or null when disabled), for Shift+N
+var card_echo: Array = []    # index -> Callable (or null), for Ctrl+N
+var reroll_action = null     # Callable, or null when Reroll can't be used
+
+
+func _consumable_button(id: String, text: String, ok_reason: Array, action: Callable, size: Vector2) -> Button:
+	var c: Dictionary = GameData.CONSUMABLES[id]
+	var b := UI.button(text, 14, c["color"].darkened(0.25))
+	b.custom_minimum_size = size
+	b.focus_mode = Control.FOCUS_NONE  # keyboard focus stays on the cards; shortcuts use these
+	b.disabled = not ok_reason[0]
+	b.tooltip_text = "%s: %s" % [c["name"], ok_reason[1]]
+	b.pressed.connect(action)
+	return b
+
+
+## Banish / Echo buttons for card `i`, or null when neither consumable is packed.
+func _card_tools(o: Dictionary, i: int) -> Control:
+	while card_banish.size() <= i:
+		card_banish.append(null)
+		card_echo.append(null)
+	var has_b: bool = world.consumable_left("banish") > 0
+	var has_e: bool = world.consumable_left("echo") > 0
+	if not has_b and not has_e:
+		return null
+	var col := UI.vbox(6)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	if has_b:
+		var check: Array = world.use_banish_check(o)
+		var act := func():
+			if mode == "level":
+				world.banish_card(i)
+		var b := _consumable_button("banish", "Banish x%d" % world.consumable_left("banish"), [check[0], "%s  (Shift+%d)" % [check[1], i + 1]], act, Vector2(118, 36))
+		col.add_child(b)
+		card_banish[i] = act if check[0] else null
+	if has_e:
+		var echeck: Array = world.use_echo_check(o)
+		var eact := func():
+			if mode == "level":
+				_choose(o, true)
+		var e := _consumable_button("echo", "Echo x%d" % world.consumable_left("echo"), [echeck[0], "%s  (Ctrl+%d)" % [echeck[1], i + 1]], eact, Vector2(118, 36))
+		col.add_child(e)
+		card_echo[i] = eact if echeck[0] else null
+	return col
+
+
+## The Reroll button row (plus what's packed), or null when nothing is packed.
+## kind = "level" (level-up offer) or "reward" (Event Chest).
+func _consumable_bar(kind: String) -> Control:
+	var any := false
+	for id in GameData.CONSUMABLE_ORDER:
+		if world.consumable_left(id) > 0:
+			any = true
+	if not any:
+		return null
+	var row := UI.hbox(14)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	if world.consumable_left("reroll") > 0:
+		var check: Array = world.reroll_check() if kind == "level" else world.reward_reroll_check()
+		var act := func():
+			if mode == kind:
+				if kind == "level":
+					world.reroll_offer()
+				else:
+					world.reroll_reward()
+		row.add_child(_consumable_button("reroll", "Reroll x%d   (R)" % world.consumable_left("reroll"), check, act, Vector2(190, 40)))
+		reroll_action = act if check[0] else null
+	var packed_text: PackedStringArray = []
+	for id in GameData.CONSUMABLE_ORDER:
+		if world.consumable_left(id) > 0:
+			packed_text.append("%s %d" % [GameData.CONSUMABLES[id]["short"], world.consumable_left(id)])
+	row.add_child(UI.label("Packed:  " + "   ".join(packed_text), 14, UI.MUTED))
+	return row
 
 
 func _option_button(o: Dictionary, index: int, all_options: Array) -> Button:
@@ -695,11 +804,11 @@ func _describe_option(o: Dictionary) -> Array:
 	return ["?", "", "", Color.GRAY]
 
 
-func _choose(o: Dictionary) -> void:
+func _choose(o: Dictionary, echo: bool = false) -> void:
 	if mode != "level":
 		return
 	_close_modal()
-	world.choose_upgrade(o)
+	world.choose_upgrade(o, echo)
 
 
 ## Second step of a "Weapon Trait" pick: choose one of the two traits for this tier.
@@ -761,10 +870,11 @@ func show_trait_choice(o: Dictionary, all_options: Array) -> void:
 
 
 ## Event Chest: shows the event trait it holds (for one of your guns), then claims it.
-func show_event_reward(r: Dictionary) -> void:
+func show_event_reward(r: Dictionary, quiet: bool = false) -> void:
 	var v := _open_modal(0.6)
 	mode = "reward"
-	Sfx.play("level_up")
+	if not quiet:
+		Sfx.play("level_up")
 	var col: Color = GameData.EVENT_TRAIT_COLOR
 	var wid: String = r["weapon"]
 	var t: Dictionary = r["trait"]
@@ -806,6 +916,26 @@ func show_event_reward(r: Dictionary) -> void:
 	claim.pressed.connect(action)
 	option_actions.append(action)
 	v.add_child(claim)
+	# Consumables: Reroll and Banish roll a different event trait; Echo can't apply here.
+	var bar := _consumable_bar("reward")
+	if bar != null:
+		var tools := UI.hbox(10)
+		tools.alignment = BoxContainer.ALIGNMENT_CENTER
+		card_banish.append(null)
+		card_echo.append(null)
+		if world.consumable_left("banish") > 0:
+			var check: Array = world.reward_banish_check()
+			var bact := func():
+				if mode == "reward":
+					world.banish_reward()
+			tools.add_child(_consumable_button("banish", "Banish x%d   (Shift+1)" % world.consumable_left("banish"), check, bact, Vector2(190, 40)))
+			card_banish[0] = bact if check[0] else null
+		if world.consumable_left("echo") > 0:
+			tools.add_child(_consumable_button("echo", "Echo x%d   (Ctrl+1)" % world.consumable_left("echo"), [false, "Event traits are one-time unlocks: they can't be applied twice."], func(): pass, Vector2(190, 40)))
+		if tools.get_child_count() > 0:
+			bar.add_child(tools)
+			bar.move_child(tools, 0)
+		v.add_child(bar)
 	claim.call_deferred("grab_focus")
 
 
@@ -893,6 +1023,17 @@ func show_end(victory: bool, reward: int) -> void:
 		for id in world.tokens_found:
 			earned.add_child(UI.currency_chip(id, "+" + GameData.currency_text(id, world.tokens_found[id]), 18))
 		v.add_child(earned)
+	var ws: Dictionary = Meta.last_workshop
+	if not ws.is_empty() and (int(ws["materials"]) > 0 or int(ws["hopper"]) > 0):
+		var line := UI.currency_chip(GameData.MATERIALS, "Workshop: +%d %s (%s crystals left in hopper)" % [int(ws["materials"]), GameData.MATERIALS_NAME, _comma(int(ws["hopper"]))], 18)
+		line.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_child(line)
+	if not world.consumables_used.is_empty():
+		var used: PackedStringArray = []
+		for id in GameData.CONSUMABLE_ORDER:
+			if world.consumables_used.has(id):
+				used.append("%s x%d" % [GameData.CONSUMABLES[id]["name"], world.consumables_used[id]])
+		v.add_child(UI.label("Consumables used: " + ", ".join(used), 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var wallet := UI.wallet(15)
 	wallet.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(wallet)
@@ -914,6 +1055,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif (mode == "level" or mode == "trait" or mode == "reward") and event is InputEventKey and event.pressed and not event.echo:
 		var idx: int = event.keycode - KEY_1
-		if idx >= 0 and idx < option_actions.size():
+		var consumables_ok: bool = mode != "trait"
+		if consumables_ok and event.keycode == KEY_R and not event.shift_pressed and not event.ctrl_pressed:
+			if reroll_action != null:
+				reroll_action.call()
+			get_viewport().set_input_as_handled()
+		elif idx >= 0 and idx < 9 and event.shift_pressed and consumables_ok:  # Shift+N: Banish card N
+			if idx < card_banish.size() and card_banish[idx] != null:
+				card_banish[idx].call()
+			get_viewport().set_input_as_handled()
+		elif idx >= 0 and idx < 9 and event.ctrl_pressed and consumables_ok:  # Ctrl+N: Echo card N
+			if idx < card_echo.size() and card_echo[idx] != null:
+				card_echo[idx].call()
+			get_viewport().set_input_as_handled()
+		elif idx >= 0 and idx < option_actions.size() and not event.shift_pressed and not event.ctrl_pressed:
 			option_actions[idx].call()
 			get_viewport().set_input_as_handled()

@@ -1,6 +1,6 @@
 extends Control
-## Pre-run screen (main menu > Start Run): shows the active hero, lets you pick the stage,
-## and starts the run. Heroes are chosen in the Barracks (Haven); "Change hero" goes there
+## Pre-run screen (main menu > Start Run): shows the active hero, lets you pick the stage and
+## pack Workshop consumables (Meta.packing), and starts the run. Heroes are chosen in the Barracks (Haven); "Change hero" goes there
 ## and comes back here. Esc goes back to the menu.
 
 const UI = preload("res://scripts/ui/ui.gd")
@@ -10,6 +10,8 @@ const Portrait = preload("res://scripts/ui/hero_portrait.gd")
 var main
 var start_button: Button
 var stage_buttons := {}  # stage id -> Button
+var pack_row: HBoxContainer
+var pack_buttons := {}   # "<consumable id>_minus" / "_plus" -> Button (for tests)
 
 
 func _ready() -> void:
@@ -19,7 +21,7 @@ func _ready() -> void:
 	var m := UI.margin(20)
 	m.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(m)
-	var root := UI.vbox(14)
+	var root := UI.vbox(10)
 	m.add_child(root)
 
 	var top := UI.hbox()
@@ -50,8 +52,13 @@ func _ready() -> void:
 		stage_buttons[sid] = sb
 		stages.add_child(sb)
 	_style_stages()
+	root.add_child(UI.label("Pack consumables  (up to %d of each; only the ones you use are spent)" % GameData.CONSUMABLE_CARRY_LIMIT, 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	pack_row = UI.hbox(14)
+	pack_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	root.add_child(pack_row)
+	_build_packing()
 	start_button = UI.button("Start Run", 26, Color("3a6fd8"))
-	start_button.custom_minimum_size = Vector2(320, 60)
+	start_button.custom_minimum_size = Vector2(320, 56)
 	start_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	start_button.pressed.connect(func(): main.start_run())
 	root.add_child(start_button)
@@ -74,7 +81,7 @@ func _hero_panel() -> Control:
 	p.color = h["color"]
 	p.hero_id = id
 	p.animate = true
-	p.custom_minimum_size = Vector2(170, 170)
+	p.custom_minimum_size = Vector2(150, 150)
 	row.add_child(p)
 	var v := UI.vbox(6)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -125,6 +132,63 @@ func _stage_button(sid: String) -> Button:
 		Meta.select_stage(sid)
 		_style_stages())
 	return b
+
+
+## One card per consumable: stock, and - / + to choose how many to take (Meta.packing).
+func _build_packing() -> void:
+	var focused := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	var focus_name := String(focused.name) if focused != null and pack_row.is_ancestor_of(focused) else ""
+	for c in pack_row.get_children():
+		pack_row.remove_child(c)
+		c.queue_free()
+	pack_buttons.clear()
+	for id in GameData.CONSUMABLE_ORDER:
+		var c: Dictionary = GameData.CONSUMABLES[id]
+		var stock := Meta.consumable_count(id)
+		var packed := Meta.packed_count(id)
+		var col: Color = c["color"]
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", UI.style(col.darkened(0.8) if stock > 0 else Color(0.1, 0.1, 0.13), col.darkened(0.3) if packed > 0 else Color(0.25, 0.27, 0.35), 10, 2, 8.0))
+		card.tooltip_text = "%s: %s\nCraft more in the Workshop (Haven)." % [c["name"], c["desc"]]
+		pack_row.add_child(card)
+		var row := UI.hbox(8)
+		card.add_child(row)
+		var text := UI.vbox(0)
+		text.custom_minimum_size.x = 140
+		row.add_child(text)
+		text.add_child(UI.label(c["name"], 15, col.lightened(0.25) if stock > 0 else Color(0.55, 0.55, 0.62)))
+		text.add_child(UI.label("Stock %d" % stock, 12, UI.MUTED))
+		var minus := UI.button("-", 18, Color("555c78"))
+		minus.name = "Pack_%s_minus" % id
+		minus.custom_minimum_size = Vector2(38, 38)
+		minus.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		minus.disabled = packed <= 0
+		minus.pressed.connect(func(): _pack(id, -1))
+		row.add_child(minus)
+		var n := UI.label(str(packed), 20, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+		n.custom_minimum_size.x = 22
+		n.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(n)
+		var plus := UI.button("+", 18, col.darkened(0.2))
+		plus.name = "Pack_%s_plus" % id
+		plus.custom_minimum_size = Vector2(38, 38)
+		plus.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		plus.disabled = packed >= mini(stock, GameData.CONSUMABLE_CARRY_LIMIT)
+		plus.pressed.connect(func(): _pack(id, 1))
+		row.add_child(plus)
+		pack_buttons[id + "_minus"] = minus
+		pack_buttons[id + "_plus"] = plus
+	if focus_name != "":
+		var target = pack_row.find_child(focus_name, true, false)
+		if target != null and not target.disabled:
+			target.call_deferred("grab_focus")
+		elif start_button != null:
+			start_button.call_deferred("grab_focus")
+
+
+func _pack(id: String, delta: int) -> void:
+	Meta.set_packing(id, Meta.packed_count(id) + delta)
+	_build_packing()
 
 
 func _style_stages() -> void:

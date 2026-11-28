@@ -17,6 +17,12 @@ func _ready() -> void:
 
 	var main = MainScript.new()
 	add_child(main)
+	if "stocked" in args:  # Workshop demo: Materials, a hopper, crafted and packed consumables
+		Meta.crystals = 2400
+		Meta.tokens[GameData.MATERIALS] = 260
+		Meta.workshop["hopper"] = 1200
+		Meta.consumables = {"reroll": 4, "banish": 2, "echo": 1}
+		Meta.packing = {"reroll": 3, "banish": 2, "echo": 1}
 	match screen:
 		"gacha":
 			main.show_gacha()
@@ -400,8 +406,11 @@ func _ready() -> void:
 				opts = [{"kind": "weapon", "id": "riot_shield", "level": 1}, {"kind": "weapon", "id": "launcher", "level": 1}, {"kind": "weapon", "id": "rifle", "level": 1}]
 				if screen == "trait":
 					opts[0] = {"kind": "trait", "id": "riot_shield", "level": 15}
+			w.offer = opts
 			if screen == "trait":
 				w.hud.show_trait_choice(opts[0], opts)
+			elif "chest" in args:  # an Event Chest instead
+				w.open_event_chest()
 			else:
 				w.hud.show_level_up(opts)
 		"town":  # town [lv2|lv3|mixed] [focus <id>] [open <id>]: Haven, levels sandboxed
@@ -421,9 +430,13 @@ func _ready() -> void:
 			var fi := args.find("focus")
 			if fi >= 0:
 				main.current.buildings[args[fi + 1]].grab_focus()
+			if "craft" in args:
+				main.current.set_meta("workshop_tab", "craft")
 			var oi := args.find("open")
 			if oi >= 0:
 				main.current._open_building(args[oi + 1])
+			if "upgrades" in args:
+				main.current._show_upgrades()
 		_:
 			main.show_menu()
 	await get_tree().process_frame

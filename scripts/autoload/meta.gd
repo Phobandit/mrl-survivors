@@ -22,6 +22,14 @@ var hero_stats: Dictionary = {}  # hero id -> lifetime records (see HERO_RECORD_
 var selected_stage := "meadow"
 var stages_cleared: Dictionary = {}  # stage id -> victories there
 var base_levels: Dictionary = {}  # Haven building id -> level (1..BASE_MAX_LEVEL); missing = 1
+# Workshop: crystals waiting in the hopper, plus lifetime totals of what it has converted.
+var workshop: Dictionary = {"hopper": 0, "converted": 0, "made": 0}
+var consumables: Dictionary = {}  # consumable id -> crafted stock
+var packing: Dictionary = {}      # consumable id -> how many to take on the next run (see packed_count)
+var last_workshop: Dictionary = {}  # what the hopper did when the last run ended (not saved)
+
+## A building was upgraded. Hook for future building effects (see building_effect()).
+signal building_upgraded(id: String, level: int)
 
 const HERO_RECORD_KEYS := ["runs", "wins", "play_time", "kills", "best_kills", "elite_kills", "boss_kills", "best_level", "best_time", "crystals"]
 # Lifetime records per weapon, from every run that carried it. "traits" maps trait id -> times picked.
@@ -38,17 +46,19 @@ func _ready() -> void:
 	load_game()
 
 
-# The project used to be named "ClaudeTest", and Godot names the user:// folder after the
-# project, so the rename to "MRL Survivors" moved it. Copy the old save over once.
-const OLD_USER_DIR_NAME := "ClaudeTest"
+# Godot names the user:// folder after the project, so each rename moved it: "ClaudeTest",
+# then "MRL Survivors", now "MRL-Survivors". Copy the newest old save over once.
+const OLD_USER_DIR_NAMES := ["MRL Survivors", "ClaudeTest"]  # newest first
 
 
 func _migrate_old_save() -> void:
 	if FileAccess.file_exists(SAVE_PATH):
 		return
-	var old_save := OS.get_user_data_dir().get_base_dir().path_join(OLD_USER_DIR_NAME).path_join("save.json")
-	if FileAccess.file_exists(old_save):
-		DirAccess.copy_absolute(old_save, ProjectSettings.globalize_path(SAVE_PATH))
+	for dir_name in OLD_USER_DIR_NAMES:
+		var old_save: String = OS.get_user_data_dir().get_base_dir().path_join(dir_name).path_join("save.json")
+		if FileAccess.file_exists(old_save):
+			DirAccess.copy_absolute(old_save, ProjectSettings.globalize_path(SAVE_PATH))
+			return
 
 
 # --- Test sandbox: tests call these so they can never destroy real progress -------------
@@ -89,6 +99,10 @@ func reset() -> void:
 	selected_stage = "meadow"
 	stages_cleared = {}
 	base_levels = {}
+	workshop = {"hopper": 0, "converted": 0, "made": 0}
+	consumables = {}
+	packing = {}
+	last_workshop = {}
 	save_game()
 	changed.emit()
 
@@ -172,6 +186,14 @@ func load_game() -> void:
 			var id: String = "parlor" if bid == "observatory" else str(bid)  # renamed building
 			if GameData.BASE_BUILDINGS.has(id):
 				base_levels[id] = clampi(int(raw_base[bid]), 1, GameData.BASE_MAX_LEVEL)
+	workshop = {"hopper": 0, "converted": 0, "made": 0}
+	var raw_ws = data.get("workshop", null)
+	if raw_ws is Dictionary:
+		for k in workshop:
+			workshop[k] = maxi(0, int(raw_ws.get(k, 0)))
+	consumables = _clean_counts(data.get("consumables", {}))
+	packing = _clean_counts(data.get("packing", {}))
+	last_workshop = {}
 	selected_stage = str(data.get("selected_stage", "meadow"))
 	if not GameData.STAGES.has(selected_stage) or not is_stage_unlocked(selected_stage):
 		selected_stage = "meadow"
@@ -203,6 +225,9 @@ func save_game() -> void:
 		"selected_stage": selected_stage,
 		"stages_cleared": stages_cleared,
 		"base_levels": base_levels,
+		"workshop": workshop,
+		"consumables": consumables,
+		"packing": packing,
 	}, "\t"))
 
 
@@ -219,6 +244,16 @@ func _clean_collection(raw, defs: Dictionary, max_copies: int) -> Dictionary:
 		for id in raw:
 			if defs.has(id):
 				out[id] = clampi(int(raw[id]), 1, max_copies)
+	return out
+
+
+## Consumable counts from the save: known ids only, whole and never negative.
+func _clean_counts(raw) -> Dictionary:
+	var out := {}
+	if raw is Dictionary:
+		for id in raw:
+			if GameData.CONSUMABLES.has(id) and int(raw[id]) > 0:
+				out[id] = int(raw[id])
 	return out
 
 
@@ -242,14 +277,170 @@ func building_level(id: String) -> int:
 	return clampi(int(base_levels.get(id, 1)), 1, GameData.BASE_MAX_LEVEL)
 
 
-## Sets a Haven building's level (clamped). Upgrades have no cost or effect yet: for now only
-## the debug menu calls this, to preview how buildings look at each level.
+## Sets a Haven building's level (clamped), free of charge. Used by the debug menu to preview
+## levels; real upgrades go through upgrade_building().
 func set_building_level(id: String, level: int) -> void:
 	if not GameData.BASE_BUILDINGS.has(id):
 		return
 	base_levels[id] = clampi(level, 1, GameData.BASE_MAX_LEVEL)
 	save_game()
 	changed.emit()
+
+
+## Materials needed to take a building to its next level, or -1 when it is fully upgraded.
+func upgrade_cost(id: String) -> int:
+	var lv := building_level(id)
+	var costs: Array = GameData.BASE_BUILDINGS[id].get("upgrade_cost", GameData.BASE_UPGRADE_COST)
+	if lv >= GameData.BASE_MAX_LEVEL or lv - 1 >= costs.size():
+		return -1
+	return int(costs[lv - 1])
+
+
+func can_upgrade_building(id: String) -> bool:
+	var cost := upgrade_cost(id)
+	return cost >= 0 and currency(GameData.MATERIALS) >= cost
+
+
+## Pays Materials and raises the building one level (saved at once). False if not possible.
+func upgrade_building(id: String) -> bool:
+	if not GameData.BASE_BUILDINGS.has(id) or not can_upgrade_building(id):
+		return false
+	add_currency(GameData.MATERIALS, -upgrade_cost(id))
+	base_levels[id] = building_level(id) + 1
+	save_game()
+	building_upgraded.emit(id, building_level(id))
+	changed.emit()
+	return true
+
+
+## Hook for what a building's level does. Only the Workshop has effects so far (its hopper
+## rates, read straight from the WORKSHOP_* tables); give other buildings an entry here, or
+## connect to building_upgraded, when their levels start to matter.
+func building_effect(id: String) -> Dictionary:
+	var lv := building_level(id)
+	match id:
+		"workshop":
+			return {"throughput": int(GameData.WORKSHOP_THROUGHPUT[lv - 1]), "ratio": int(GameData.WORKSHOP_RATIO[lv - 1])}
+	return {}
+
+
+# --- Workshop: hopper ----------------------------------------------------------------------
+
+func hopper() -> int:
+	return int(workshop.get("hopper", 0))
+
+
+## Moves crystals from the wallet into the hopper (as many as you have, up to amount).
+func hopper_deposit(amount: int) -> int:
+	var n := clampi(amount, 0, crystals)
+	crystals -= n
+	workshop["hopper"] = hopper() + n
+	save_game()
+	changed.emit()
+	return n
+
+
+## Takes every crystal back out of the hopper.
+func hopper_withdraw() -> int:
+	var n := hopper()
+	crystals += n
+	workshop["hopper"] = 0
+	save_game()
+	changed.emit()
+	return n
+
+
+## What one run's conversion would do with `amount` crystals at a Workshop level:
+## {"crystals": spent, "materials": made}. Only whole Materials; the rest stays in the hopper.
+func workshop_conversion(amount: int, level: int) -> Dictionary:
+	var lv := clampi(level, 1, GameData.BASE_MAX_LEVEL)
+	var ratio: int = GameData.WORKSHOP_RATIO[lv - 1]
+	var cap: int = GameData.WORKSHOP_THROUGHPUT[lv - 1]
+	@warning_ignore("integer_division")
+	var made := mini(amount, cap) / ratio
+	return {"crystals": made * ratio, "materials": made}
+
+
+## Runs until the hopper can't make another Material at the current Workshop level.
+func hopper_runs_left() -> int:
+	var lv := building_level("workshop")
+	var left := hopper()
+	var n := 0
+	var c := workshop_conversion(left, lv)
+	while int(c["materials"]) > 0:
+		left -= int(c["crystals"])
+		n += 1
+		c = workshop_conversion(left, lv)
+	return n
+
+
+## Called when a run ends: converts hopper crystals into Materials. Result kept in last_workshop.
+func process_workshop() -> Dictionary:
+	var c := workshop_conversion(hopper(), building_level("workshop"))
+	workshop["hopper"] = hopper() - int(c["crystals"])
+	workshop["converted"] = int(workshop.get("converted", 0)) + int(c["crystals"])
+	workshop["made"] = int(workshop.get("made", 0)) + int(c["materials"])
+	add_currency(GameData.MATERIALS, int(c["materials"]))
+	last_workshop = {"materials": int(c["materials"]), "crystals": int(c["crystals"]), "hopper": hopper()}
+	return last_workshop
+
+
+# --- Workshop: consumables -------------------------------------------------------------------
+
+func consumable_count(id: String) -> int:
+	return int(consumables.get(id, 0))
+
+
+func is_consumable_unlocked(id: String) -> bool:
+	return building_level("workshop") >= int(GameData.CONSUMABLES[id]["unlock"])
+
+
+func can_craft(id: String) -> bool:
+	if not GameData.CONSUMABLES.has(id) or not is_consumable_unlocked(id):
+		return false
+	var cost: Dictionary = GameData.CONSUMABLES[id]["cost"]
+	for cur in cost:
+		if currency(cur) < int(cost[cur]):
+			return false
+	return true
+
+
+func craft(id: String) -> bool:
+	if not can_craft(id):
+		return false
+	var cost: Dictionary = GameData.CONSUMABLES[id]["cost"]
+	for cur in cost:
+		add_currency(cur, -int(cost[cur]))
+	consumables[id] = consumable_count(id) + 1
+	save_game()
+	changed.emit()
+	return true
+
+
+## How many of a consumable the next run takes: the chosen amount, limited by stock and the
+## carry limit. Packing doesn't remove anything from stock: a consumable is only spent from
+## stock when it is used in a run (spend_consumable), so unused ones are never lost.
+func packed_count(id: String) -> int:
+	return clampi(int(packing.get(id, 0)), 0, mini(consumable_count(id), GameData.CONSUMABLE_CARRY_LIMIT))
+
+
+func set_packing(id: String, n: int) -> void:
+	if not GameData.CONSUMABLES.has(id):
+		return
+	packing[id] = clampi(n, 0, GameData.CONSUMABLE_CARRY_LIMIT)
+	save_game()
+	changed.emit()
+
+
+## Uses one consumable from stock during a run (saved at once). False if there is none.
+func spend_consumable(id: String) -> bool:
+	if consumable_count(id) <= 0:
+		return false
+	consumables[id] = consumable_count(id) - 1
+	if consumables[id] <= 0:
+		consumables.erase(id)  # the save keeps only items you have (as load_game does)
+	save_game()
+	return true
 
 
 # --- Currencies ----------------------------------------------------------------
@@ -438,6 +629,7 @@ func record_run(reward: int, s: Dictionary) -> void:
 		add_currency(id, earned[id])
 	if s["victory"] and s.has("stage"):
 		stages_cleared[s["stage"]] = int(stages_cleared.get(s["stage"], 0)) + 1
+	process_workshop()
 	save_game()
 	changed.emit()
 

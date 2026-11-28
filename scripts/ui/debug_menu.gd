@@ -1,5 +1,6 @@
 extends CanvasLayer
-## Developer debug panel (F12, debug builds only): add or clear any currency for self-testing.
+## Developer debug panel (F12, debug builds only): add or clear any currency (Materials too),
+## add Workshop consumables, and set Haven building levels for self-testing.
 ## Changes save immediately. Works on any screen, including mid-run (the game stays paused
 ## while it is open).
 
@@ -9,6 +10,7 @@ const TOKEN_STEPS := [1, 10, 100]
 
 var main
 var amount_labels := {}  # currency id -> Label
+var stock_label: Label = null  # consumable stock
 var was_paused := false
 
 
@@ -38,7 +40,7 @@ func _ready() -> void:
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 10)
 	v.add_child(grid)
-	for id in GameData.CURRENCY_ORDER:
+	for id in GameData.CURRENCY_ORDER + GameData.TOWN_CURRENCIES:
 		var chip := UI.currency_chip(id, GameData.CURRENCIES[id]["plural"], 17)
 		chip.custom_minimum_size.x = 170
 		grid.add_child(chip)
@@ -91,6 +93,26 @@ func _ready() -> void:
 				Sfx.play("sparkle"))
 			base_row.add_child(lb)
 
+	# Workshop: Materials for building upgrades, and consumables for runs
+	var ws_row := UI.hbox(12)
+	ws_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(ws_row)
+	var mats := UI.button("+500 %s" % GameData.MATERIALS_NAME, 15, GameData.CURRENCIES[GameData.MATERIALS]["color"].darkened(0.45))
+	mats.pressed.connect(func(): _change(GameData.MATERIALS, 500))
+	ws_row.add_child(mats)
+	var cons := UI.button("+3 of each consumable", 15, Color("5a4a8a"))
+	cons.pressed.connect(func():
+		for cid in GameData.CONSUMABLE_ORDER:
+			Meta.consumables[cid] = Meta.consumable_count(cid) + 3
+		Meta.save_game()
+		Meta.changed.emit()
+		Sfx.play("sparkle")
+		_update_amounts())
+	ws_row.add_child(cons)
+	stock_label = UI.label("", 14, UI.MUTED)
+	stock_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ws_row.add_child(stock_label)
+
 	var row := UI.hbox(12)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
@@ -132,6 +154,8 @@ func _change(id: String, amount: int) -> void:
 func _update_amounts() -> void:
 	for id in amount_labels:
 		amount_labels[id].text = str(Meta.currency(id))
+	if stock_label != null:
+		stock_label.text = "Stock: " + "  ".join(GameData.CONSUMABLE_ORDER.map(func(c): return "%s %d" % [GameData.CONSUMABLES[c]["short"], Meta.consumable_count(c)]))
 
 
 ## Restores the pause state the game had before the panel opened.

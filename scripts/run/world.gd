@@ -67,6 +67,11 @@ var events                         # EventDirector: map events (see event_site.g
 var pending_rewards: Array = []    # Event Chest traits waiting to be shown: {"weapon", "trait"}
 var reward_open := false
 var event_traits_taken: Array = []  # event trait ids claimed this run
+# Workshop consumables packed for this run: id -> uses left. Each use spends one from the
+# player's stock right away (Meta.spend_consumable), so unused ones simply stay in stock.
+var packed := {}
+var consumables_used := {}       # id -> times used this run
+var offer: Array = []            # the level-up cards on screen now
 
 
 func _ready() -> void:
@@ -74,6 +79,9 @@ func _ready() -> void:
 	stage = GameData.STAGES[stage_id]
 	boss_def = GameData.BOSSES[stage["boss"]]
 	next_elite = float(stage["elite_interval"])
+	for cid in GameData.CONSUMABLE_ORDER:
+		if Meta.packed_count(cid) > 0:
+			packed[cid] = Meta.packed_count(cid)
 	var bg = BackgroundScript.new()
 	bg.stage = stage
 	add_child(bg)
@@ -720,7 +728,7 @@ func event_trait_pool() -> Array:
 	for wid in player.weapons:
 		var w = player.weapons[wid]
 		for t in GameData.EVENT_TRAITS.get(wid, []):
-			if not w.has(t["id"]) and not t["id"] in queued:
+			if not w.has(t["id"]) and not t["id"] in queued and not player.banished.has("event:" + t["id"]):
 				pool.append({"weapon": wid, "trait": t})
 	return pool
 
@@ -813,13 +821,138 @@ func request_level_up() -> void:
 
 func _show_level_up() -> void:
 	get_tree().paused = true
-	hud.show_level_up(player.get_upgrade_options())
+	offer = player.get_upgrade_options()
+	hud.show_level_up(offer)
 
 
-func choose_upgrade(o: Dictionary) -> void:
+## echo = the Echo Charm was used on this card: it is applied twice.
+func choose_upgrade(o: Dictionary, echo: bool = false) -> void:
+	if echo and use_echo_check(o)[0] and _use_consumable("echo"):
+		player.apply_upgrade(o)
+		spawn_effect("text", player.position + Vector2(0, -34), GameData.CONSUMABLES["echo"]["color"], 0.0, 1.2, "Echo!", 18)
 	player.apply_upgrade(o)
 	pending_levelups -= 1
+	offer = []
 	_next_modal()
+
+
+# --- Workshop consumables -----------------------------------------------------------------
+
+func consumable_left(id: String) -> int:
+	return int(packed.get(id, 0))
+
+
+func _use_consumable(id: String) -> bool:
+	if consumable_left(id) <= 0 or not Meta.spend_consumable(id):
+		return false
+	packed[id] = consumable_left(id) - 1
+	consumables_used[id] = int(consumables_used.get(id, 0)) + 1
+	Sfx.play("sparkle")
+	return true
+
+
+## [usable, reason when not] for the Reroll Token on the current level-up offer.
+func reroll_check() -> Array:
+	if consumable_left("reroll") <= 0:
+		return [false, "No Reroll Tokens packed."]
+	if not player.has_any_option():
+		return [false, "Nothing else can be offered."]
+	return [true, "Replace every card with a new roll."]
+
+
+func _offer_sig(cards: Array) -> String:
+	var keys: Array = cards.map(func(c): return "%s/%d/%d" % [player.option_key(c), int(c.get("level", 0)), int(c.get("tier", -1))])
+	keys.sort()
+	return ",".join(keys)
+
+
+## Reroll Token: a new set of cards (different from the current set whenever possible).
+func reroll_offer() -> bool:
+	if not reroll_check()[0] or not _use_consumable("reroll"):
+		return false
+	var before := _offer_sig(offer)
+	var next: Array = player.get_upgrade_options(offer.size())
+	for i in 12:
+		if _offer_sig(next) != before:
+			break
+		next = player.get_upgrade_options(offer.size())
+	offer = next
+	hud.show_level_up(offer, true)
+	return true
+
+
+func use_banish_check(o: Dictionary) -> Array:
+	if consumable_left("banish") <= 0:
+		return [false, "No Banish Seals packed."]
+	var check: Array = player.banish_check(o)
+	if not check[0]:
+		return check
+	# The offer must not end up empty: either other cards stay, or the slot can be refilled.
+	if offer.size() <= 1:
+		player.banished[player.option_key(o)] = true
+		var refill: Array = player.get_upgrade_options(1, offer.map(func(c): return player.option_key(c)))
+		player.banished.erase(player.option_key(o))
+		if refill.is_empty():
+			return [false, "Banishing this would leave nothing to choose."]
+	return check
+
+
+## Banish Seal on offer[index]: removes it from the pool for this run and refills the slot.
+func banish_card(index: int) -> bool:
+	if index < 0 or index >= offer.size():
+		return false
+	var o: Dictionary = offer[index]
+	if not use_banish_check(o)[0] or not _use_consumable("banish"):
+		return false
+	player.banish(o)
+	var shown: Array = offer.map(func(c): return player.option_key(c))
+	var refill: Array = player.get_upgrade_options(1, shown)
+	if refill.is_empty():
+		offer.remove_at(index)
+	else:
+		offer[index] = refill[0]
+	hud.show_level_up(offer, true)
+	return true
+
+
+func use_echo_check(o: Dictionary) -> Array:
+	if consumable_left("echo") <= 0:
+		return [false, "No Echo Charms packed."]
+	return player.echo_check(o)
+
+
+## Event Chest: [usable, reason] for rerolling or banishing the event trait it holds.
+func reward_reroll_check() -> Array:
+	if consumable_left("reroll") <= 0:
+		return [false, "No Reroll Tokens packed."]
+	if event_trait_pool().is_empty():
+		return [false, "No other event trait is left to roll."]
+	return [true, "Roll a different event trait."]
+
+
+func reward_banish_check() -> Array:
+	if consumable_left("banish") <= 0:
+		return [false, "No Banish Seals packed."]
+	if event_trait_pool().is_empty():
+		return [false, "Banishing this would leave the chest empty: no other event trait is left."]
+	return [true, "Banish this event trait for the rest of the run and roll another."]
+
+
+func reroll_reward() -> bool:
+	if pending_rewards.is_empty() or not reward_reroll_check()[0] or not _use_consumable("reroll"):
+		return false
+	pending_rewards[0] = event_trait_pool().pick_random()
+	hud.show_event_reward(pending_rewards[0], true)
+	return true
+
+
+func banish_reward() -> bool:
+	if pending_rewards.is_empty() or not reward_banish_check()[0] or not _use_consumable("banish"):
+		return false
+	player.banished["event:" + str(pending_rewards[0]["trait"]["id"])] = true
+	pending_rewards[0] = event_trait_pool().pick_random()
+	hud.show_event_reward(pending_rewards[0], true)
+	return true
 
 
 

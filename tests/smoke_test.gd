@@ -217,6 +217,269 @@ func _drive_traits(w) -> void:
 	w.next_swarm = GameData.RUN_LENGTH - 12.0
 
 
+## str() of a value with every dictionary's keys sorted, so key order doesn't matter.
+func _sorted_str(v) -> String:
+	if v is Dictionary:
+		var keys: Array = v.keys()
+		keys.sort()
+		return "{" + ",".join(keys.map(func(k): return "%s:%s" % [k, _sorted_str(v[k])])) + "}"
+	if v is Array:
+		return "[" + ",".join(v.map(func(x): return _sorted_str(x))) + "]"
+	return str(int(v)) if (v is float and v == floorf(v)) else str(v)
+
+
+func _report(tag: String, ok: bool, detail: String) -> void:
+	print("%s: %s%s" % [tag, detail, "" if ok else "  FAIL"])
+
+
+## Workshop, Materials, building upgrades and consumables (all inside the save sandbox).
+func _check_workshop() -> void:
+	var M := GameData.MATERIALS
+	# --- Hopper conversion at every Workshop level, full and partial ---------------------
+	var conv_ok := true
+	var conv_lines: PackedStringArray = []
+	for lv in range(1, GameData.BASE_MAX_LEVEL + 1):
+		Meta.set_building_level("workshop", lv)
+		var cap: int = GameData.WORKSHOP_THROUGHPUT[lv - 1]
+		var ratio: int = GameData.WORKSHOP_RATIO[lv - 1]
+		for start in [1203, 13, ratio - 1, 0]:
+			Meta.tokens[M] = 0
+			Meta.workshop["hopper"] = start
+			var r := Meta.process_workshop()
+			@warning_ignore("integer_division")
+			var want_made: int = mini(start, cap) / ratio
+			var want_left: int = start - want_made * ratio
+			var ok: bool = r["materials"] == want_made and Meta.hopper() == want_left and Meta.currency(M) == want_made
+			conv_ok = conv_ok and ok
+			conv_lines.append("Lv%d %d->+%d left %d" % [lv, start, r["materials"], Meta.hopper()])
+	_report("WORKSHOP CONVERT", conv_ok, ", ".join(conv_lines))
+	# Deposit / withdraw move crystals between wallet and hopper; runs-left counts down to empty.
+	Meta.set_building_level("workshop", 1)
+	Meta.crystals = 1000
+	Meta.workshop["hopper"] = 0
+	var d1 := Meta.hopper_deposit(100)
+	var d2 := Meta.hopper_deposit(5000)  # more than you have: only what's in the wallet
+	var runs_left := Meta.hopper_runs_left()  # 1000 crystals at 200 per run = 5 runs
+	var back := Meta.hopper_withdraw()
+	_report("WORKSHOP HOPPER", d1 == 100 and d2 == 900 and runs_left == 5 and back == 1000 and Meta.crystals == 1000 and Meta.hopper() == 0,
+		"deposit 100 -> %d, deposit 5000 -> %d, runs left %d, withdraw %d, wallet %d" % [d1, d2, runs_left, back, Meta.crystals])
+
+	# --- Upgrades: costs charged, levels clamp at 3 ------------------------------------
+	Meta.set_building_level("barracks", 1)
+	Meta.tokens[M] = 119
+	var fail_poor := not Meta.upgrade_building("barracks")
+	Meta.tokens[M] = 120
+	var up1 := Meta.upgrade_building("barracks")
+	var after1 := Meta.currency(M)
+	Meta.tokens[M] = 350
+	var up2 := Meta.upgrade_building("barracks")
+	var after2 := Meta.currency(M)
+	var up3 := Meta.upgrade_building("barracks")  # already level 3
+	var lv_now := Meta.building_level("barracks")
+	_report("UPGRADES", fail_poor and up1 and after1 == 0 and up2 and after2 == 50 and not up3 and lv_now == 3 and Meta.currency(M) == 50 and Meta.upgrade_cost("barracks") == -1,
+		"119 refused=%s, 1->2 ok=%s left %d, 2->3 ok=%s left %d, past 3 refused=%s, level %d" % [fail_poor, up1, after1, up2, after2, not up3, lv_now])
+
+	# --- Haven UI: Workshop panel deposits and crafts; Upgrades panel upgrades ------------
+	Meta.set_building_level("workshop", 1)
+	Meta.crystals = 2000
+	Meta.tokens[M] = 500
+	Meta.consumables = {}
+	main.show_town()
+	await get_tree().process_frame
+	var town = main.current
+	town.buildings["workshop"]._activate()
+	await get_tree().process_frame
+	var dep: Button = town.modal.find_child("Deposit_100", true, false)
+	if dep != null:
+		dep.pressed.emit()
+	await get_tree().process_frame
+	var hop_ui := Meta.hopper()
+	var tab: Button = town.modal.find_child("Tab_craft", true, false)
+	if tab != null:
+		tab.pressed.emit()
+	await get_tree().process_frame
+	var craft_r: Button = town.modal.find_child("Craft_reroll", true, false)
+	var craft_e: Button = town.modal.find_child("Craft_echo", true, false)
+	var echo_locked: bool = craft_e != null and craft_e.disabled
+	if craft_r != null:
+		craft_r.pressed.emit()
+	await get_tree().process_frame
+	var crafted := Meta.consumable_count("reroll")
+	var wup: Button = town.modal.find_child("Upgrade_workshop", true, false)
+	if wup != null:
+		wup.pressed.emit()  # 120 Materials: Workshop to level 2
+	await get_tree().process_frame
+	var ws_lv := Meta.building_level("workshop")
+	town._close_placeholder()
+	town._show_upgrades()
+	await get_tree().process_frame
+	var ups: Button = town.modal.find_child("Upgrade_armory", true, false)
+	if ups != null:
+		ups.pressed.emit()
+	await get_tree().process_frame
+	var armory_lv := Meta.building_level("armory")
+	town._close_placeholder()
+	_report("HAVEN UI", hop_ui == 100 and crafted == 1 and echo_locked and ws_lv == 2 and armory_lv == 2 and Meta.crystals == 2000 - 100 - 150,
+		"deposit button -> hopper %d, craft Reroll -> %d owned, Echo locked at Lv1=%s, Workshop upgrade -> Lv%d, Upgrades panel Armory -> Lv%d, crystals %d" % [hop_ui, crafted, echo_locked, ws_lv, armory_lv, Meta.crystals])
+	# Crafting rules: locked below the unlock level, costs both currencies.
+	Meta.set_building_level("workshop", 2)
+	var echo_refused := not Meta.craft("echo")
+	Meta.set_building_level("workshop", 3)
+	Meta.crystals = 400
+	Meta.tokens[M] = 20
+	var echo_made := Meta.craft("echo")
+	_report("CRAFT", echo_refused and echo_made and Meta.crystals == 0 and Meta.currency(M) == 0 and not Meta.craft("echo"),
+		"Echo at Lv2 refused=%s, at Lv3 crafted=%s, crystals %d, %s %d" % [echo_refused, echo_made, Meta.crystals, GameData.MATERIALS_NAME, Meta.currency(M)])
+
+	# --- Packing on the pre-run screen: limited by stock and the carry limit ---------------
+	Meta.consumables = {"reroll": 5, "banish": 5, "echo": 2}
+	Meta.packing = {}
+	main.show_run_setup()
+	await get_tree().process_frame
+	var rs = main.current
+	for i in 6:
+		rs.pack_buttons["reroll_plus"].pressed.emit()
+		rs.pack_buttons["echo_plus"].pressed.emit()
+		await get_tree().process_frame
+	for i in 3:
+		rs.pack_buttons["banish_plus"].pressed.emit()
+		await get_tree().process_frame
+	_report("PACKING", Meta.packed_count("reroll") == GameData.CONSUMABLE_CARRY_LIMIT and Meta.packed_count("echo") == 2 and Meta.packed_count("banish") == 3,
+		"reroll %d (limit %d), echo %d (stock 2), banish %d" % [Meta.packed_count("reroll"), GameData.CONSUMABLE_CARRY_LIMIT, Meta.packed_count("echo"), Meta.packed_count("banish")])
+
+	# --- In a run: Reroll, Banish and Echo on a level-up offer, then the Event Chest --------
+	Meta.workshop["hopper"] = 1000
+	Meta.set_building_level("workshop", 1)
+	Meta.tokens[M] = 0
+	main.start_run()
+	for i in 5:
+		await get_tree().process_frame
+	var w = main.current
+	var packed_ok: bool = w.packed == {"reroll": 3, "banish": 3, "echo": 2}
+	w.request_level_up()
+	await get_tree().process_frame
+	# Reroll through its R shortcut: the cards change, one token is spent from stock.
+	var sig_before: String = w._offer_sig(w.offer)
+	var key_r := InputEventKey.new()
+	key_r.keycode = KEY_R
+	key_r.pressed = true
+	w.hud._unhandled_input(key_r)
+	await get_tree().process_frame
+	var reroll_ok: bool = w._offer_sig(w.offer) != sig_before and Meta.consumable_count("reroll") == 4 and w.consumable_left("reroll") == 2
+	# Banish (Shift+N) a generic or passive card: it never appears again this run.
+	var bi := -1
+	for i in w.offer.size():
+		if w.offer[i]["kind"] in ["generic", "passive"]:
+			bi = i
+			break
+	if bi < 0:  # make sure there is one to banish
+		w.offer[0] = {"kind": "generic", "id": "might", "tier": 0}
+		w.hud.show_level_up(w.offer, true)
+		bi = 0
+		await get_tree().process_frame
+	var banned_key: String = w.player.option_key(w.offer[bi])
+	var size_before: int = w.offer.size()
+	var key_b := InputEventKey.new()
+	key_b.keycode = KEY_1 + bi
+	key_b.shift_pressed = true
+	key_b.pressed = true
+	w.hud._unhandled_input(key_b)
+	await get_tree().process_frame
+	var reappeared := 0
+	for i in 400:
+		for o in w.player.get_upgrade_options():
+			if w.player.option_key(o) == banned_key:
+				reappeared += 1
+	var banish_ok: bool = w.player.banished.has(banned_key) and w.offer.size() == size_before and reappeared == 0 \
+		and not banned_key in w.offer.map(func(o): return w.player.option_key(o)) and Meta.consumable_count("banish") == 4
+	# Banish refuses what the game requires, and Echo refuses what can't be applied twice.
+	var refuse_ok: bool = not w.player.banish_check({"kind": "trait", "id": w.player.weapons.keys()[0], "level": 3})[0] \
+		and not w.player.banish_check({"kind": "weapon", "id": w.player.weapons.keys()[0], "level": 2})[0] \
+		and not w.player.echo_check({"kind": "trait", "id": w.player.weapons.keys()[0], "level": 3})[0] \
+		and not w.player.echo_check({"kind": "weapon", "id": "rapier", "level": 1})[0] \
+		and not w.player.echo_check({"kind": "passive", "id": "power", "level": GameData.PASSIVE_MAX_LEVEL})[0] \
+		and not w.player.echo_check({"kind": "weapon", "id": w.player.weapons.keys()[0], "level": 2})[0]  # level 3 is a fork
+	# Echo (Ctrl+N) on a generic trait: applied twice.
+	var gid: String = "insight" if banned_key != "generic:insight" else "focus"
+	w.offer[0] = {"kind": "generic", "id": gid, "tier": 1}
+	w.hud.show_level_up(w.offer, true)
+	await get_tree().process_frame
+	var taken_before: int = int(w.player.generic_taken.get(gid, 0))
+	var key_e := InputEventKey.new()
+	key_e.keycode = KEY_1
+	key_e.ctrl_pressed = true
+	key_e.pressed = true
+	w.hud._unhandled_input(key_e)
+	await get_tree().process_frame
+	var echo_ok: bool = int(w.player.generic_taken.get(gid, 0)) == taken_before + 2 and Meta.consumable_count("echo") == 1 and w.hud.mode != "level"
+	# Echo on a passive: two levels.
+	w.request_level_up()
+	await get_tree().process_frame
+	var pid := "vitality"
+	var plv: int = int(w.player.passives.get(pid, 0))
+	w.offer[0] = {"kind": "passive", "id": pid, "level": plv + 1}
+	w.hud.show_level_up(w.offer, true)
+	await get_tree().process_frame
+	w.hud._unhandled_input(key_e)
+	await get_tree().process_frame
+	var echo_p_ok: bool = int(w.player.passives.get(pid, 0)) == plv + 2 and Meta.consumable_count("echo") == 0
+	# Event Chest: Banish swaps in a different event trait and bans the first for the run.
+	w.open_event_chest()
+	await get_tree().process_frame
+	var ev_first: String = w.pending_rewards[0]["trait"]["id"] if not w.pending_rewards.is_empty() else ""
+	var ev_banished: bool = w.banish_reward()
+	await get_tree().process_frame
+	var ev_now: String = w.pending_rewards[0]["trait"]["id"] if not w.pending_rewards.is_empty() else ""
+	var ev_ok: bool = ev_first != "" and ev_banished and ev_now != ev_first and w.player.banished.has("event:" + ev_first) \
+		and not w.event_trait_pool().any(func(r): return r["trait"]["id"] == ev_first)
+	w.claim_event_reward()
+	await get_tree().process_frame
+	var used: Dictionary = w.consumables_used.duplicate()
+	w.abandon_run()
+	await get_tree().process_frame
+	# Unused packed consumables stay in stock: stock = start - used.
+	var return_ok: bool = Meta.consumable_count("reroll") == 5 - int(used.get("reroll", 0)) and Meta.consumable_count("banish") == 5 - int(used.get("banish", 0)) \
+		and Meta.consumable_count("echo") == 2 - int(used.get("echo", 0)) and used == {"reroll": 1, "banish": 2, "echo": 2}
+	var end_texts: Array = w.hud.modal.find_children("*", "Label", true, false).map(func(l): return l.text) if w.hud.modal != null else []
+	var ws_line := ""
+	for t in end_texts:
+		if t.begins_with("Workshop:"):
+			ws_line = t
+	var run_ws_ok: bool = Meta.currency(M) == 40 and Meta.hopper() == 800 and ws_line == "Workshop: +40 %s (800 crystals left in hopper)" % GameData.MATERIALS_NAME
+	_report("CONSUMABLES", packed_ok and reroll_ok and banish_ok and refuse_ok and echo_ok and echo_p_ok and ev_ok and return_ok,
+		"packed=%s reroll=%s banish=%s (%s, reappeared %d) refusals=%s echo generic=%s echo passive=%s event chest=%s used=%s stock after=%s" % [packed_ok, reroll_ok, banish_ok, banned_key, reappeared, refuse_ok, echo_ok, echo_p_ok, ev_ok, str(used), str(Meta.consumables)])
+	_report("RUN END WORKSHOP", run_ws_ok, "%s, now %d %s, hopper %d" % [ws_line, Meta.currency(M), GameData.MATERIALS_NAME, Meta.hopper()])
+
+	# --- Save and reload; older saves load with zero defaults; Reset clears it all -------
+	Meta.set_building_level("workshop", 2)
+	Meta.workshop["hopper"] = 777
+	var before := [Meta.currency(M), Meta.hopper(), Meta.consumables.duplicate(), Meta.packing.duplicate(), int(Meta.workshop["made"]), Meta.building_level("workshop"), Meta.building_level("barracks")]
+	Meta.save_game()
+	Meta.load_game()
+	var after := [Meta.currency(M), Meta.hopper(), Meta.consumables, Meta.packing, int(Meta.workshop["made"]), Meta.building_level("workshop"), Meta.building_level("barracks")]
+	var reload_ok: bool = _sorted_str(before) == _sorted_str(after)  # the save writes keys sorted
+	# An older save without any of the new fields
+	var f := FileAccess.open(Meta.SAVE_PATH, FileAccess.READ)
+	var data: Dictionary = JSON.parse_string(f.get_as_text())
+	f.close()
+	for k in ["workshop", "consumables", "packing"]:
+		data.erase(k)
+	data["tokens"].erase(M)
+	f = FileAccess.open(Meta.SAVE_PATH, FileAccess.WRITE)
+	f.store_string(JSON.stringify(data))
+	f.close()
+	Meta.load_game()
+	var old_ok: bool = Meta.currency(M) == 0 and Meta.hopper() == 0 and Meta.consumables.is_empty() and Meta.packing.is_empty() and int(Meta.workshop["made"]) == 0
+	Meta.workshop["hopper"] = 50
+	Meta.consumables = {"reroll": 1}
+	Meta.tokens[M] = 9
+	Meta.reset()
+	var reset_ok: bool = Meta.currency(M) == 0 and Meta.hopper() == 0 and Meta.consumables.is_empty() and Meta.packing.is_empty() and Meta.building_level("workshop") == 1
+	_report("WORKSHOP SAVE", reload_ok and old_ok and reset_ok, "reload same=%s (%s), old save defaults=%s, reset clears=%s" % [reload_ok, str(after), old_ok, reset_ok])
+	main.show_menu()
+	await get_tree().process_frame
+
+
 func _drive_menus() -> void:
 	Engine.time_scale = 1.0
 	phase = "done"
@@ -386,6 +649,7 @@ func _drive_menus() -> void:
 	var menu_buttons: Array = main.current.find_children("*", "Button", true, false).map(func(b): return b.text)
 	var menu_ok: bool = not "Summon" in menu_buttons and not "Collection" in menu_buttons and GameData.BASE_NAME in menu_buttons
 	print("MAIN MENU: buttons %s%s" % [str(menu_buttons), "" if menu_ok else "  FAIL"])
+	await _check_workshop()
 	Meta.end_test_sandbox()
 	print("SMOKE TEST DONE (save restored)")
 	get_tree().quit()
