@@ -25,7 +25,8 @@ func _ready() -> void:
 	var top := UI.hbox()
 	root.add_child(top)
 	var back := UI.button("< Back", 18, Color("555c78"))
-	back.custom_minimum_size = Vector2(120, 44)
+	back.custom_minimum_size = Vector2(120, 68)  # same size as every other menu's Back
+	back.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	back.pressed.connect(func(): main.show_menu())
 	top.add_child(back)
 	var title := UI.label("PREPARE FOR THE RUN", 34, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 5)

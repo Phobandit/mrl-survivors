@@ -209,7 +209,7 @@ func _weapon_detail(id: String) -> void:
 	names.add_child(UI.label(w["name"], 32, col, HORIZONTAL_ALIGNMENT_LEFT, 4))
 	var starters := _starter_heroes(id)
 	names.add_child(UI.label("Starting weapon of " + ", ".join(starters) if not starters.is_empty() else "No hero starts with it", 15, UI.MUTED))
-	names.add_child(UI.label("Offered on level-up in runs", 15, Color("9fe8a0")))
+	names.add_child(UI.label("Melee weapon: fits the melee slot (one per run)" if GameData.is_melee(id) else "Ranged weapon: fits either of the two ranged slots", 15, Color("9fe8a0")))
 	detail.add_child(UI.wrap_label(w["desc"], 16, Color(0.88, 0.9, 0.97)))
 
 	for lv in [1, GameData.WEAPON_MAX_LEVEL]:
@@ -221,6 +221,9 @@ func _weapon_detail(id: String) -> void:
 		var stats_label := UI.wrap_label(_describe_stats(id, GameData.weapon_stats(id, lv)), 15, Color.WHITE)
 		stats_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(stats_label)
+
+	detail.add_child(HSeparator.new())
+	_weapon_records(id, col)
 
 	detail.add_child(HSeparator.new())
 	detail.add_child(UI.label("Upgrade path", 20, UI.GOLD))
@@ -258,6 +261,92 @@ func _weapon_detail(id: String) -> void:
 		var d := UI.wrap_label(t["desc"], 13, Color(0.82, 0.84, 0.92))
 		d.custom_minimum_size.x = 150
 		v.add_child(d)
+
+
+## Lifetime records for a weapon, from every run that carried it (Meta.weapon_stats).
+func _weapon_records(id: String, col: Color) -> void:
+	detail.add_child(UI.label("Your records", 20, UI.GOLD))
+	var r := Meta.get_weapon_record(id)
+	if int(r["runs"]) == 0:
+		detail.add_child(UI.wrap_label("Not used in a run yet. Its kills, damage, best hit and favourite traits will be tracked here.", 14, UI.MUTED))
+		return
+	var time: float = r["play_time"]
+	var rows := [
+		["Runs", "%d  (%d won)" % [r["runs"], r["wins"]]],
+		["Time used", _duration(time)],
+		["Kills", "%s  (%d elite, %d boss)" % [_big(r["kills"]), r["elite_kills"], r["boss_kills"]]],
+		["Damage", _big(r["damage"])],
+		["Average DPS", _big(float(r["damage"]) / time) if time > 0.0 else "-"],
+		["Highest hit", _big(r["best_hit"])],
+		["Best run", "%s kills, %s damage" % [_big(r["best_run_kills"]), _big(r["best_run_damage"])]],
+		["Max level", "Reached %d time%s" % [r["maxed"], "" if int(r["maxed"]) == 1 else "s"]],
+	]
+	var g := GridContainer.new()
+	g.columns = 4
+	g.add_theme_constant_override("h_separation", 14)
+	g.add_theme_constant_override("v_separation", 5)
+	detail.add_child(g)
+	for row in rows:
+		g.add_child(UI.label(row[0], 14, UI.MUTED))
+		var v := UI.label(row[1], 14, Color.WHITE)
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		g.add_child(v)
+
+	# Favourite traits: the most-picked ones (normal and event traits), most first.
+	var picks: Dictionary = r["traits"]
+	var known: Array = []
+	for tid in picks:
+		var name := _trait_name(id, tid)
+		if name != "":
+			known.append([name, int(picks[tid]), tid.begins_with("ev_")])
+	if known.is_empty():
+		return
+	known.sort_custom(func(a, b): return a[1] > b[1] if a[1] != b[1] else a[0] < b[0])
+	var line := UI.hbox(8)
+	detail.add_child(line)
+	var lbl := UI.label("Favourite traits", 14, UI.MUTED)
+	lbl.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	line.add_child(lbl)
+	var parts: PackedStringArray = []
+	for k in mini(6, known.size()):
+		parts.append("%s x%d" % [known[k][0], known[k][1]])
+	var v := UI.wrap_label(",  ".join(parts), 14, col.lightened(0.35))
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(v)
+
+
+## A trait's display name (normal or event trait), or "" when it no longer exists.
+func _trait_name(wid: String, tid: String) -> String:
+	var t := GameData.find_trait(wid, tid)
+	if not t.is_empty():
+		return t["name"]
+	for et in GameData.EVENT_TRAITS.get(wid, []):
+		if et["id"] == tid:
+			return et["name"]
+	return ""
+
+
+## 1234 -> "1,234"; 45678 -> "45.7k"; 2345678 -> "2.35M".
+func _big(v) -> String:
+	var x := float(v)
+	if x >= 1000000.0:
+		return "%.2fM" % (x / 1000000.0)
+	if x >= 10000.0:
+		return "%.1fk" % (x / 1000.0)
+	var n := roundi(x)
+	@warning_ignore("integer_division")
+	return "%d,%03d" % [n / 1000, n % 1000] if n >= 1000 else str(n)
+
+
+func _duration(t: float) -> String:
+	var s := int(t)
+	@warning_ignore("integer_division")
+	var h := s / 3600
+	@warning_ignore("integer_division")
+	var m := (s % 3600) / 60
+	if h > 0:
+		return "%dh %02dm" % [h, m]
+	return "%dm %02ds" % [m, s % 60]
 
 
 ## One trait level: the two options side by side.

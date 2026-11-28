@@ -1,6 +1,6 @@
 extends "res://scripts/run/weapons/weapon.gd"
 ## Breacher Shotgun: a short-range spread of pellets at the nearest enemy, heavy knockback.
-## "count" = pellets per blast. Traits: slug/choke, dragon/point, double/flechette,
+## "count" = pellets per blast. Traits: slug/choke, dragon/big_game, double/flechette,
 ## concussive/ricochet, auto/ring.
 
 const COLOR := Color("ffb347")
@@ -14,10 +14,11 @@ const FRAG_COLOR := Color("ffe0a0")
 var blasts := 0
 var pending: Array = []   # seconds until a Double Barrel / Full Auto follow-up blast
 var auto_t := 5.0
+var winds_t := 6.0   # Four Winds
 
 
 func fire() -> bool:
-	var target = world.nearest_enemy(player.position, RANGE)
+	var target = target_near(player.position, RANGE)
 	if target == null:
 		return false
 	_blast((target.position - player.position).normalized())
@@ -52,7 +53,7 @@ func _pellet(dir: Vector2, damage: float, speed_k: float):
 	var p = spawn_projectile(player.position + dir * 14.0, dir * SPEED * speed_k, damage, int(stats["pierce"]) + (2 if has("flechette") else 0), LIFE * far, 3.0 * area(), COLOR, 5)
 	p.knockback = 600.0 if has("concussive") else 220.0
 	if has("ricochet"):
-		p.bounces = 1
+		p.bounces = 2
 	if has("ev_recall"):  # flies out, then back to you (twice the life, half of it outbound)
 		p.returning = true
 		p.pierce += 2
@@ -60,11 +61,13 @@ func _pellet(dir: Vector2, damage: float, speed_k: float):
 	return p
 
 
-## Breach Dodge: a full blast the way you dash, and the shotgun is ready again at once.
-func on_dodge(dir: Vector2) -> void:
-	if not has("ev_breach"):
-		return
-	_blast(dir)
+## Four Winds: full blasts in 4 directions (toward the nearest enemy and at right angles to
+## it), and the shotgun is ready again at once.
+func _four_winds() -> void:
+	var t = target_near(player.position, RANGE * 1.5)
+	var base: Vector2 = (t.position - player.position).normalized() if t != null else player.facing
+	for i in 4:
+		_blast(base.rotated(PI / 2.0 * i))
 	cd_timer = 0.0
 
 
@@ -81,14 +84,18 @@ func on_projectile_hit(p, e) -> void:
 			f.hit[e.get_instance_id()] = true
 
 
-func _physics_process(delta: float) -> void:
-	super(delta)
+func _tick(delta: float) -> void:
 	for i in range(pending.size() - 1, -1, -1):
 		pending[i] -= delta
 		if pending[i] <= 0.0:
 			pending.remove_at(i)
-			var t = world.nearest_enemy(player.position, RANGE)
+			var t = target_near(player.position, RANGE)
 			_blast((t.position - player.position).normalized() if t != null else player.facing)
+	if has("ev_winds"):
+		winds_t -= delta
+		if winds_t <= 0.0 and not enemies_near(player.position, RANGE * 1.5, false).is_empty():
+			winds_t = 6.0
+			_four_winds()
 	if has("auto"):
 		auto_t -= delta
 		if auto_t <= 0.0:
@@ -99,17 +106,18 @@ func _physics_process(delta: float) -> void:
 
 func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
 	var dist: float = e.position.distance_to(player.position)
-	var close: bool = has("point") and dist <= POINT_BLANK
-	if close:
+	var big: bool = has("big_game") and is_big(e)
+	if big:
 		amount *= 1.5
 	if has("ev_close"):  # Close Quarters: up to double damage at point blank
 		amount *= 1.0 + clampf(1.0 - dist / RANGE, 0.0, 1.0)
 	e.take_damage(amount, kb)
 	if has("ev_close") and e.dead and not e.is_prop and dist <= POINT_BLANK:
 		player.heal(1.0)
-	if close:
-		e.apply_stun(0.4)
+	if big:
+		e.apply_stun(0.6)  # elites shrug off half of it, bosses three quarters
 	if has("dragon"):
 		e.apply_dot(amount * 0.6 / 2.0, 2.0)
+		spread_dot(e, Color("ff7a2e"))
 	if has("concussive"):
 		e.apply_slow(0.4, 1.5)

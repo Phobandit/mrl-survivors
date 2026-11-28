@@ -24,6 +24,10 @@ var stages_cleared: Dictionary = {}  # stage id -> victories there
 var base_levels: Dictionary = {}  # Haven building id -> level (1..BASE_MAX_LEVEL); missing = 1
 
 const HERO_RECORD_KEYS := ["runs", "wins", "play_time", "kills", "best_kills", "elite_kills", "boss_kills", "best_level", "best_time", "crystals"]
+# Lifetime records per weapon, from every run that carried it. "traits" maps trait id -> times picked.
+var weapon_stats: Dictionary = {}
+const WEAPON_RECORD_KEYS := ["runs", "wins", "play_time", "damage", "kills", "elite_kills", "boss_kills", "best_hit",
+	"best_run_kills", "best_run_damage", "maxed"]
 
 
 func _ready() -> void:
@@ -81,6 +85,7 @@ func reset() -> void:
 	best_time = 0.0
 	best_kills = 0
 	hero_stats = {}
+	weapon_stats = {}
 	selected_stage = "meadow"
 	stages_cleared = {}
 	base_levels = {}
@@ -99,7 +104,11 @@ func load_game() -> void:
 		return
 	crystals = int(data.get("crystals", 0))
 	heroes = _clean_collection(data.get("heroes", {}), GameData.HEROES, GameData.max_copies("hero"))
-	relics = _clean_collection(data.get("relics", {}), GameData.RELICS, GameData.max_copies("relic"))
+	var raw_relics = data.get("relics", {})
+	if raw_relics is Dictionary and raw_relics.has("phoenix"):  # Phoenix Feather became Ember Heart
+		raw_relics["ember_heart"] = int(raw_relics.get("ember_heart", 0)) + int(raw_relics["phoenix"])
+		raw_relics.erase("phoenix")
+	relics = _clean_collection(raw_relics, GameData.RELICS, GameData.max_copies("relic"))
 	selected_hero = str(data.get("selected_hero", STARTER_HERO))
 	# Banner currencies. Saves from before banners existed get the starter amounts once.
 	tokens = {}
@@ -141,6 +150,12 @@ func load_game() -> void:
 		for id in raw_stats:
 			if GameData.HEROES.has(id) and raw_stats[id] is Dictionary:
 				hero_stats[id] = raw_stats[id]
+	weapon_stats = {}
+	var raw_wstats = data.get("weapon_stats", {})
+	if raw_wstats is Dictionary:
+		for id in raw_wstats:
+			if GameData.WEAPONS.has(id) and raw_wstats[id] is Dictionary:
+				weapon_stats[id] = raw_wstats[id]
 	stages_cleared = {}
 	var raw_cleared = data.get("stages_cleared", null)
 	if raw_cleared is Dictionary:
@@ -184,6 +199,7 @@ func save_game() -> void:
 		"best_kills": best_kills,
 		"volume": volume,
 		"hero_stats": hero_stats,
+		"weapon_stats": weapon_stats,
 		"selected_stage": selected_stage,
 		"stages_cleared": stages_cleared,
 		"base_levels": base_levels,
@@ -415,6 +431,8 @@ func record_run(reward: int, s: Dictionary) -> void:
 	r["best_time"] = maxf(float(r["best_time"]), s["time"])
 	r["crystals"] += reward
 	hero_stats[s["hero"]] = r
+	for w in s.get("weapons", []):
+		_record_weapon(w, s["victory"])
 	var earned: Dictionary = s.get("tokens", {})
 	for id in earned:
 		add_currency(id, earned[id])
@@ -422,6 +440,42 @@ func record_run(reward: int, s: Dictionary) -> void:
 		stages_cleared[s["stage"]] = int(stages_cleared.get(s["stage"], 0)) + 1
 	save_game()
 	changed.emit()
+
+
+## Adds one run's numbers for a weapon (see Weapon.run_record) to its lifetime records.
+func _record_weapon(w: Dictionary, victory: bool) -> void:
+	var id: String = w["id"]
+	if not GameData.WEAPONS.has(id):
+		return
+	var r := get_weapon_record(id)
+	r["runs"] += 1
+	if victory:
+		r["wins"] += 1
+	r["play_time"] += float(w["time"])
+	r["damage"] += float(w["damage"])
+	r["kills"] += int(w["kills"])
+	r["elite_kills"] += int(w["elite_kills"])
+	r["boss_kills"] += int(w["boss_kills"])
+	r["best_hit"] = maxf(float(r["best_hit"]), float(w["best_hit"]))
+	r["best_run_kills"] = maxi(int(r["best_run_kills"]), int(w["kills"]))
+	r["best_run_damage"] = maxf(float(r["best_run_damage"]), float(w["damage"]))
+	if int(w["level"]) >= GameData.WEAPON_MAX_LEVEL:
+		r["maxed"] += 1
+	var picks: Dictionary = r["traits"]
+	for t in w["traits"]:
+		picks[t] = int(picks.get(t, 0)) + 1
+	weapon_stats[id] = r
+
+
+## A weapon's lifetime records, with every field present (zeros when never used).
+func get_weapon_record(weapon_id: String) -> Dictionary:
+	var stored: Dictionary = weapon_stats.get(weapon_id, {})
+	var r := {}
+	for k in WEAPON_RECORD_KEYS:
+		r[k] = stored.get(k, 0)
+	var picks = stored.get("traits", {})
+	r["traits"] = picks.duplicate() if picks is Dictionary else {}
+	return r
 
 
 ## A hero's lifetime records, with every field present (zeros when never played).

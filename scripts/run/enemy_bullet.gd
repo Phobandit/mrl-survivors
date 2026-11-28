@@ -8,6 +8,7 @@ var damage := 10.0
 var radius := 7.0
 var life := 6.0
 var color := Color("c77dff")
+var chill := Vector2.ZERO  # Frostveil: (slow amount, seconds) applied on hit
 
 
 func setup(w, pos: Vector2, vel: Vector2, dmg: float, col: Color = Color("c77dff")) -> void:
@@ -33,10 +34,19 @@ func _physics_process(delta: float) -> void:
 	var p = world.player
 	if position.distance_to(p.position) < radius + p.radius and not p.is_dodging():  # dodging: shots pass through
 		p.take_damage(damage)
+		if chill.x > 0.0:
+			p.apply_chill(chill.x, chill.y)
 		destroy()
 
 
 func _draw() -> void:
+	if chill.x > 0.0:  # ice shard: a glinting diamond pointing where it flies
+		var d := velocity.normalized() if velocity != Vector2.ZERO else Vector2.RIGHT
+		var s := d.orthogonal()
+		draw_circle(Vector2.ZERO, radius * 1.8, Color(color, 0.18))
+		draw_colored_polygon(PackedVector2Array([d * radius * 1.7, s * radius * 0.6, -d * radius * 1.1, -s * radius * 0.6]), color)
+		draw_line(-d * radius * 0.6, d * radius * 1.2, Color("f2fdff"), 1.5)
+		return
 	draw_circle(Vector2.ZERO, radius * 1.9, Color(color, 0.22))
 	draw_circle(Vector2.ZERO, radius, color)
 	draw_circle(Vector2.ZERO, radius * 0.45, Color("ffe6ff"))

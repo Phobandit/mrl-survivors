@@ -49,6 +49,13 @@ func set_life(t: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var prev = world.dmg_source
+	world.dmg_source = weapon  # hits, bursts and expiry blasts are credited to the weapon
+	_step(delta)
+	world.dmg_source = prev
+
+
+func _step(delta: float) -> void:
 	if homing > 0.0 and not lingering and not has_returned:
 		var target = world.nearest_enemy(position, 320.0)
 		if target != null:

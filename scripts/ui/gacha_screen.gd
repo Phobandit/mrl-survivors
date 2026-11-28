@@ -28,6 +28,9 @@ var star_bar_label: Label
 var star_status: Label
 var star_pulsing := false
 var pulse_t := 0.0
+# Floating relic details shown beside a hovered / focused relic result card
+var tooltip: PanelContainer
+var tooltip_card: Control
 
 
 func _ready() -> void:
@@ -101,6 +104,13 @@ func _ready() -> void:
 	pull10.custom_minimum_size = Vector2(290, 50)
 	pull10.pressed.connect(func(): _do_pull(10))
 	buttons.add_child(pull10)
+
+	tooltip = PanelContainer.new()
+	tooltip.top_level = true
+	tooltip.z_index = 100
+	tooltip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tooltip.visible = false
+	add_child(tooltip)
 
 	_select_category("hero")
 	pull10.call_deferred("grab_focus")
@@ -219,6 +229,8 @@ func _show_meter(value: float) -> void:
 
 func _process(delta: float) -> void:
 	pulse_t += delta
+	if tooltip and tooltip.visible:
+		_place_tooltip()
 	if star_pulsing and is_instance_valid(star_card):
 		star_card.modulate = Color.WHITE.lerp(Color(1.35, 1.25, 1.0), 0.5 + 0.5 * sin(pulse_t * 5.0))
 
@@ -246,6 +258,7 @@ func _select_banner(id: String) -> void:
 		var on: bool = k == id
 		btn.add_theme_stylebox_override("normal", UI.style(accent.darkened(0.3) if on else accent.darkened(0.65), Color.WHITE if on else accent.darkened(0.1), 10, 3 if on else 2))
 		btn.add_theme_stylebox_override("hover", UI.style(accent.darkened(0.2) if on else accent.darkened(0.45), Color.WHITE if on else accent.lightened(0.25), 10, 3 if on else 2))
+	_hide_tooltip()
 	for c in results.get_children():
 		c.queue_free()
 	hint.visible = true
@@ -339,6 +352,7 @@ func _do_pull(n: int) -> void:
 		return
 	hint.visible = false
 	Sfx.play("summon")
+	_hide_tooltip()
 	for c in results.get_children():
 		c.queue_free()
 	for i in res.size():
@@ -370,7 +384,15 @@ func _make_card(r: Dictionary) -> Control:
 		pic = RelicIcon.new()
 		pic.relic_id = r["id"]
 	pic.custom_minimum_size = Vector2(0, 44)
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(pic)
+	if not is_hero:  # relic cards show their details on hover or keyboard focus
+		var rid: String = r["id"]
+		card.focus_mode = Control.FOCUS_ALL
+		card.mouse_entered.connect(func(): _show_relic_tooltip(card, rid))
+		card.mouse_exited.connect(_hide_tooltip.bind(card))
+		card.focus_entered.connect(func(): _show_relic_tooltip(card, rid))
+		card.focus_exited.connect(_hide_tooltip.bind(card))
 	var name_label := UI.wrap_label(def["name"], 15, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	name_label.custom_minimum_size.x = 110
 	v.add_child(name_label)
@@ -389,6 +411,110 @@ func _make_card(r: Dictionary) -> Control:
 	if int(r.get("fill", 0)) > 0:
 		v.add_child(UI.label("+%d Starlight" % r["fill"], 12, GameData.STARLIGHT_COLOR, HORIZONTAL_ALIGNMENT_CENTER))
 	return card
+
+
+# --- Relic tooltip -------------------------------------------------------------------------
+
+const TOOLTIP_W := 340.0
+
+
+## Fills the floating tooltip with a relic's details and shows it beside `card`.
+func _show_relic_tooltip(card: Control, id: String) -> void:
+	var rd: Dictionary = GameData.RELICS[id]
+	var rarity: int = rd["rarity"]
+	var col: Color = GameData.RARITY_COLORS[rarity]
+	var copies: int = Meta.relics.get(id, 0)
+	var max_c := GameData.MAX_RELIC_COPIES
+	for c in tooltip.get_children():
+		c.queue_free()
+	tooltip.add_theme_stylebox_override("panel", UI.style(Color(0.04, 0.05, 0.09, 0.97), col, 10, 2, 12.0))
+	tooltip.custom_minimum_size.x = TOOLTIP_W
+
+	var v := UI.vbox(6)
+	tooltip.add_child(v)
+	var head := UI.hbox(10)
+	v.add_child(head)
+	var icon := RelicIcon.new()
+	icon.relic_id = id
+	icon.custom_minimum_size = Vector2(52, 52)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(icon)
+	var names := UI.vbox(0)
+	names.alignment = BoxContainer.ALIGNMENT_CENTER
+	head.add_child(names)
+	names.add_child(UI.label(rd["name"], 20, col, HORIZONTAL_ALIGNMENT_LEFT, 3))
+	names.add_child(UI.label("%s relic   -   Owned %d / %d" % [GameData.RARITY_NAMES[rarity], copies, max_c], 13, UI.GOLD))
+	v.add_child(UI.wrap_label(rd["desc"], 13, Color(0.85, 0.87, 0.95)))
+	v.add_child(HSeparator.new())
+
+	var base: Dictionary = rd["base"]
+	var per: Dictionary = rd["per"]
+	var rows: Array = [["Per copy", GameData.describe_mods(per)]]
+	if not base.is_empty():
+		rows.append(["Once owned", GameData.describe_mods(base)])
+	rows.append(["Current bonus", _relic_total(id, copies) if copies > 0 else "None"])
+	if copies >= max_c:
+		rows.append(["Next copy", "Maxed: refunds %d crystals" % GameData.OVERFLOW_REFUND[rarity]])
+	rows.append(["At %d copies" % max_c, _relic_total(id, max_c)])
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 12)
+	g.add_theme_constant_override("v_separation", 4)
+	v.add_child(g)
+	for row in rows:
+		var key := UI.label(row[0], 13, UI.MUTED)
+		key.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		g.add_child(key)
+		var value := UI.wrap_label(row[1], 13, Color.WHITE)
+		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		g.add_child(value)
+
+	if is_instance_valid(tooltip_card):
+		tooltip_card.self_modulate = Color.WHITE
+	tooltip_card = card
+	card.self_modulate = Color(1.5, 1.5, 1.5)  # brighten the highlighted card's frame
+	tooltip.visible = true
+	tooltip.modulate.a = 0.0  # placed (and faded in) next frame, once the wrapped text has its height
+	_place_tooltip()
+
+
+## Hides the tooltip; with `card`, only if it is showing that card (so a late exit can't hide a newer one).
+func _hide_tooltip(card: Control = null) -> void:
+	if card != null and card != tooltip_card:
+		return
+	if is_instance_valid(tooltip_card):
+		tooltip_card.self_modulate = Color.WHITE
+	tooltip_card = null
+	if tooltip:
+		tooltip.visible = false
+
+
+## Keeps the tooltip beside its card: right of it, or left when there's no room, inside the screen.
+func _place_tooltip() -> void:
+	if not tooltip.visible:
+		return
+	if not is_instance_valid(tooltip_card) or not tooltip_card.is_visible_in_tree():
+		_hide_tooltip()
+		return
+	tooltip.reset_size()
+	var screen := get_viewport_rect().size
+	var r := tooltip_card.get_global_rect()
+	var sz := tooltip.size
+	var pos := Vector2(r.end.x + 10, r.position.y)
+	if pos.x + sz.x > screen.x - 8:
+		pos.x = r.position.x - 10 - sz.x
+	pos.x = clampf(pos.x, 8, maxf(8, screen.x - sz.x - 8))
+	pos.y = clampf(pos.y, 8, maxf(8, screen.y - sz.y - 8))
+	tooltip.position = pos
+	tooltip.modulate.a = minf(1.0, tooltip.modulate.a + 0.34)
+
+
+func _relic_total(id: String, copies: int) -> String:
+	var rd: Dictionary = GameData.RELICS[id]
+	var mods := {}
+	GameData.add_mods(mods, rd["base"])
+	GameData.add_mods(mods, rd["per"], copies)
+	return GameData.describe_mods(mods)
 
 
 func _animate_card(card: Control, delay: float, rarity: int) -> void:

@@ -6,6 +6,8 @@ const UI = preload("res://scripts/ui/ui.gd")
 const Indicators = preload("res://scripts/run/offscreen_indicators.gd")
 const DodgeMeter = preload("res://scripts/run/dodge_meter.gd")
 const WeaponIcon = preload("res://scripts/ui/weapon_icon.gd")
+const WeaponSlot = preload("res://scripts/ui/weapon_slot.gd")
+const TraitIcon = preload("res://scripts/ui/trait_icon.gd")
 const NOTICE_TIME := 5.5  # seconds the event summary popup stays up
 
 var world
@@ -16,7 +18,18 @@ var time_label: Label
 var kills_label: Label
 var crystal_label: Label
 var buff_label: Label
-var build_label: Label
+var weapon_row: HBoxContainer  # held weapon icons (bottom-right)
+var weapon_key := ""
+const WEAPON_ICON_SIZE := 52.0
+var trait_box: VBoxContainer   # generic trait icons, grouped by rarity (left edge)
+var trait_key := ""            # what trait_box currently shows; rebuilt when it changes
+var passive_row: HBoxContainer # passive icons (bottom-left)
+var passive_key := ""
+var tooltip: PanelContainer    # details of the hovered trait / passive icon
+var tooltip_icon: Control      # the icon it describes
+const TOOLTIP_W := 320.0
+const TRAIT_ICON_SIZE := 44.0
+const TRAIT_COLUMNS := 4
 var banner: Label
 var banner_time := 0.0
 var boss_box: VBoxContainer
@@ -84,24 +97,50 @@ func setup(w) -> void:
 	indicators.world = world
 	root.add_child(indicators)
 
-	build_label = UI.label("", 14, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT, 4)
-	build_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	build_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	build_label.offset_left = 14
-	build_label.offset_right = 560
-	build_label.offset_top = -260
-	build_label.offset_bottom = -12
-	build_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	root.add_child(build_label)
+	# Weapons, bottom-right: one icon per slot (empty slots dimmed), level in the corner
+	var wbox := UI.vbox(2)
+	wbox.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	wbox.offset_right = -12
+	wbox.offset_bottom = -12
+	wbox.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	wbox.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	wbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(wbox)
+	wbox.add_child(UI.label("WEAPONS", 12, Color("9fc3ff"), HORIZONTAL_ALIGNMENT_RIGHT, 3))
+	weapon_row = UI.hbox(3)
+	weapon_row.alignment = BoxContainer.ALIGNMENT_END
+	weapon_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wbox.add_child(weapon_row)
 
-	# Dodge cooldown, bottom-right (the build list uses the bottom-left)
+	# Passives, bottom-left: one icon per slot (empty slots dimmed), level in the corner
+	var pbox := UI.vbox(2)
+	pbox.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	pbox.offset_left = 12
+	pbox.offset_bottom = -12
+	pbox.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	pbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(pbox)
+	pbox.add_child(UI.label("PASSIVES", 12, TraitIcon.PASSIVE_COLOR.lightened(0.45), HORIZONTAL_ALIGNMENT_LEFT, 3))
+	passive_row = UI.hbox(3)
+	passive_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pbox.add_child(passive_row)
+
+	# Generic traits taken this run: icons grouped by rarity, left edge, vertically centred
+	trait_box = UI.vbox(6)
+	trait_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+	trait_box.offset_left = 12
+	trait_box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	trait_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(trait_box)
+
+	# Dodge cooldown, bottom-centre (passives bottom-left, weapons bottom-right)
 	var dodge := DodgeMeter.new()
 	dodge.world = world
-	dodge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	dodge.offset_left = -96
-	dodge.offset_right = -20
-	dodge.offset_top = -106
-	dodge.offset_bottom = -14
+	dodge.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	dodge.offset_left = -38
+	dodge.offset_right = 38
+	dodge.offset_top = -102
+	dodge.offset_bottom = -10
 	root.add_child(dodge)
 
 	banner = UI.label("", 28, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 6)
@@ -153,6 +192,13 @@ func setup(w) -> void:
 	event_info = UI.label("", 14, Color(0.88, 0.9, 0.97), HORIZONTAL_ALIGNMENT_CENTER, 4)
 	event_box.add_child(event_info)
 
+	# Hover tooltip for the trait / passive icons (added last so it draws over the HUD)
+	tooltip = PanelContainer.new()
+	tooltip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tooltip.visible = false
+	tooltip.z_index = 100
+	root.add_child(tooltip)
+
 
 func show_boss_bar(boss_title: String) -> void:
 	boss_name.text = boss_title
@@ -169,7 +215,10 @@ func _process(delta: float) -> void:
 	time_label.text = UI.fmt_time(world.time)
 	kills_label.text = "Kills  %d" % world.kills
 	crystal_label.text = "Crystals  %d" % world.crystals_found
-	build_label.text = _build_text(p)
+	_update_weapons(p)
+	_update_traits(p)
+	_update_passives(p)
+	_place_tooltip()
 	var buff_lines: PackedStringArray = []
 	for bid in p.buffs:
 		buff_lines.append("%s  %ds" % [GameData.POWERUPS[bid]["name"], ceili(p.buffs[bid])])
@@ -237,30 +286,275 @@ func show_event_notice(site) -> void:
 	Sfx.play("trait")
 
 
-func _build_text(p) -> String:
-	var lines: PackedStringArray = []
+## Rebuilds the weapon icons when a weapon is added, levels up or gains a trait: held weapons
+## in the order taken, then dimmed empty slots up to the weapon limit.
+func _update_weapons(p) -> void:
+	var parts: PackedStringArray = []
 	for wid in p.weapons:
 		var w = p.weapons[wid]
-		var line := "%s  Lv%d" % [GameData.WEAPONS[wid]["name"], w.level]
-		if not w.traits.is_empty():
-			var names: PackedStringArray = []
-			for t in w.traits:
-				names.append(GameData.find_trait(wid, t)["name"])
-			line += "   [%s]" % ", ".join(names)
-		if not w.event_traits.is_empty():
-			var evn: PackedStringArray = []
-			for t in w.event_traits:
-				evn.append(GameData.find_event_trait(wid, t)["name"])
-			line += "   Event: %s" % ", ".join(evn)
-		lines.append(line)
+		parts.append("%s:%d:%d:%d" % [wid, w.level, w.traits.size(), w.event_traits.size()])
+	var key := ",".join(parts)
+	if key == weapon_key:
+		return
+	weapon_key = key
+	for ch in weapon_row.get_children():
+		ch.queue_free()
+	# Two ranged slots, then the melee-only slot
+	for melee in [false, true]:
+		var held: Array = p.weapons.keys().filter(func(wid): return GameData.is_melee(wid) == melee)
+		for wid in held:
+			var w = p.weapons[wid]
+			var icon := WeaponSlot.new()
+			icon.weapon_id = wid
+			icon.level = w.level
+			icon.maxed = w.level >= w.max_level()
+			icon.traits = w.traits.size()
+			icon.event_traits = w.event_traits.size()
+			icon.melee_slot = melee
+			icon.custom_minimum_size = Vector2(WEAPON_ICON_SIZE, WEAPON_ICON_SIZE)
+			weapon_row.add_child(icon)
+			_hoverable(icon)
+		for i in maxi(0, (p.MAX_MELEE if melee else p.MAX_RANGED) - held.size()):
+			var slot := WeaponSlot.new()
+			slot.empty = true
+			slot.melee_slot = melee
+			slot.custom_minimum_size = Vector2(WEAPON_ICON_SIZE, WEAPON_ICON_SIZE)
+			weapon_row.add_child(slot)
+			_hoverable(slot)
+
+
+## Tooltip contents for a weapon icon: [colour, title, subtitle, rows, note].
+func _weapon_tooltip(icon) -> Array:
+	var p = world.player
+	if icon.empty and icon.melee_slot:
+		return [Color("8a94a8"), "Empty melee slot", "Melee weapons only", [],
+			"A melee weapon (Riot Shield, Great-Axe or Duelist's Rapier) can be offered on level up to fill it."]
+	if icon.empty:
+		var free: int = p.MAX_RANGED - p.weapon_count(false)
+		return [Color("8a94a8"), "Empty ranged slot", "%d of %d ranged slots free" % [free, p.MAX_RANGED], [],
+			"New ranged weapons can be offered on level up until both ranged slots are full."]
+	var wid: String = icon.weapon_id
+	var w = p.weapons[wid]
+	var wd: Dictionary = GameData.WEAPONS[wid]
+	var rows: Array = []
+	var names: PackedStringArray = []
+	for t in w.traits:
+		names.append(GameData.find_trait(wid, t)["name"])
+	rows.append(["Traits", ", ".join(names) if not names.is_empty() else "None yet"])
+	if not w.event_traits.is_empty():
+		var evn: PackedStringArray = []
+		for t in w.event_traits:
+			evn.append(GameData.find_event_trait(wid, t)["name"])
+		rows.append(["Event traits", ", ".join(evn)])
+	var next_trait := 0
+	for lv in range(w.level + 1, w.max_level() + 1):
+		if GameData.is_trait_level(lv):
+			next_trait = lv
+			break
+	rows.append(["Next trait", "At level %d" % next_trait if next_trait > 0 else "All taken"])
+	rows.append(["This run", "%d kills, %s damage" % [w.run_kills, _short_num(w.run_damage)]])
+	rows.append(["Best hit", _short_num(w.run_best_hit)])
+	var sub := "%s weapon   -   Level %d / %d%s" % ["Melee" if GameData.is_melee(wid) else "Ranged", w.level, w.max_level(), "  (max)" if w.level >= w.max_level() else ""]
+	return [WeaponIcon.color_of(wid), wd["name"], sub, rows, wd["desc"]]
+
+
+func _short_num(v: float) -> String:
+	if v >= 1000000.0:
+		return "%.2fM" % (v / 1000000.0)
+	if v >= 10000.0:
+		return "%.1fk" % (v / 1000.0)
+	return str(roundi(v))
+
+
+## Rebuilds the passive icons when passives change: held passives in the order taken, then
+## dimmed empty slots up to the passive limit.
+func _update_passives(p) -> void:
+	var key := str(p.passives)
+	if key == passive_key:
+		return
+	passive_key = key
+	for ch in passive_row.get_children():
+		ch.queue_free()
 	for pid in p.passives:
-		lines.append("%s  Lv%d" % [GameData.PASSIVES[pid]["name"], p.passives[pid]])
-	if not p.generic_taken.is_empty():
-		var parts: PackedStringArray = []
-		for gid in p.generic_taken:
-			parts.append("%s x%d" % [GameData.GENERIC_TRAITS[gid]["name"], p.generic_taken[gid]])
-		lines.append("Traits:  " + ", ".join(parts))
-	return "\n".join(lines)
+		var icon := TraitIcon.new()
+		icon.passive_id = pid
+		icon.count = p.passives[pid]
+		icon.maxed = p.passives[pid] >= int(GameData.PASSIVES[pid]["max"])
+		icon.custom_minimum_size = Vector2(TRAIT_ICON_SIZE, TRAIT_ICON_SIZE)
+		passive_row.add_child(icon)
+		_hoverable(icon)
+	for i in maxi(0, p.MAX_PASSIVES - p.passives.size()):
+		var slot := TraitIcon.new()
+		slot.empty = true
+		slot.custom_minimum_size = Vector2(TRAIT_ICON_SIZE, TRAIT_ICON_SIZE)
+		passive_row.add_child(slot)
+		_hoverable(slot)
+
+
+# --- Icon tooltips -------------------------------------------------------------------
+
+## Lets the mouse hover an icon to show its tooltip.
+func _hoverable(icon: Control) -> void:
+	icon.mouse_filter = Control.MOUSE_FILTER_PASS
+	icon.mouse_entered.connect(_show_tooltip.bind(icon))
+	icon.mouse_exited.connect(_hide_tooltip.bind(icon))
+
+
+func _show_tooltip(icon: Control) -> void:
+	var p = world.player
+	for c in tooltip.get_children():
+		tooltip.remove_child(c)
+		c.queue_free()
+	var col: Color
+	var title: String
+	var sub: String
+	var rows: Array = []
+	var note := ""
+	if icon is WeaponSlot:
+		var info := _weapon_tooltip(icon)
+		col = info[0]
+		title = info[1]
+		sub = info[2]
+		rows = info[3]
+		note = info[4]
+	elif icon.empty:
+		col = TraitIcon.PASSIVE_COLOR
+		title = "Empty passive slot"
+		sub = "%d of %d slots free" % [p.MAX_PASSIVES - p.passives.size(), p.MAX_PASSIVES]
+		note = "Pick a new passive on level up to fill it. Each passive levels up to %d." % GameData.PASSIVE_MAX_LEVEL
+	elif icon.passive_id != "":
+		var pid: String = icon.passive_id
+		var pd: Dictionary = GameData.PASSIVES[pid]
+		var lv: int = p.passives.get(pid, 0)
+		var mx: int = pd["max"]
+		col = TraitIcon.PASSIVE_COLOR
+		title = pd["name"]
+		sub = "Passive   -   Level %d / %d" % [lv, mx]
+		rows.append(["Per level", GameData.describe_mods(pd["mod"])])
+		rows.append(["Current bonus", _mods_text(pd["mod"], lv)])
+		rows.append(["Next level", "Maxed" if lv >= mx else GameData.describe_mods(pd["mod"])])
+		rows.append(["At level %d" % mx, _mods_text(pd["mod"], mx)])
+	else:
+		var gid: String = icon.trait_id
+		var g: Dictionary = GameData.GENERIC_TRAITS[gid]
+		var tier: int = icon.tier
+		var counts: Array = p.generic_tiers.get(gid, [0, 0, 0, 0])
+		col = GameData.GENERIC_TIER_COLORS[tier]
+		title = g["name"]
+		sub = "%s trait   -   Taken %d time%s" % [GameData.GENERIC_TIER_NAMES[tier], counts[tier], "" if counts[tier] == 1 else "s"]
+		rows.append(["Per pick", GameData.describe_mods(g["tiers"][tier])])
+		rows.append(["From these", _mods_text(g["tiers"][tier], counts[tier])])
+		var total := {}
+		var picks := 0
+		for t in counts.size():
+			GameData.add_mods(total, g["tiers"][t], counts[t])
+			picks += counts[t]
+		if picks > counts[tier]:  # also taken at other rarities: show the combined total
+			rows.append(["All %d picks" % picks, GameData.describe_mods(total)])
+		note = "Stackable: can be offered again at any rarity."
+	tooltip.add_theme_stylebox_override("panel", UI.style(Color(0.04, 0.05, 0.09, 0.95), col, 10, 2, 12.0))
+	tooltip.custom_minimum_size.x = TOOLTIP_W
+	var v := UI.vbox(5)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tooltip.add_child(v)
+	v.add_child(UI.label(title, 19, col.lightened(0.35), HORIZONTAL_ALIGNMENT_LEFT, 3))
+	v.add_child(UI.label(sub, 13, UI.GOLD))
+	if not rows.is_empty():
+		v.add_child(HSeparator.new())
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 12)
+		grid.add_theme_constant_override("v_separation", 3)
+		v.add_child(grid)
+		for r in rows:
+			var key := UI.label(r[0], 13, UI.MUTED)
+			key.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			grid.add_child(key)
+			var val := UI.wrap_label(r[1], 13, Color.WHITE)
+			val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			grid.add_child(val)
+	if note != "":
+		v.add_child(UI.wrap_label(note, 12, UI.MUTED))
+	tooltip_icon = icon
+	tooltip.visible = true
+	tooltip.modulate.a = 0.0  # placed and faded in once the wrapped text has its height
+	_place_tooltip()
+
+
+## Hides the tooltip; with `icon`, only if it is showing that icon (a late exit can't hide a newer one).
+func _hide_tooltip(icon: Control = null) -> void:
+	if icon != null and icon != tooltip_icon:
+		return
+	tooltip_icon = null
+	tooltip.visible = false
+
+
+## Keeps the tooltip beside its icon (right of it, or left / above when there's no room).
+## Hides it if the icon went away (icons are rebuilt when traits or passives change).
+func _place_tooltip() -> void:
+	if not tooltip.visible:
+		return
+	if not is_instance_valid(tooltip_icon) or tooltip_icon.is_queued_for_deletion() or not tooltip_icon.is_visible_in_tree():
+		_hide_tooltip()
+		return
+	tooltip.reset_size()
+	var screen := root.get_viewport_rect().size
+	var r := tooltip_icon.get_global_rect()
+	var sz := tooltip.size
+	var pos := Vector2(r.end.x + 8, r.position.y)
+	if pos.x + sz.x > screen.x - 8:
+		pos.x = r.position.x - 8 - sz.x
+	if pos.y + sz.y > screen.y - 8:  # near the bottom (passives): sit above the icon instead
+		pos.y = r.position.y - 8 - sz.y
+	pos.x = clampf(pos.x, 8, maxf(8, screen.x - sz.x - 8))
+	pos.y = clampf(pos.y, 8, maxf(8, screen.y - sz.y - 8))
+	tooltip.position = pos
+	tooltip.modulate.a = minf(1.0, tooltip.modulate.a + 0.34)
+
+
+func _mods_text(mods: Dictionary, times: int) -> String:
+	if times <= 0:
+		return "None"
+	var m := {}
+	GameData.add_mods(m, mods, times)
+	return GameData.describe_mods(m)
+
+
+## Rebuilds the trait icons when the taken traits change: one group per rarity (rarest on
+## top), each a grid of icons with the times taken at that rarity in the corner.
+func _update_traits(p) -> void:
+	var key := str(p.generic_tiers)
+	if key == trait_key:
+		return
+	trait_key = key
+	for ch in trait_box.get_children():
+		ch.queue_free()
+	for tier in range(GameData.GENERIC_TIER_NAMES.size() - 1, -1, -1):
+		var ids: Array = []
+		for gid in GameData.GENERIC_TRAITS:  # fixed order, so icons don't jump around
+			if p.generic_tiers.has(gid) and p.generic_tiers[gid][tier] > 0:
+				ids.append(gid)
+		if ids.is_empty():
+			continue
+		var col: Color = GameData.GENERIC_TIER_COLORS[tier]
+		var group := UI.vbox(2)
+		group.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		trait_box.add_child(group)
+		group.add_child(UI.label(GameData.GENERIC_TIER_NAMES[tier].to_upper(), 12, col.lightened(0.35), HORIZONTAL_ALIGNMENT_LEFT, 3))
+		var grid := GridContainer.new()
+		grid.columns = TRAIT_COLUMNS
+		grid.add_theme_constant_override("h_separation", 3)
+		grid.add_theme_constant_override("v_separation", 1)
+		grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		group.add_child(grid)
+		for gid in ids:
+			var icon := TraitIcon.new()
+			icon.trait_id = gid
+			icon.tier = tier
+			icon.count = p.generic_tiers[gid][tier]
+			icon.custom_minimum_size = Vector2(TRAIT_ICON_SIZE, TRAIT_ICON_SIZE)
+			grid.add_child(icon)
+			_hoverable(icon)
 
 
 func show_banner(text: String, sound: String = "") -> void:
@@ -380,7 +674,7 @@ func _describe_option(o: Dictionary) -> Array:
 			var w: Dictionary = GameData.WEAPONS[o["id"]]
 			var lv: int = o["level"]
 			if lv == 1:
-				return [w["name"], "NEW WEAPON", w["desc"], Color("3a6fd8")]
+				return [w["name"], "NEW MELEE WEAPON" if GameData.is_melee(o["id"]) else "NEW WEAPON", w["desc"], Color("3a6fd8")]
 			return [w["name"], "LEVEL %d" % lv, GameData.describe_step(o["id"], GameData.step_for_level(o["id"], lv)), Color("3a6fd8")]
 		"trait":
 			var tw: Dictionary = GameData.WEAPONS[o["id"]]
@@ -389,7 +683,7 @@ func _describe_option(o: Dictionary) -> Array:
 		"passive":
 			var pdef: Dictionary = GameData.PASSIVES[o["id"]]
 			var plv: int = o["level"]
-			return [pdef["name"], "NEW" if plv == 1 else "LEVEL %d" % plv, GameData.describe_mods(pdef["mod"]), Color("2f9e6a")]
+			return [pdef["name"], "NEW PASSIVE" if plv == 1 else "PASSIVE  -  LV %d" % plv, GameData.describe_mods(pdef["mod"]), Color("2f9e6a")]
 		"generic":
 			var g: Dictionary = GameData.GENERIC_TRAITS[o["id"]]
 			var tier: int = o["tier"]

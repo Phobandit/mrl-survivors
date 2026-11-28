@@ -60,8 +60,10 @@ func fire() -> bool:
 			charge_left = CHARGE_TIME
 		_bash(r, TAU if has("wall") else BASH_ARC * 2.0, dmg() * (1.5 if has("charge") else 1.0), _stun_time(), false)
 	if has("shockwave"):
-		var p = spawn_projectile(player.position + aim * 20.0, aim * 480.0, dmg() * 0.6, 9999, 0.55, 22.0 * area(), COLOR, 4)
-		p.knockback = 260.0
+		for a in [-0.4, 0.0, 0.4]:
+			var d := aim.rotated(a)
+			var p = spawn_projectile(player.position + d * 20.0, d * 480.0, dmg() * 0.7, 9999, 0.6, 22.0 * area(), COLOR, 4)
+			p.knockback = 260.0
 	return true
 
 
@@ -92,6 +94,12 @@ func _bash(r: float, arc: float, damage: float, stun: float, quake: bool) -> voi
 						_stun(o, maxf(0.5, stun * 0.6))
 
 
+func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
+	if has("charge") and is_big(e):
+		amount *= 2.0
+	e.take_damage(amount, kb)
+
+
 func _stun(e, t: float) -> void:
 	e.apply_stun(t)
 	var vuln := (0.25 if has("concuss") else 0.0) + (0.5 if has("ev_stunlock") else 0.0)
@@ -99,11 +107,11 @@ func _stun(e, t: float) -> void:
 		e.apply_vuln(vuln, t)
 
 
-func _physics_process(delta: float) -> void:
-	super(delta)
+func _tick(delta: float) -> void:
 	# Turn the shield toward the nearest enemy (or the way you're moving).
 	# Face enemies first (that's where shots come from); with none near, face a container to bash it.
-	var target = world.nearest_enemy(player.position, AIM_RANGE, false)
+	# Shield Charge turns toward elites and bosses first.
+	var target = target_near(player.position, AIM_RANGE, false)
 	if target == null:
 		target = world.nearest_enemy(player.position, AIM_RANGE)
 	var want: Vector2 = (target.position - player.position).normalized() if target != null else player.facing

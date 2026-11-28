@@ -5,6 +5,7 @@ extends Control
 const COLORS := {
 	"pistol": Color("ff5fa8"), "shotgun": Color("ffb347"),
 	"smg": Color("7dffb0"), "rifle": Color("9fd0ff"), "launcher": Color("ff8a3d"), "riot_shield": Color("8fb0d8"),
+	"greataxe": Color("d8434e"), "rapier": Color("7fd6e8"), "grenade": Color("9ccf5a"),
 }
 
 var weapon_id := ""
@@ -20,8 +21,11 @@ func _ready() -> void:
 
 
 func _draw() -> void:
-	var s := minf(size.x, size.y) * 0.5
-	var c := size / 2.0
+	_draw_weapon(size / 2.0, minf(size.x, size.y) * 0.5)
+
+
+## The weapon's disc and art, centred on c with radius s (also used by WeaponSlot).
+func _draw_weapon(c: Vector2, s: float) -> void:
 	var col: Color = color_of(weapon_id)
 	draw_circle(c, s, col.darkened(0.78))
 	draw_arc(c, s, 0.0, TAU, 48, col.darkened(0.3), maxf(2.0, s * 0.06))
@@ -66,5 +70,29 @@ func _draw() -> void:
 			draw_polyline(sh + PackedVector2Array([sh[0]]), Color("e6f0ff"), 2 * k)
 			draw_rect(Rect2(p.call(-9, -14), Vector2(18, 5) * k), Color(0.12, 0.17, 0.27, 0.9))
 			draw_line(p.call(0, -4), p.call(0, 16), Color("e6f0ff", 0.6), 2 * k)
+		"greataxe":  # long haft with a double-bladed head
+			draw_line(p.call(-16, 22), p.call(12, -18), Color("8a5a2e"), 4 * k)
+			var head := PackedVector2Array([p.call(2, -24), p.call(-14, -26), p.call(-20, -12), p.call(-4, -10)])
+			draw_colored_polygon(head, Color("aeb6c4"))
+			draw_polyline(PackedVector2Array([p.call(-14, -26), p.call(-20, -12)]), Color("f2e6d0"), 2.5 * k)
+			var head2 := PackedVector2Array([p.call(10, -18), p.call(24, -10), p.call(20, 4), p.call(8, -6)])
+			draw_colored_polygon(head2, Color("8e96a6"))
+			draw_polyline(PackedVector2Array([p.call(24, -10), p.call(20, 4)]), Color("f2e6d0"), 2.5 * k)
+			draw_circle(p.call(6, -12), 3 * k, col)
+		"rapier":  # slim diagonal blade with a swept guard
+			draw_line(p.call(-10, 10), p.call(24, -24), Color("dfe8f2"), 2.5 * k)
+			draw_circle(p.call(24, -24), 1.5 * k, Color.WHITE)
+			draw_arc(p.call(-8, 8), 9 * k, -2.4, 0.8, 12, Color("e0b04a"), 2.5 * k)
+			draw_line(p.call(-10, 10), p.call(-20, 20), Color("5a3a22"), 4 * k)
+			draw_circle(p.call(-21, 21), 3 * k, Color("e0b04a"))
+		"grenade":  # pineapple grenade with lever and pin
+			draw_circle(p.call(-2, 6), 15 * k, Color("55703a"))
+			for gx in [-8.0, 0.0, 8.0]:
+				draw_line(p.call(gx - 2, -6), p.call(gx - 2, 18), Color("3d5229"), 1.5 * k)
+			draw_line(p.call(-14, 4), p.call(10, 4), Color("3d5229"), 1.5 * k)
+			draw_rect(Rect2(p.call(-7, -14), Vector2(10, 7) * k), Color("8a8f99"))
+			draw_line(p.call(3, -12), p.call(16, -2), Color("b8bec8"), 3 * k)
+			draw_arc(p.call(-10, -14), 5 * k, 0.0, TAU, 12, Color("e0b04a"), 1.8 * k)
+			draw_circle(p.call(-8, 0), 3 * k, Color(1, 1, 1, 0.25))
 	if dimmed:
 		draw_circle(c, s, Color(0.05, 0.05, 0.08, 0.55))

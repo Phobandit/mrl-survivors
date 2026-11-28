@@ -1,4 +1,4 @@
-extends Node2D
+﻿extends Node2D
 ## A single run: owns the player, enemies, pickups and spawning, and reports results to Meta.
 ## Enemy movement, separation and contact damage are processed here in one loop using a
 ## spatial grid, which is far cheaper than per-enemy physics bodies.
@@ -51,6 +51,7 @@ var props_broken := 0
 var pending_splits: Array = []  # slimes to split next frame (see _spawn_splits)
 var ability_uses := {}  # enemy ability id -> times used this run (for tests and tuning)
 var damage_dealt := 0.0  # all damage the player dealt this run (for tests and tuning)
+var dmg_source = null    # the weapon whose code is running now: hits are credited to it
 var elite_kills := 0
 var boss_kills := 0
 var tokens_found := {}  # banner currency id -> amount collected this run
@@ -297,8 +298,9 @@ func _spawn_boss() -> void:
 
 
 ## Boss attack hazards (meteor targets, lava): drawn on the ground layer under enemies.
-func spawn_hazard(pos: Vector2, r: float, delay: float, damage: float, dps: float = 0.0, duration: float = 0.0, color: Color = Color("ff6a2e")) -> void:
+func spawn_hazard(pos: Vector2, r: float, delay: float, damage: float, dps: float = 0.0, duration: float = 0.0, color: Color = Color("ff6a2e"), chill: float = 0.0) -> void:
 	var h = HazardScript.new()
+	h.chill = chill
 	h.world = self
 	h.position = pos
 	h.radius = r
@@ -462,7 +464,7 @@ func _update_enemies(delta: float) -> void:
 			continue
 		if e.custom_move:
 			if d < e.radius + pr and e.can_touch():
-				player.take_damage(e.damage)
+				player.take_damage(e.hit_damage())
 				if not running:
 					return
 			continue
@@ -489,7 +491,7 @@ func _update_enemies(delta: float) -> void:
 		e.position = epos + vel * delta + push * 0.3 + e.knock * delta
 		e.knock *= decay
 		if d < e.radius + pr and e.can_touch():
-			player.take_damage(e.damage)
+			player.take_damage(e.hit_damage())
 			if not running:
 				return
 		elif d > despawn_r:
@@ -517,10 +519,27 @@ func on_enemy_killed(e) -> void:
 		return  # enemies crumbling after the boss drop nothing
 	if not e.death_burst.is_empty() and burst_depth < 3:
 		_death_burst(e)
+	if not e.dot_spread.is_empty() and e.dot_dps > 0.0 and burst_depth < 3:
+		burst_depth += 1
+		_spread_dot(e)
+		burst_depth -= 1
+	if e.has_meta("contagion") and burst_depth < 3:  # Tactical Grenades: Contagion
+		var cw = e.get_meta("contagion")
+		if is_instance_valid(cw):
+			burst_depth += 1
+			var prev_src = dmg_source
+			dmg_source = cw
+			cw.contagion(e)
+			dmg_source = prev_src
+			burst_depth -= 1
+	if burst_depth < 3 and randf() < float(player.stats["kill_blast"]):
+		_ember_blast(e)
 	if e.ability != "" and e.ab["kind"] == "split" and not e.mini:
 		pending_splits.append({"type": e.type_id, "pos": e.position, "max_hp": e.max_hp, "elite": e.elite, "count": int(e.ab["count"]) + (1 if e.elite else 0)})
 		if randf() < float(e.ab.get("fire_chance", 0.0)):
 			spawn_hazard(e.position, float(e.ab["fire_radius"]), 0.0, 0.0, e.damage, float(e.ab["fire_time"]))
+		if randf() < float(e.ab.get("frost_chance", 0.0)):
+			spawn_hazard(e.position, float(e.ab["frost_radius"]), 0.0, 0.0, 0.0, float(e.ab["frost_time"]), GameData.CHILL_COLOR, float(e.ab["frost_chill"]))
 	if e.xp <= 0:
 		return  # split-off minis drop nothing
 	if e.elite:
@@ -542,11 +561,56 @@ func _death_burst(e) -> void:
 	var b: Dictionary = e.death_burst
 	var r: float = b["radius"]
 	burst_depth += 1
+	var prev = dmg_source
+	dmg_source = b.get("source")
 	spawn_effect("ring", e.position, b["color"], r, 0.3)
 	for o in query_enemies(e.position, r):
 		if o != e and e.position.distance_to(o.position) <= r + o.radius:
 			o.take_damage(b["damage"])
+	dmg_source = prev
 	burst_depth -= 1
+
+
+## Ember Heart relic: a slain enemy explodes for 30% of its max HP. Credited to whichever
+## weapon made the kill (dmg_source is still set), and can chain up to 3 deep.
+const EMBER_BLAST_RADIUS := 70.0
+const EMBER_COLOR := Color("ff7a3d")
+
+func _ember_blast(e) -> void:
+	var r: float = EMBER_BLAST_RADIUS * float(player.stats["area"]) + e.radius
+	var dmg: float = e.max_hp * 0.3
+	burst_depth += 1
+	spawn_effect("ring", e.position, EMBER_COLOR, r, 0.3)
+	Sfx.play("explode_small", -4.0, 0.5)
+	for o in query_enemies(e.position, r):
+		if o != e and not o.dead and not o.is_prop and e.position.distance_to(o.position) <= r + o.radius:
+			o.take_damage(dmg, (o.position - e.position).normalized() * 120.0, false)
+	burst_depth -= 1
+
+
+## A burning / poisoned enemy died: its flames (or poison) leap onto every enemy around it,
+## a little weaker each hop, and those spread it again when they die (see Weapon.spread_dot).
+func _spread_dot(e) -> void:
+	var s: Dictionary = e.dot_spread
+	var w = s["weapon"]
+	if not is_instance_valid(w):
+		return
+	var strength: float = s["strength"]
+	var r: float = w.DOT_SPREAD_RADIUS * float(player.stats["area"])
+	var dps: float = e.dot_dps * strength
+	if dps < 0.5:
+		return
+	var prev = dmg_source
+	dmg_source = w
+	spawn_effect("ring", e.position, s["color"], r, 0.3)
+	for o in query_enemies(e.position, r):
+		if o == e or o.dead or o.is_prop or e.position.distance_to(o.position) > r + o.radius:
+			continue
+		o.take_damage(dps * 0.5, Vector2.ZERO, false)  # the flare-up itself
+		if not o.dead:
+			o.apply_dot(dps, 2.0)
+			o.dot_spread = {"weapon": w, "color": s["color"], "strength": strength * 0.8}
+	dmg_source = prev
 
 
 # --- Pickups ----------------------------------------------------------------------
@@ -758,13 +822,6 @@ func choose_upgrade(o: Dictionary) -> void:
 	_next_modal()
 
 
-func on_player_revived() -> void:
-	spawn_effect("ring", player.position, Color("ff9a5a"), 260.0, 0.6)
-	hud.show_banner("The Phoenix Feather revives you!", "heal")
-	for e in query_enemies(player.position, 260.0):
-		var diff: Vector2 = e.position - player.position
-		if diff.length() < 260.0:
-			e.take_damage(50.0, diff.normalized() * 900.0)
 
 
 func on_player_died() -> void:
@@ -784,6 +841,7 @@ func _end_run(victory: bool) -> void:
 		"hero": player.hero_id, "time": time, "kills": kills, "victory": victory,
 		"level": player.level, "elite_kills": elite_kills, "boss_kills": boss_kills,
 		"tokens": tokens_found, "stage": stage_id,
+		"weapons": player.weapons.values().map(func(w): return w.run_record()),
 	})
 	get_tree().paused = true
 	hud.show_end(victory, reward)

@@ -23,10 +23,13 @@ func _physics_process(delta: float) -> void:
 	tick_t -= delta
 	if tick_t <= 0.0:
 		tick_t = tick
+		var prev = weapon.world.dmg_source
+		weapon.world.dmg_source = weapon
 		if on_tick.is_valid():
 			on_tick.call(self)
 		else:
 			weapon.aoe(position, radius, damage)
+		weapon.world.dmg_source = prev
 	if t >= duration:
 		queue_free()
 		return

@@ -1,0 +1,226 @@
+extends "res://scripts/run/weapons/weapon.gd"
+## Tactical Grenades: lobbed into the thickest crowd nearby. Every blast debuffs what it hits:
+## Weaken (enemies deal 30% less damage) and a 20% slow, for "duration" seconds.
+## Traits: flashbang/frag, smoke/disruptor, sticky/cluster, nerve/cryo, saturation/lingering.
+
+const COLOR := Color("9ccf5a")
+const SMOKE_COLOR := Color("b7c0c8")
+const NERVE_COLOR := Color("c6e86b")
+const DECOY_COLOR := Color("ffd36b")
+const RANGE := 480.0
+const SPEED := 430.0
+const MAX_SMOKE := 10
+const WEAKEN := 0.3
+
+var smokes: Array = []
+var stuck: Array = []          # Sticky Bombs: {"e", "t", "pos"}
+var sat_t := 8.0               # Saturation
+# Event traits
+var decoy_t := 10.0            # Decoy Beacon
+var decoys: Array = []         # {"pos", "t", "fx"}
+
+
+func _radius() -> float:
+	return float(stats["radius"]) * area() * (1.4 if has("lingering") else 1.0)
+
+
+func _duration() -> float:
+	return float(stats["duration"]) * (2.0 if has("lingering") else 1.0)
+
+
+func dmg() -> float:
+	return super() * (2.0 if has("frag") else 1.0)
+
+
+func fire() -> bool:
+	var targets := enemies_near(player.position, RANGE, false)
+	if targets.is_empty():
+		return false
+	var used: Array = []
+	for i in count():
+		var t = _best_target(targets, used)
+		used.append(t)
+		_throw(t.position, t)
+	return true
+
+
+## The thickest crowd among the nearest enemies (Sticky Bombs: elites and bosses first).
+func _best_target(targets: Array, used: Array):
+	if priority and is_big(targets[0]) and not targets[0] in used:
+		return targets[0]
+	var best = null
+	var best_n := -1
+	var r := _radius()
+	for i in mini(12, targets.size()):
+		var t = targets[i]
+		if t in used:
+			continue
+		var n := 0
+		for o in world.query_enemies(t.position, r):
+			if not o.dead and not o.is_prop and o.position.distance_to(t.position) <= r:
+				n += 1
+		if n > best_n:
+			best_n = n
+			best = t
+	return best if best != null else targets[randi() % targets.size()]
+
+
+func _throw(to: Vector2, target = null, from: Vector2 = Vector2.INF, tags: Dictionary = {}) -> void:
+	if from == Vector2.INF:
+		from = player.position
+	Sfx.play("whoosh", -6.0, 1.4)
+	var dir := (to - from).normalized()
+	var p = spawn_projectile(from + dir * 10.0, dir * SPEED, 0.0, 1, 1.0, 5.0, COLOR, 3)
+	p.collides = false
+	p.set_life(maxf(0.08, from.distance_to(to) / p.velocity.length()))
+	p.tags["target"] = target
+	p.tags["grenade"] = true
+	for k in tags:
+		p.tags[k] = tags[k]
+
+
+func on_projectile_expire(p) -> void:
+	if not p.tags.has("grenade"):  # shrapnel just fades out
+		return
+	if p.tags.has("decoy"):
+		world.spawn_effect("ring", p.position, DECOY_COLOR, 18.0, 3.0)
+		decoys.append({"pos": p.position, "t": 3.0, "pulse": 0.0})
+		return
+	if p.tags.has("bomblet"):
+		_blast(p.position, _radius() * 0.5, dmg() * 0.5, false)
+		return
+	var t = p.tags.get("target")
+	if has("sticky") and t != null and is_instance_valid(t) and not t.dead and not t.is_prop:
+		stuck.append({"e": t, "t": 1.0, "pos": t.position})
+		return
+	_blast(p.position, _radius(), dmg(), true)
+	if has("ev_bounce") and not p.tags.has("bounced"):  # bounce onward and go off again
+		var next = world.nearest_enemy(p.position + p.velocity.normalized() * 120.0, 160.0, false)
+		var to: Vector2 = next.position if next != null else p.position + p.velocity.normalized() * 110.0
+		_throw(to, null, p.position, {"bounced": true})
+
+
+func _blast(pos: Vector2, r: float, damage: float, full: bool) -> void:
+	Sfx.play("explode_small", -1.0, 1.1 if full else 1.4)
+	world.spawn_effect("ring", pos, COLOR, r, 0.3)
+	for e in world.query_enemies(pos, r):
+		var diff: Vector2 = e.position - pos
+		if e.dead or diff.length() > r + e.radius:
+			continue
+		var was_weak: bool = e.is_weakened()
+		deal(e, damage, diff.normalized() * 140.0)
+		if not e.dead and not e.is_prop:
+			_debuff(e, was_weak)
+	if not full:
+		return
+	if has("frag"):
+		var off := randf() * TAU
+		for i in 6:
+			var d := Vector2.from_angle(off + TAU * i / 6.0)
+			var s = spawn_projectile(pos + d * 6.0, d * 520.0, dmg() * 0.4, 2, 0.3, 3.0 * area(), Color("d8d0b0"), 1)
+			s.knockback = 60.0
+	if has("cluster"):
+		for i in 3:
+			var to := pos + Vector2.from_angle(TAU * i / 3.0 + randf_range(-0.4, 0.4)) * r * randf_range(0.9, 1.3)
+			_throw(to, null, pos, {"bomblet": true})
+	if has("smoke"):
+		_smoke(pos, r * 1.2)
+
+
+## Every debuff a grenade applies.
+func _debuff(e, was_weak: bool) -> void:
+	var d := _duration()
+	e.apply_weaken(WEAKEN, d)
+	e.apply_slow(0.6 if has("cryo") else 0.2, d)
+	if has("flashbang"):
+		e.apply_stun(2.0 if has("lingering") else 1.0)
+	var vuln := 0.3 if has("disruptor") else 0.0
+	if has("ev_expose") and was_weak:
+		vuln += 0.4
+	if vuln > 0.0:
+		e.apply_vuln(vuln, d)
+	if has("nerve"):
+		e.apply_dot(dmg() / 4.0, 4.0 * (2.0 if has("lingering") else 1.0))
+		spread_dot(e, NERVE_COLOR)
+	if has("ev_contagion"):
+		e.set_meta("contagion", self)
+
+
+## Contagion: a weakened enemy died (World calls this), so its debuffs leap to its neighbours.
+func contagion(e) -> void:
+	if e.weaken_t <= 0.0:
+		return
+	var r := 75.0 * area()
+	world.spawn_effect("ring", e.position, Color("9aa86a"), r, 0.3)
+	for o in world.query_enemies(e.position, r):
+		if o == e or o.dead or o.is_prop or o.position.distance_to(e.position) > r + o.radius:
+			continue
+		o.apply_weaken(e.weaken_amount, e.weaken_t)
+		if e.slow_t > 0.0:
+			o.apply_slow(e.slow_amount, e.slow_t)
+		if e.vuln_t > 0.0:
+			o.apply_vuln(e.vuln_amount, e.vuln_t)
+		if e.dot_t > 0.0:
+			o.apply_dot(e.dot_dps, e.dot_t)
+		o.set_meta("contagion", self)
+
+
+func _smoke(pos: Vector2, r: float) -> void:
+	smokes = smokes.filter(func(z): return is_instance_valid(z))
+	if smokes.size() >= MAX_SMOKE:
+		return
+	var z = spawn_zone(pos, r, 0.0, 0.25, 4.0, SMOKE_COLOR)
+	z.on_tick = func(zz):
+		for e in world.query_enemies(zz.position, zz.radius):
+			if not e.dead and not e.is_prop and e.position.distance_to(zz.position) <= zz.radius + e.radius:
+				e.apply_weaken(0.5, 0.6)
+		for b in world.enemy_bullets.duplicate():
+			if b.position.distance_to(zz.position) <= zz.radius:
+				b.destroy()
+	smokes.append(z)
+
+
+func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
+	if has("cryo") and e.slow_t > 0.0:
+		amount *= 1.2
+	e.take_damage(amount, kb)
+
+
+func _tick(delta: float) -> void:
+	for i in range(stuck.size() - 1, -1, -1):
+		var s: Dictionary = stuck[i]
+		s["t"] -= delta
+		if is_instance_valid(s["e"]) and not s["e"].dead:
+			s["pos"] = s["e"].position
+		if s["t"] <= 0.0:
+			stuck.remove_at(i)
+			_blast(s["pos"], _radius(), dmg() * 2.5, true)
+	for i in range(decoys.size() - 1, -1, -1):
+		var dc: Dictionary = decoys[i]
+		dc["t"] -= delta
+		dc["pulse"] -= delta
+		if dc["pulse"] <= 0.0:
+			dc["pulse"] = 0.5
+			world.spawn_effect("ring", dc["pos"], DECOY_COLOR, 240.0, 0.45)
+		for e in world.query_enemies(dc["pos"], 260.0):  # drag everything nearby toward it
+			if not e.dead and not e.is_prop:
+				e.knock += (dc["pos"] - e.position).normalized() * 900.0 * delta * e.knock_mult
+		if dc["t"] <= 0.0:
+			decoys.remove_at(i)
+			_blast(dc["pos"], _radius() * 1.6, dmg() * 3.0, true)
+	if has("saturation"):
+		sat_t -= delta
+		if sat_t <= 0.0:
+			var targets := enemies_near(player.position, RANGE, false)
+			if not targets.is_empty():
+				sat_t = 8.0
+				for i in 8:
+					var t = targets[i % targets.size()]
+					_throw(t.position + Vector2.from_angle(randf() * TAU) * randf_range(0.0, 30.0), t)
+	if has("ev_decoy"):
+		decoy_t -= delta
+		if decoy_t <= 0.0:
+			var targets := enemies_near(player.position, RANGE, false)
+			if not targets.is_empty():
+				decoy_t = 10.0
+				_throw(_best_target(targets, []).position, null, Vector2.INF, {"decoy": true})

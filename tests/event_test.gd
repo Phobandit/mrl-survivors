@@ -275,7 +275,7 @@ func _traits() -> void:
 	var secs := _arg_f("--secs", 30.0)
 	run_time = _arg_f("--time", 150.0)       # run clock at the start (later = more, tougher enemies)
 	var reps := int(_arg_f("--reps", 1.0))   # average this many runs per row
-	var guns: Array = HERO_FOR.keys()
+	var guns: Array = GameData.EVENT_TRAITS.keys()
 	var gi := args.find("--guns")
 	if gi >= 0:
 		guns = Array(args[gi + 1].split(","))
@@ -315,9 +315,14 @@ func _avg_run(wid: String, ids: Array, secs: float, reps: int) -> Array:
 ## One run with the hero for this gun at weapon level 8, given event traits, for secs of run
 ## time, dodging every 1.5s and walking in circles. Returns [damage, kills, notes].
 func _trait_run(wid: String, ids: Array, secs: float, rng: int = 1234) -> Array:
-	var w = await _start(HERO_FOR[wid], rng)
+	var w = await _start(HERO_FOR.get(wid, "wren"), rng)
 	w.time = run_time
 	var sw = w.player.start_weapon()
+	if not HERO_FOR.has(wid):  # no hero starts with it: swap the starting gun for it
+		w.player.weapons.erase(sw.id)
+		sw.queue_free()
+		w.player.add_weapon(wid)
+		sw = w.player.weapons[wid]
 	while sw.level < 8:
 		var next: int = sw.level + 1
 		if GameData.is_trait_level(next):
@@ -351,8 +356,6 @@ func _trait_run(wid: String, ids: Array, secs: float, rng: int = 1234) -> Array:
 	var notes := ""
 	if "ev_battery" in ids:
 		notes += "battery=%.0f " % sw.battery
-	if "ev_rocket" in ids:
-		notes += "dodge_cd=%.2f " % w.player.stats["dodge_cd"]
 	if "ev_mark" in ids or "ev_rail" in ids:
 		notes += "bursts=%d " % sw.bursts
 	return [w.damage_dealt - d0, w.kills - k0, notes]

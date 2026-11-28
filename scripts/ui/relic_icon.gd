@@ -43,6 +43,20 @@ func _draw() -> void:
 			draw_line(p.call(-18, 22), p.call(14, -18), Color("8fb3d9"), 2.0 * k)
 			draw_line(p.call(-4, 0), p.call(4, 4), Color("8fb3d9"), 1.2 * k)
 			draw_line(p.call(2, -8), p.call(10, -4), Color("8fb3d9"), 1.2 * k)
+		"geode":  # cracked-open stone with a cluster of pink crystals inside
+			var shell := PackedVector2Array([p.call(-20, 4), p.call(-16, -10), p.call(-4, -16), p.call(10, -14), p.call(20, -4), p.call(18, 10), p.call(6, 18), p.call(-10, 17)])
+			draw_colored_polygon(shell, Color("6b5f58"))
+			var inner := PackedVector2Array([p.call(-14, 4), p.call(-10, -6), p.call(0, -10), p.call(12, -8), p.call(14, 2), p.call(10, 11), p.call(-6, 12)])
+			draw_colored_polygon(inner, Color("3a1f3d"))
+			for cr in [[-6, 9, 13, 4.0], [1, 10, 18, 5.0], [8, 10, 12, 4.0]]:  # x, base y, height, half-width
+				var bx: float = cr[0]
+				var by: float = cr[1]
+				var h: float = cr[2]
+				var w: float = cr[3]
+				draw_colored_polygon(PackedVector2Array([p.call(bx - w, by), p.call(bx - w, by - h * 0.6), p.call(bx, by - h), p.call(bx + w, by - h * 0.6), p.call(bx + w, by)]), Color("ff8ee6"))
+				draw_colored_polygon(PackedVector2Array([p.call(bx - w, by), p.call(bx - w, by - h * 0.6), p.call(bx, by - h), p.call(bx, by)]), Color("ffc4f2"))
+			draw_polyline(shell + PackedVector2Array([shell[0]]), Color("9a8d84"), 1.6 * k)
+			draw_circle(p.call(-3, -4), 1.8 * k, Color.WHITE)
 		"coin":
 			draw_circle(p.call(0, 0), 18 * k, Color("e0a82e"))
 			draw_arc(p.call(0, 0), 13 * k, 0.0, TAU, 32, Color("ffe08a"), 2.0 * k)
@@ -121,6 +135,14 @@ func _draw() -> void:
 			draw_colored_polygon(eye, Color("ffcf5a"))
 			draw_polyline(eye + PackedVector2Array([eye[0]]), Color("b8862e"), 2.0 * k)
 			draw_colored_polygon(PackedVector2Array([p.call(0, -11), p.call(3, 0), p.call(0, 11), p.call(-3, 0)]), Color("b8242e"))
-		"phoenix":  # flame-feather
-			draw_colored_polygon(PackedVector2Array([p.call(0, 20), p.call(-14, 4), p.call(-8, -6), p.call(-4, 0), p.call(-2, -20), p.call(6, -6), p.call(10, -12), p.call(14, 4)]), Color("ff6a2e"))
-			draw_colored_polygon(PackedVector2Array([p.call(0, 16), p.call(-7, 6), p.call(-2, -4), p.call(2, 2), p.call(6, -2), p.call(8, 6)]), Color("ffd36b"))
+		"ember_heart":  # a glowing heart wreathed in flame
+			draw_colored_polygon(PackedVector2Array([p.call(0, -24), p.call(-6, -12), p.call(-14, -16), p.call(-12, -6), p.call(12, -6), p.call(14, -16), p.call(6, -12)]), Color("ff6a2e"))
+			var heart := PackedVector2Array()
+			for i in 24:
+				var t := TAU * i / 24.0
+				heart.append(p.call(16 * pow(sin(t), 3) * 0.95, -(13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t)) * 0.95 + 2))
+			draw_colored_polygon(heart, Color("c0262e"))
+			draw_polyline(heart + PackedVector2Array([heart[0]]), Color("5a0e14"), 1.5 * k)
+			draw_circle(p.call(0, 2), 7 * k, Color("ff9a3d"))
+			draw_circle(p.call(0, 2), 3.5 * k, Color("ffe08a"))
+			draw_circle(p.call(-7, -5), 2.5 * k, Color(1, 1, 1, 0.5))

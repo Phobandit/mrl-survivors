@@ -25,12 +25,17 @@ var slow_amount := 0.0
 var dot_t := 0.0
 var dot_dps := 0.0
 var dot_tick := 0.5
-var death_burst: Dictionary = {}  # {"damage", "radius", "color"}: explode when killed
+var death_burst: Dictionary = {}  # {"damage", "radius", "color", "source"}: explode when killed
+var dot_source = null   # weapon whose burn / poison is ticking (credited for its damage)
+var dot_spread: Dictionary = {}  # {"weapon", "color", "strength"}: dying while it burns spreads it
 var vuln_t := 0.0       # vulnerability: takes (1 + vuln_amount)x damage while active
 var vuln_amount := 0.0
 var stun_t := 0.0       # stunned: can't move or deal contact damage
+var weaken_t := 0.0     # weakened (Tactical Grenades): deals (1 - weaken_amount)x damage
+var weaken_amount := 0.0
 var shape := "slime"    # which drawing to use (see GameData.ENEMIES)
 var glow := false       # molten cracks (Emberfall enemies)
+var frost := false      # icy sheen and pale eyes (Frostveil enemies)
 # Combat ability (GameData.ENEMY_ABILITIES), driven by World through ability_tick()
 const ShotScript = preload("res://scripts/run/enemy_bullet.gd")
 var ability := ""
@@ -61,6 +66,7 @@ func setup(w, id: String, hp_mult: float, is_elite: bool) -> void:
 	color = d["color"]
 	shape = d.get("shape", "slime")
 	glow = d.get("glow", false)
+	frost = d.get("frost", false)
 	ability = d.get("ability", "")
 	if ability != "":
 		ab = GameData.ENEMY_ABILITIES[ability]
@@ -106,7 +112,8 @@ func take_damage(amount: float, kb: Vector2 = Vector2.ZERO, can_crit: bool = tru
 		crit = true
 	if vuln_t > 0.0:
 		amount *= 1.0 + vuln_amount
-	world.damage_dealt += minf(amount, maxf(hp, 0.0))
+	var dealt := minf(amount, maxf(hp, 0.0))
+	world.damage_dealt += dealt
 	hp -= amount
 	flash = 0.08
 	Sfx.play("crit" if crit else "hit")
@@ -117,6 +124,10 @@ func take_damage(amount: float, kb: Vector2 = Vector2.ZERO, can_crit: bool = tru
 	if hp <= 0.0:
 		dead = true
 		visible = false
+	var src = world.dmg_source
+	if src != null and is_instance_valid(src):
+		src.credit(dealt, amount, self)
+	if dead:
 		world.on_enemy_killed(self)
 
 
@@ -137,6 +148,8 @@ func apply_dot(dps: float, duration: float) -> void:
 	if dead:
 		return
 	var was_burning := dot_t > 0.0
+	if not was_burning or dps >= dot_dps:
+		dot_source = world.dmg_source
 	dot_dps = maxf(dot_dps if was_burning else 0.0, dps)
 	dot_t = maxf(dot_t, duration)
 	if not was_burning:
@@ -151,6 +164,28 @@ func apply_vuln(amount: float, duration: float) -> void:
 	vuln_t = maxf(vuln_t, duration)
 	if not was:
 		queue_redraw()
+
+
+## Weaken: the enemy's touch and shots deal less damage. Bosses shrug off half of it.
+func apply_weaken(amount: float, duration: float) -> void:
+	if dead or is_prop:
+		return
+	if is_boss:
+		amount *= 0.5
+	var was := weaken_t > 0.0
+	weaken_amount = minf(0.8, maxf(weaken_amount if was else 0.0, amount))
+	weaken_t = maxf(weaken_t, duration)
+	if not was:
+		queue_redraw()
+
+
+func is_weakened() -> bool:
+	return weaken_t > 0.0
+
+
+## Damage this enemy deals right now (contact and shots), after Weaken.
+func hit_damage() -> float:
+	return damage * (1.0 - weaken_amount if weaken_t > 0.0 else 1.0)
 
 
 ## Stuns: the enemy stops and can't hurt you by touch. Elites shrug off half, bosses 75%.
@@ -213,6 +248,11 @@ func ability_tick(delta: float, to_p: Vector2, d: float) -> bool:
 				if ab_trail_t <= 0.0:
 					ab_trail_t = 0.08
 					world.spawn_hazard(position, radius * 1.3, 0.0, 0.0, damage * float(ab["lava_dps"]), float(ab["lava_time"]))
+			elif ab.has("frost_trail"):
+				ab_trail_t -= delta
+				if ab_trail_t <= 0.0:
+					ab_trail_t = 0.08
+					world.spawn_hazard(position, radius * 1.4, 0.0, 0.0, 0.0, float(ab["trail_time"]), GameData.CHILL_COLOR, float(ab["frost_trail"]))
 			if ab_t <= 0.0:
 				_end_ability()
 			return true
@@ -282,8 +322,10 @@ func _ab_shoot(dir: Vector2, spd: float, dmg_mult: float) -> void:
 	if world.enemy_bullets.size() >= GameData.ENEMY_SHOT_CAP:
 		return
 	var b = ShotScript.new()
-	b.setup(world, position + dir * radius, dir * spd, damage * dmg_mult, ab["color"])
+	b.setup(world, position + dir * radius, dir * spd, hit_damage() * dmg_mult, ab["color"])
 	b.radius = 7.0 if elite or champion else 5.0
+	if ab.has("chill"):
+		b.chill = Vector2(float(ab["chill"][0]), float(ab["chill"][1]))
 	world.add_projectile(b)
 
 
@@ -325,6 +367,11 @@ func status_tick(delta: float) -> void:
 		vuln_t -= delta
 		if vuln_t <= 0.0:
 			queue_redraw()
+	if weaken_t > 0.0:
+		weaken_t -= delta
+		if weaken_t <= 0.0:
+			weaken_amount = 0.0
+			queue_redraw()
 	if slow_t > 0.0:
 		slow_t -= delta
 		if slow_t <= 0.0:
@@ -334,9 +381,13 @@ func status_tick(delta: float) -> void:
 		dot_tick -= delta
 		if dot_tick <= 0.0:
 			dot_tick = 0.5
+			var prev = world.dmg_source
+			world.dmg_source = dot_source if is_instance_valid(dot_source) else null
 			take_damage(dot_dps * 0.5, Vector2.ZERO, false)
-		if dot_t <= 0.0:
+			world.dmg_source = prev
+		if dot_t <= 0.0 and not dead:
 			dot_dps = 0.0
+			dot_spread = {}
 			queue_redraw()
 
 
@@ -351,6 +402,8 @@ func status_tint(c: Color) -> Color:
 		return c.lerp(Color("ff6a3d"), 0.35)
 	if vuln_t > 0.0:
 		return c.lerp(Color("c58cff"), 0.4)
+	if weaken_t > 0.0:
+		return c.lerp(Color("9aa86a"), 0.45)
 	return c
 
 
@@ -398,6 +451,12 @@ func _draw() -> void:
 		var hot := Color("ffcf5a")
 		draw_polyline(PackedVector2Array([Vector2(-r * 0.7, r * 0.2), Vector2(-r * 0.3, r * 0.45), Vector2(0, r * 0.25), Vector2(r * 0.35, r * 0.55)]), hot, maxf(1.5, r * 0.1))
 		draw_polyline(PackedVector2Array([Vector2(r * 0.55, -r * 0.55), Vector2(r * 0.3, -r * 0.35)]), hot, maxf(1.2, r * 0.08))
+	if frost and flash <= 0.0:  # icy sheen and a few frost crystals on top
+		draw_arc(Vector2.ZERO, r * 0.72, PI * 1.1, PI * 1.55, 10, Color(1, 1, 1, 0.55), maxf(1.5, r * 0.12))
+		for k in 3:
+			var cp := Vector2((k - 1) * r * 0.42, -r * (0.95 if k == 1 else 0.82))
+			var s := maxf(2.0, r * (0.22 if k == 1 else 0.16))
+			draw_colored_polygon(PackedVector2Array([cp + Vector2(0, -s * 1.6), cp + Vector2(s * 0.5, 0), cp + Vector2(-s * 0.5, 0)]), Color("e8fbff"))
 
 	# Eyes
 	if shape == "skeleton":
@@ -406,10 +465,15 @@ func _draw() -> void:
 		draw_rect(Rect2(-r * 0.3, r * 0.35, r * 0.6, r * 0.12), Color(0.2, 0.18, 0.18))
 		if type_id == "ash_knight":  # glowing visor slit instead of a jaw
 			draw_rect(Rect2(-r * 0.55, -r * 0.2, r * 1.1, r * 0.18), Color("ff7a3d"))
+		elif frost:  # cold blue sparks in the sockets
+			draw_circle(Vector2(-r * 0.35, -r * 0.1), r * 0.1, GameData.CHILL_COLOR)
+			draw_circle(Vector2(r * 0.35, -r * 0.1), r * 0.1, GameData.CHILL_COLOR)
 	else:
 		var eye := Color("ff3b3b") if shape in ["brute", "wraith"] else Color.WHITE
 		if glow or type_id in ["imp", "flame_wraith"]:
 			eye = Color("fff1a8")
+		elif frost:
+			eye = Color("2a6fa8")  # deep blue, so the eyes read against pale ice bodies
 		draw_circle(Vector2(-r * 0.32, -r * 0.15), r * 0.18, eye)
 		draw_circle(Vector2(r * 0.32, -r * 0.15), r * 0.18, eye)
 		if eye == Color.WHITE:

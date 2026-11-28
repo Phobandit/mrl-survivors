@@ -1,7 +1,7 @@
 extends "res://scripts/run/weapons/weapon.gd"
 ## Foxfire Pistol (Vixen Voss): very fast, rapid single shots at the nearest enemy.
-## Built around speed and fire rate. Traits: run_gun/quickdraw, hot/ricochet, akimbo/fan,
-## adrenaline/velocity, overdrive/foxfire.
+## Built around speed and fire rate. Traits: piercing/quickdraw, hot/ricochet, akimbo/fan,
+## adrenaline/bounty, overdrive/foxfire.
 
 const COLOR := Color("ff5fa8")
 const CHARGED_COLOR := Color("ffd36b")
@@ -14,6 +14,7 @@ var adrenaline := 0.0     # bonus fire rate from recent kills (0..0.45)
 var adrenaline_t := 0.0
 var overdrive_t := 10.0   # time until the next Overdrive
 var overdrive_left := 0.0
+const FAN_SHOTS := 10
 var fan_t := 3.0
 var fan_left := 0
 var fan_tick := 0.0
@@ -23,15 +24,13 @@ var bullets := 0          # every bullet fired (Hollow Points)
 var hair_stacks := 0      # Hair Trigger: shots fired without a 1s pause
 var hair_idle := 0.0
 var volley_mult := 1.0
-var kata_t := 0.0         # Gun Kata: double fire rate while > 0
+var kata_t := 0.0         # Kill Streak: double fire rate while > 0
+var streak := 0           # Kill Streak: kills toward the next ring
 
 
 ## Fire rate multiplier from traits: 1.0 = normal, 2.0 = twice as fast.
 func fire_rate() -> float:
-	var rate := 1.0
-	if has("run_gun") and player.moving:
-		rate *= 1.35
-	rate *= 1.0 + adrenaline
+	var rate := 1.0 + adrenaline
 	if overdrive_left > 0.0:
 		rate *= 3.0
 	if kata_t > 0.0:
@@ -57,9 +56,9 @@ func fire() -> bool:
 	volley_mult = 1.0
 	if has("akimbo") and targets.size() > 1:
 		_volley(targets[1])
-	if has("foxfire") and shots % 5 == 0:
+	if has("foxfire") and shots % 4 == 0:
 		var dir: Vector2 = (targets[0].position - player.position).normalized()
-		var f = spawn_projectile(player.position, dir.rotated(randf_range(-0.6, 0.6)) * 380.0, dmg(), 1, 2.2, 8.0 * area(), FOX_COLOR, 2)
+		var f = spawn_projectile(player.position, dir.rotated(randf_range(-0.6, 0.6)) * 380.0, dmg(), 1, 2.2, 9.0 * area(), FOX_COLOR, 2)
 		f.homing = 7.0
 		f.tags["fox"] = true
 		f.tags["tick"] = true
@@ -80,11 +79,10 @@ func _volley(target) -> void:
 
 
 func _bullet(dir: Vector2, damage: float):
-	var fast := has("velocity")
-	var p = spawn_projectile(player.position + dir * 14.0, dir * SPEED * (1.5 if fast else 1.0), damage * volley_mult * (1.4 if fast else 1.0), int(stats["pierce"]), 0.8, 4.0 * area(), COLOR, 5)
+	var p = spawn_projectile(player.position + dir * 14.0, dir * SPEED, damage * volley_mult, int(stats["pierce"]) + (2 if has("piercing") else 0), 0.8, 4.0 * area(), COLOR, 5)
 	p.knockback = 40.0
 	if has("ricochet"):
-		p.bounces = 1
+		p.bounces = 2
 	bullets += 1
 	if has("ev_hollow") and bullets % 5 == 0:
 		p.tags["hollow"] = true
@@ -93,18 +91,20 @@ func _bullet(dir: Vector2, damage: float):
 	return p
 
 
-## Gun Kata: a ring of bullets as you dodge, then double fire rate for a moment.
-func on_dodge(_dir: Vector2) -> void:
-	if not has("ev_kata"):
-		return
-	kata_t = 2.5
+## Kill Streak: every 20 kills, a ring of bullets and double fire rate for a moment.
+func _kill_streak() -> void:
+	kata_t = 3.0
 	Sfx.play("gunshot", 0.0, 1.3)
+	world.spawn_effect("text", player.position + Vector2(0, -40), COLOR, 0.0, 0.8, "Kill Streak!", 15)
+	var off := randf() * TAU
 	for i in 16:
-		_bullet(Vector2.from_angle(TAU * i / 16.0), dmg())
+		_bullet(Vector2.from_angle(off + TAU * i / 16.0), dmg())
 	cd_timer = minf(cd_timer, 0.05)
 
 
 func on_projectile_hit(p, e) -> void:
+	if has("piercing") and not p.tags.has("fox"):  # each enemy passed through makes it hit harder
+		p.damage *= 1.2
 	if p.tags.has("hollow"):  # Hollow Points: the round bursts inside the target
 		var r := 40.0 * area()
 		world.spawn_effect("ring", e.position, Color("ff9a5a"), r, 0.2)
@@ -115,8 +115,7 @@ func on_projectile_hit(p, e) -> void:
 			deal(e, p.damage * 0.6)
 
 
-func _physics_process(delta: float) -> void:
-	super(delta)
+func _tick(delta: float) -> void:
 	kata_t = maxf(0.0, kata_t - delta)
 	if hair_stacks > 0:
 		hair_idle += delta
@@ -138,24 +137,34 @@ func _physics_process(delta: float) -> void:
 		fan_t -= delta
 		if fan_t <= 0.0:
 			fan_t = 3.0
-			fan_left = 8
+			fan_left = FAN_SHOTS
 		if fan_left > 0:
 			fan_tick -= delta
 			if fan_tick <= 0.0:
 				fan_tick = 0.05
-				var target = world.nearest_enemy(player.position, RANGE)
-				if target == null:
+				var targets := enemies_near(player.position, RANGE)
+				if targets.is_empty():
 					fan_left = 0
 				else:
+					# each shot of the fan goes to the next enemy in line
+					var target = targets[(FAN_SHOTS - fan_left) % targets.size()]
 					fan_left -= 1
 					Sfx.play("gunshot", -1.0, 0.7)
-					_bullet((target.position - player.position).normalized().rotated(randf_range(-0.22, 0.22)), dmg())
+					_bullet((target.position - player.position).normalized().rotated(randf_range(-0.05, 0.05)), dmg())
 
 
 func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
+	if has("bounty") and is_big(e):
+		amount *= 1.5
 	e.take_damage(amount, kb)
 	if has("hot"):
 		e.apply_dot(amount * 0.5 / 2.0, 2.0)
+		spread_dot(e, Color("ff7a2e"))
+	if has("ev_streak") and e.dead and not e.is_prop:
+		streak += 1
+		if streak >= 20:
+			streak = 0
+			_kill_streak()
 	if has("adrenaline") and e.dead:
 		adrenaline = minf(0.45, adrenaline + 0.03)
 		adrenaline_t = 4.0
@@ -174,9 +183,10 @@ func on_projectile_tick(p, _delta: float) -> void:
 
 func on_projectile_expire(p) -> void:
 	if p.tags.has("fox"):
-		var r := 50.0 * area()
+		var r := 85.0 * area()
+		Sfx.play("explode_small", -3.0, 1.3)
 		world.spawn_effect("ring", p.position, FOX_COLOR, r, 0.3)
 		for e in world.query_enemies(p.position, r):
 			if not e.dead and e.position.distance_to(p.position) <= r + e.radius:
-				deal(e, dmg() * 1.5)
-				e.apply_dot(dmg() * 0.4, 2.0)
+				deal(e, dmg() * 2.0)
+				e.apply_dot(dmg() * 0.5, 2.0)

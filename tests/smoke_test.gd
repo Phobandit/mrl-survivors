@@ -43,8 +43,9 @@ func _ready() -> void:
 	if "--relics" in OS.get_cmdline_user_args():
 		print("RELIC MODS at 10 copies each: %s" % GameData.describe_mods(Meta.get_relic_mods()))
 	var si := OS.get_cmdline_user_args().find("--stage")
-	if si >= 0:  # --stage <id>: play that stage (unlocked for the test)
-		Meta.stages_cleared["meadow"] = 1
+	if si >= 0:  # --stage <id>: play that stage (every stage unlocked for the test)
+		for sid in GameData.STAGE_ORDER:
+			Meta.stages_cleared[sid] = 1
 		Meta.selected_stage = OS.get_cmdline_user_args()[si + 1]
 	main = MainScript.new()
 	add_child(main)
@@ -103,7 +104,7 @@ func _drive_run(delta: float) -> void:
 		w.player.invuln = 0.0
 		w.player.take_damage(50.0)
 		dodge_check = "hp %.0f -> %.0f while dodging" % [hp_before, w.player.hp]
-	if (w.hud.mode == "level" or w.hud.mode == "trait") and w.hud.option_actions.size() > 0:
+	if (w.hud.mode == "level" or w.hud.mode == "trait" or w.hud.mode == "reward") and w.hud.option_actions.size() > 0:
 		w.hud.option_actions[0].call()
 		picks += 1
 	move_t -= delta
@@ -142,6 +143,13 @@ func _drive_run(delta: float) -> void:
 		print("PROPS: alive=%d broken=%d powerups=%s active_buffs=%s shield=%.0f" % [w.prop_count, w.props_broken, str(w.powerups_taken), str(w.player.buffs), w.player.shield])
 		print("PLAYER STATS: crit=%.0f%% x%.2f proj_speed=%.2f flat=%.1f area=%.2f armor=%.1f amount=%d" % [w.player.stats["crit_chance"] * 100.0, w.player.stats["crit_damage"], w.player.stats["proj_speed"], w.player.stats["flat_damage"], w.player.stats["area"], w.player.stats["armor"], w.player.stats["amount"]])
 		print("GENERIC: taken=%s crit=%.0f%% x%.2f proj_speed=%.2f flat_dmg=%.0f" % [str(w.player.generic_taken), w.player.stats["crit_chance"] * 100.0, w.player.stats["crit_damage"], w.player.stats["proj_speed"], w.player.stats["flat_damage"]])
+		# Per-weapon stats: every point of damage should be credited to some weapon.
+		var credited := 0.0
+		for wid in w.player.weapons:
+			var wr: Dictionary = w.player.weapons[wid].run_record()
+			credited += float(wr["damage"])
+			print("WEAPON STATS %s: dmg=%.0f kills=%d elite=%d boss=%d best_hit=%.0f time=%.0fs lv=%d traits=%s" % [wid, wr["damage"], wr["kills"], wr["elite_kills"], wr["boss_kills"], wr["best_hit"], wr["time"], wr["level"], str(wr["traits"])])
+		print("WEAPON CREDIT: %.0f of %.0f damage credited (%.1f%%)" % [credited, w.damage_dealt, 100.0 * credited / maxf(1.0, w.damage_dealt)])
 		if w.running:
 			w.abandon_run()
 		phase = "menus"
@@ -196,6 +204,9 @@ func _drive_traits(w) -> void:
 			if GameData.is_trait_level(next):
 				o["trait"] = GameData.trait_choices(wid, next)[trait_pick]["id"]
 			p.apply_upgrade(o)
+		if "--events" in OS.get_cmdline_user_args():  # every event trait too
+			for t in GameData.EVENT_TRAITS.get(wid, []):
+				wp.add_event_trait(t["id"])
 	# Also stack every generic trait's legendary tier so their stats are exercised.
 	for gid in GameData.GENERIC_TRAITS:
 		p.apply_upgrade({"kind": "generic", "id": gid, "tier": 3})
@@ -265,6 +276,8 @@ func _drive_menus() -> void:
 		print("RATES %s over 20000 (in 10x): R=%.1f%% SR=%.1f%% SSR=%.1f%%  guarantee met %d/2000" % [bid, counts[0] / 200.0, counts[1] / 200.0, counts[2] / 200.0, guaranteed])
 	await get_tree().create_timer(0.5).timeout
 	print("RECORD %s: %s" % [Meta.selected_hero, str(Meta.get_hero_record(Meta.selected_hero))])
+	for wid in Meta.weapon_stats:
+		print("WEAPON RECORD %s: %s" % [wid, str(Meta.get_weapon_record(wid))])
 	# Haven: buildings without a screen open (and close) their placeholder menu; levels save
 	# and clamp
 	main.show_town()

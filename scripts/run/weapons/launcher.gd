@@ -1,11 +1,11 @@
 extends "res://scripts/run/weapons/weapon.gd"
 ## 40mm Launcher: fires shells at enemies that explode on arrival, knocking enemies back.
-## Its traits load crowd-control shells: concussion/incendiary, cryo/shock, cluster/gravity,
+## Its traits load crowd-control shells: concussion/incendiary, bunker/shock, cluster/gravity,
 ## gas/airburst, barrage/payload.
 
 const COLOR := Color("ff8a3d")
 const FIRE_COLOR := Color("ff5a2a")
-const CRYO_COLOR := Color("9fdcff")
+const BUNKER_COLOR := Color("ff4f6a")
 const SHOCK_COLOR := Color("fff36b")
 const GAS_COLOR := Color("b8d86b")
 const GRAV_COLOR := Color("b98cf0")
@@ -21,14 +21,15 @@ const QUAKE_COLOR := Color("ffd9a0")
 var aftershocks: Array = []  # pending Aftershock waves: {"pos", "r", "dmg", "t"}
 
 
-func trait_mods() -> Dictionary:
-	return {"dodge_cd_pct": -0.35} if has("ev_rocket") else {}
+var danger_t := 6.0  # Danger Close
 
 
-## Rocket Jump: a blast where you take off.
-func on_dodge(_dir: Vector2) -> void:
-	if has("ev_rocket"):
-		_explode(player.position, _radius() * 1.4, dmg() * 2.0, false, true)
+## Danger Close: a big shell lands at your feet (blasts never hurt you).
+func _danger_close() -> void:
+	_explode(player.position, _radius() * 1.4, dmg() * 2.0, false, true)
+	for e in world.query_enemies(player.position, _radius() * 1.4):
+		if not e.dead and not e.is_prop:
+			e.knock += (e.position - player.position).normalized() * 520.0 * e.knock_mult
 
 
 func _radius() -> float:
@@ -81,8 +82,8 @@ func _split(p) -> void:
 
 
 func _shell_color() -> Color:
-	if has("cryo"):
-		return CRYO_COLOR
+	if has("bunker"):
+		return BUNKER_COLOR
 	if has("shock"):
 		return SHOCK_COLOR
 	if has("gas"):
@@ -129,8 +130,6 @@ func _explode(pos: Vector2, r: float, damage: float, heavy: bool, full: bool) ->
 				e.apply_stun(2.0)
 			elif has("concussion"):
 				e.apply_stun(1.2)
-			if has("cryo"):
-				e.apply_slow(0.5, 3.0)
 	if not full:
 		return
 	if has("ev_aftershock") and aftershocks.size() < 30:
@@ -138,7 +137,7 @@ func _explode(pos: Vector2, r: float, damage: float, heavy: bool, full: bool) ->
 	if has("shock"):
 		var arcs := 0
 		for e in enemies_near(pos, r * 2.5):
-			if arcs >= 3:
+			if arcs >= 5:
 				break
 			if e in hit:
 				continue
@@ -191,8 +190,18 @@ func _zone(pos: Vector2, r: float, damage: float, duration: float, col: Color, k
 	zones.append(z)
 
 
-func _physics_process(delta: float) -> void:
-	super(delta)
+func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
+	if has("bunker") and is_big(e):
+		amount *= 1.6
+	e.take_damage(amount, kb)
+
+
+func _tick(delta: float) -> void:
+	if has("ev_danger"):
+		danger_t -= delta
+		if danger_t <= 0.0 and world.nearest_enemy(player.position, _radius() * 1.4, false) != null:
+			danger_t = 6.0
+			_danger_close()
 	for i in range(aftershocks.size() - 1, -1, -1):
 		var a: Dictionary = aftershocks[i]
 		a["t"] -= delta

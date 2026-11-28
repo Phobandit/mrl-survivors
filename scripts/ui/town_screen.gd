@@ -61,13 +61,19 @@ func _build_buildings() -> void:
 
 
 func _build_top_bar() -> void:
-	var bar := UI.margin(18)
+	var bar := UI.margin(20)
 	bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bar)
 	var row := UI.hbox(18)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(row)
+	# Back sits top-left, the same place and size as on every other menu screen
+	back_button = UI.button("< Back", 18, Color("555c78"))
+	back_button.custom_minimum_size = Vector2(120, 68)
+	back_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	back_button.pressed.connect(func(): main.show_menu())
+	row.add_child(back_button)
 	var titles := UI.vbox(0)
 	titles.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(titles)
@@ -82,11 +88,6 @@ func _build_top_bar() -> void:
 	wallet_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	wallet_panel.add_child(UI.wallet(16))
 	row.add_child(wallet_panel)
-	back_button = UI.button("Back", 18, Color("555c78"))
-	back_button.custom_minimum_size = Vector2(120, 44)
-	back_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	back_button.pressed.connect(func(): main.show_menu())
-	row.add_child(back_button)
 	for id in buildings:
 		buildings[id].focus_neighbor_top = buildings[id].get_path_to(back_button)
 	back_button.focus_neighbor_bottom = back_button.get_path_to(buildings[order[middle()]])

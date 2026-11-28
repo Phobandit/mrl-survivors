@@ -9,8 +9,15 @@ const WEAPON_SCRIPTS := {
 	"rifle": preload("res://scripts/run/weapons/rifle.gd"),
 	"launcher": preload("res://scripts/run/weapons/launcher.gd"),
 	"riot_shield": preload("res://scripts/run/weapons/riot_shield.gd"),
+	"greataxe": preload("res://scripts/run/weapons/greataxe.gd"),
+	"rapier": preload("res://scripts/run/weapons/rapier.gd"),
+	"grenade": preload("res://scripts/run/weapons/grenade.gd"),
 }
-const MAX_WEAPONS := 6
+# Weapon slots: two ranged and one melee-only. When a kind's slots are full, new weapons of that
+# kind stop appearing in level-up choices.
+const MAX_RANGED := 2
+const MAX_MELEE := 1
+const MAX_WEAPONS := MAX_RANGED + MAX_MELEE
 const MAX_PASSIVES := 5
 const BASE_MAGNET := 90.0
 const HIT_INVULN := 0.4
@@ -35,7 +42,7 @@ var weapons: Dictionary = {}   # weapon id -> weapon node
 var passives: Dictionary = {}  # passive id -> level
 var generic_mods: Dictionary = {}   # summed mods from every generic trait taken
 var generic_taken: Dictionary = {}  # generic trait id -> times taken
-var revives_left := 0
+var generic_tiers: Dictionary = {}  # generic trait id -> [times taken at each rarity tier]
 var dead := false
 var sprite: Texture2D = null   # hero artwork, if the hero has one (else drawn in code)
 var face_left := false         # artwork mirrors to face the last horizontal direction
@@ -47,6 +54,8 @@ var dodge_dash := 0.0          # > 0: still moving in the dash
 var dodge_dir := Vector2.RIGHT
 var dodges := 0
 var ghosts: Array = []         # afterimages: [world position, age]
+var chill_t := 0.0             # > 0: Chilled (Frostveil): walking is slowed by chill_amount
+var chill_amount := 0.0
 
 
 func setup(w, id: String) -> void:
@@ -58,7 +67,6 @@ func setup(w, id: String) -> void:
 	copies = int(Meta.heroes.get(id, 1))
 	meta_mods = Meta.get_start_mods(id)
 	_recalc(true)
-	revives_left = int(stats["revives"])
 	add_weapon(hero["weapon"])
 	_recalc(true)  # include stats granted by the starting weapon
 
@@ -90,7 +98,7 @@ func _recalc(initial: bool = false) -> void:
 		"regen": float(m.get("regen", 0.0)),
 		"armor": float(m.get("armor", 0.0)),
 		"amount": int(m.get("amount", 0.0)),
-		"revives": int(m.get("revives", 0.0)),
+		"kill_blast": clampf(float(m.get("kill_blast", 0.0)), 0.0, 1.0),
 		"dodge_cd": GameData.DODGE_COOLDOWN * maxf(0.3, 1.0 + float(m.get("dodge_cd_pct", 0.0))),
 	}
 	if initial:
@@ -117,8 +125,12 @@ func _physics_process(delta: float) -> void:
 		walk_t += delta
 		ghosts.append([position, 0.0])
 	elif moving:
-		position += dir * float(stats["speed"]) * delta
+		position += dir * float(stats["speed"]) * chill_mult() * delta
 		walk_t += delta
+	if chill_t > 0.0:
+		chill_t -= delta
+		if chill_t <= 0.0:
+			chill_amount = 0.0
 	for g in ghosts:
 		g[1] += delta
 	ghosts = ghosts.filter(func(g): return g[1] < 0.25)
@@ -163,8 +175,11 @@ func try_dodge() -> bool:
 	dodge_t = GameData.DODGE_TIME + GameData.DODGE_GRACE
 	dodge_cd = float(stats["dodge_cd"])
 	Sfx.play("dodge")
+	var prev = world.dmg_source
 	for w in weapons.values():
+		world.dmg_source = w
 		w.on_dodge(dodge_dir)
+	world.dmg_source = prev
 	return true
 
 
@@ -175,6 +190,19 @@ func start_weapon():
 
 func is_dodging() -> bool:
 	return dodge_t > 0.0
+
+
+## Chill: slows walking (not dodging) by `amount` for `duration` seconds. The strongest
+## active chill wins; it never goes past GameData.CHILL_MAX. Dodging shrugs it off.
+func apply_chill(amount: float, duration: float) -> void:
+	if dead or dodge_t > 0.0 or world.boss_defeated:
+		return
+	chill_amount = minf(GameData.CHILL_MAX, maxf(chill_amount if chill_t > 0.0 else 0.0, amount))
+	chill_t = maxf(chill_t, duration)
+
+
+func chill_mult() -> float:
+	return 1.0 - chill_amount if chill_t > 0.0 else 1.0
 
 
 func take_damage(amount: float) -> void:
@@ -195,22 +223,19 @@ func take_damage(amount: float) -> void:
 	Sfx.play("hurt")
 	world.spawn_effect("text", position + Vector2(0, -24), Color("ff6b6b"), 0.0, 0.6, str(roundi(dmg)), 16)
 	if hp <= 0.0:
-		if revives_left > 0:
-			revives_left -= 1
-			hp = max_hp * 0.6
-			invuln = 2.0
-			world.on_player_revived()
-		else:
-			hp = 0.0
-			dead = true
-			world.on_player_died()
-			return
+		hp = 0.0
+		dead = true
+		world.on_player_died()
+		return
 	_notify_hurt()
 
 
 func _notify_hurt() -> void:
+	var prev = world.dmg_source
 	for w in weapons.values():
+		world.dmg_source = w
 		w.on_player_hurt()
+	world.dmg_source = prev
 
 
 func heal(amount: float) -> void:
@@ -224,6 +249,21 @@ func add_xp(amount: float) -> void:
 		level += 1
 		xp_next = 5.0 + (level - 1) * 9.0 + maxi(0, level - 20) * 6.0
 		world.request_level_up()
+
+
+## How many held weapons are melee (true) or ranged (false).
+func weapon_count(melee: bool) -> int:
+	var n := 0
+	for wid in weapons:
+		if GameData.is_melee(wid) == melee:
+			n += 1
+	return n
+
+
+## True if a free slot of the right kind (ranged / melee) is open for this weapon.
+func has_slot_for(id: String) -> bool:
+	var melee := GameData.is_melee(id)
+	return weapon_count(melee) < (MAX_MELEE if melee else MAX_RANGED)
 
 
 func add_weapon(id: String) -> void:
@@ -243,10 +283,9 @@ func get_upgrade_options(n: int = 3) -> Array:
 			var next: int = w.level + 1
 			# Every 3rd level is a trait level: offered as a "Weapon Trait" that opens a choice.
 			opts.append({"kind": "trait" if GameData.is_trait_level(next) else "weapon", "id": wid, "level": next})
-	if weapons.size() < MAX_WEAPONS:
-		for wid in GameData.WEAPONS:
-			if not weapons.has(wid):
-				opts.append({"kind": "weapon", "id": wid, "level": 1})
+	for wid in GameData.WEAPONS:
+		if not weapons.has(wid) and has_slot_for(wid):
+			opts.append({"kind": "weapon", "id": wid, "level": 1})
 	for pid in passives:
 		if passives[pid] < GameData.PASSIVES[pid]["max"]:
 			opts.append({"kind": "passive", "id": pid, "level": passives[pid] + 1})
@@ -290,6 +329,9 @@ func apply_upgrade(o: Dictionary) -> void:
 		"generic":
 			GameData.add_mods(generic_mods, GameData.GENERIC_TRAITS[o["id"]]["tiers"][o["tier"]])
 			generic_taken[o["id"]] = int(generic_taken.get(o["id"], 0)) + 1
+			if not generic_tiers.has(o["id"]):
+				generic_tiers[o["id"]] = [0, 0, 0, 0]
+			generic_tiers[o["id"]][o["tier"]] += 1
 			_recalc()
 		"heal":
 			heal(max_hp * 0.3)
@@ -341,6 +383,16 @@ func _draw() -> void:
 	if shield > 0.0:
 		draw_circle(body, radius + 5.0, Color(0.55, 0.72, 1.0, 0.12))
 		draw_arc(body, radius + 5.0, 0.0, TAU, 32, Color(0.6, 0.78, 1.0, 0.85), 2.5)
+	if chill_t > 0.0:  # Chilled: a frosty ring with ice crystals around the feet
+		var cc: Color = GameData.CHILL_COLOR
+		var fade := clampf(chill_t / 0.4, 0.0, 1.0)
+		draw_set_transform(Vector2(0, radius * 0.9), 0.0, Vector2(1.0, 0.4))
+		draw_circle(Vector2.ZERO, radius + 8.0, Color(cc, 0.18 * fade))
+		draw_arc(Vector2.ZERO, radius + 8.0, 0.0, TAU, 32, Color(cc, 0.8 * fade), 2.0)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		for k in 4:
+			var cp := body + Vector2.from_angle(TAU * k / 4.0 + Time.get_ticks_msec() / 900.0) * (radius + 6.0)
+			draw_colored_polygon(PackedVector2Array([cp + Vector2(0, -4), cp + Vector2(2, 0), cp + Vector2(0, 4), cp + Vector2(-2, 0)]), Color(cc.lightened(0.4), fade))
 
 	var w := 38.0
 	var y := radius + 9.0

@@ -2,10 +2,13 @@ extends Node2D
 ## Base class for auto-firing weapons. A weapon is a child of the player.
 ## Stats come from GameData.weapon_stats(id, level); traits are chosen every 3rd level.
 ## Subclasses override fire() (return false when there was nothing to shoot), or
-## _physics_process for always-on weapons, and the hooks below to implement traits.
+## _tick(delta) for always-on behavior, and the hooks below to implement traits.
+## While a weapon's code runs, World.dmg_source names it, so every hit it causes (including
+## burns, zones and death bursts) is credited to its run stats below.
 
 const Projectile = preload("res://scripts/run/projectile.gd")
 const Zone = preload("res://scripts/run/zone.gd")
+const DOT_SPREAD_RADIUS := 75.0
 
 var id := ""
 var level := 1
@@ -15,6 +18,14 @@ var stats: Dictionary = {}
 var player
 var world
 var cd_timer := 0.3
+var priority := false  # a "priority" trait: aim at elites, champions and bosses first
+# Run stats (saved per weapon at the end of the run, see Meta.weapon_stats)
+var run_time := 0.0
+var run_damage := 0.0
+var run_kills := 0
+var run_elite_kills := 0
+var run_boss_kills := 0
+var run_best_hit := 0.0
 
 
 func setup(p, w, weapon_id: String) -> void:
@@ -60,6 +71,8 @@ func level_up() -> void:
 func add_trait(trait_id: String) -> void:
 	if not has(trait_id):
 		traits.append(trait_id)
+		if GameData.find_trait(id, trait_id).get("priority", false):
+			priority = true
 
 
 func add_event_trait(trait_id: String) -> void:
@@ -83,13 +96,62 @@ func on_player_hurt() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	run_time += delta
+	var prev = world.dmg_source
+	world.dmg_source = self
 	cd_timer -= delta
 	if cd_timer <= 0.0:
 		cd_timer = cooldown() if fire() else 0.15
+	_tick(delta)
+	world.dmg_source = prev
 
 
 func fire() -> bool:
 	return true
+
+
+## Per-frame trait logic (timers, bursts in progress). Runs with this weapon as damage source.
+func _tick(_delta: float) -> void:
+	pass
+
+
+## Called by Enemy for every hit this weapon caused. `dealt` is capped at the HP it took away.
+func credit(dealt: float, hit: float, e) -> void:
+	run_damage += dealt
+	if e.is_prop:
+		return
+	run_best_hit = maxf(run_best_hit, hit)
+	if e.dead:
+		run_kills += 1
+		if e.is_boss:
+			run_boss_kills += 1
+		elif e.elite:
+			run_elite_kills += 1
+
+
+## This run's record for Meta.record_run.
+func run_record() -> Dictionary:
+	return {"id": id, "time": run_time, "damage": run_damage, "kills": run_kills, "elite_kills": run_elite_kills,
+		"boss_kills": run_boss_kills, "best_hit": run_best_hit, "level": level, "traits": traits + event_traits}
+
+
+## Elites, champions and bosses: what priority traits aim at first.
+static func is_big(e) -> bool:
+	return not e.is_prop and (e.is_boss or e.elite or e.champion)
+
+
+## The best target within r of pos, or null (see enemies_near).
+func target_near(pos: Vector2, r: float, include_props: bool = true):
+	var t := enemies_near(pos, r, include_props)
+	return null if t.is_empty() else t[0]
+
+
+## Marks e so that if it dies while still burning / poisoned, the effect bursts onto every
+## enemy around it (which then spread it on in turn, a little weaker each time).
+func spread_dot(e, col: Color, strength: float = 1.0) -> void:
+	if e.dead or e.is_prop:
+		return
+	e.dot_spread = {"weapon": self, "color": col, "strength": strength}
 
 
 # --- Hooks for traits ---------------------------------------------------------------
@@ -154,6 +216,8 @@ func enemies_near(pos: Vector2, r: float, include_props: bool = true) -> Array:
 			out.append(e)
 	var score := func(e) -> float:
 		var d: float = e.position.distance_to(pos)
+		if priority and is_big(e):
+			return d - 100000.0  # priority traits: big targets before anything else
 		return d * GameData.PROP_TARGET_BIAS if e.is_prop else d
 	out.sort_custom(func(a, b): return score.call(a) < score.call(b))
 	return out
@@ -162,7 +226,7 @@ func enemies_near(pos: Vector2, r: float, include_props: bool = true) -> Array:
 ## Marks an enemy to explode on death, runs the hit, and unmarks it if it survived.
 func deal_with_death_burst(e, amount: float, kb: Vector2, burst_damage: float, burst_radius: float, col: Color) -> void:
 	var old: Dictionary = e.death_burst
-	e.death_burst = {"damage": burst_damage, "radius": burst_radius, "color": col}
+	e.death_burst = {"damage": burst_damage, "radius": burst_radius, "color": col, "source": self}
 	e.take_damage(amount, kb)
 	if not e.dead:
 		e.death_burst = old

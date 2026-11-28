@@ -20,6 +20,8 @@ var storm_angle := 0.0
 const VENOM_COLOR := Color("b6ff5a")
 var endless_added := 0    # rounds Endless Mag has added to the current burst
 var venom_busy := false   # a Viper Strike burst is resolving (its hits don't count)
+const SPACE_RANGE := 70.0 # Personal Space: how close an enemy must get (beyond touching)
+var space_cd := 0.0
 
 
 func cooldown() -> float:
@@ -46,11 +48,10 @@ func fire() -> bool:
 	return true
 
 
-## Spin Cycle: a ring of rounds as you dodge, and a fresh burst right after.
-func on_dodge(_dir: Vector2) -> void:
-	if not has("ev_spin"):
-		return
+## Personal Space: a ring of rounds when an enemy gets close, and a fresh burst right after.
+func _personal_space() -> void:
 	Sfx.play("smg", 0.0, 0.8)
+	world.spawn_effect("ring", player.position, COLOR, SPACE_RANGE, 0.25)
 	var off := randf() * TAU
 	for i in 24:
 		_round(Vector2.from_angle(off + TAU * i / 24.0), dmg())
@@ -71,8 +72,12 @@ func on_projectile_hit(p, e) -> void:
 			c.set_life(0.45)
 
 
-func _physics_process(delta: float) -> void:
-	super(delta)
+func _tick(delta: float) -> void:
+	if has("ev_space"):
+		space_cd -= delta
+		if space_cd <= 0.0 and world.nearest_enemy(player.position, player.radius + SPACE_RANGE, false) != null:
+			space_cd = 3.0
+			_personal_space()
 	if queue_left > 0:
 		round_t -= delta
 		while round_t <= 0.0 and queue_left > 0:
@@ -100,7 +105,7 @@ func _fire_round() -> void:
 	var targets := enemies_near(player.position, RANGE)
 	var dir: Vector2 = player.facing
 	if not targets.is_empty():
-		var t = targets[(queue_index - 1) % mini(3, targets.size())] if has("spray") else targets[0]
+		var t = targets[(queue_index - 1) % mini(5, targets.size())] if has("spray") else targets[0]
 		dir = (t.position - player.position).normalized()
 	var jitter := 0.04 if has("laser") else 0.2
 	Sfx.play("smg")
@@ -112,7 +117,7 @@ func _round(dir: Vector2, damage: float):
 	var p = spawn_projectile(player.position + dir * 14.0, dir * SPEED * randf_range(0.92, 1.08), damage, int(stats["pierce"]) + (1 if has("laser") else 0), 0.7, 3.0 * area(), COLOR, 5)
 	p.knockback = 25.0
 	if has("ricochet"):
-		p.bounces = 1
+		p.bounces = 2
 	return p
 
 
@@ -127,6 +132,7 @@ func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
 		e.apply_vuln(0.15, 2.0)
 	if has("toxic"):
 		e.apply_dot(amount * 0.5 / 3.0, 3.0)
+		spread_dot(e, VENOM_COLOR)
 	if has("ev_viper") and not venom_busy:  # Viper Strike: every 6th hit on one enemy bursts
 		var n: int = int(e.get_meta("viper", 0)) + 1
 		if n >= 6:

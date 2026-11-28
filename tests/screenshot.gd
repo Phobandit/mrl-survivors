@@ -2,7 +2,8 @@ extends Node
 ## Captures a screenshot of a menu screen for layout checks, then quits.
 ## Usage: godot --path . res://tests/screenshot.tscn -- <screen> <out.png> [pull]
 ##   screen: menu | gacha | collection | barracks | setup | town | settings | debug | (run modes)
-##   pull: also do a 10x summon first (gacha only)    owned: unlock sample heroes (heroes only)
+##   pull: also do a 10x summon first (gacha only)    tip <n>: then focus result card n (gacha only)
+##   owned: unlock sample heroes (heroes only)
 ## The save is backed up and restored, so this never changes real progress.
 
 const MainScript = preload("res://scripts/main.gd")
@@ -38,7 +39,11 @@ func _ready() -> void:
 			if "relics" in args or "allrelics" in args:
 				await get_tree().process_frame
 				main.current._set_tab("relics")
-				main.current._view("dragon_eye" if "allrelics" in args else "phoenix")
+				var rid := "dragon_eye" if "allrelics" in args else "ember_heart"
+				for a in args:  # an optional relic id picks the one shown
+					if GameData.RELICS.has(a):
+						rid = a
+				main.current._view(rid)
 		"heroes", "barracks", "setup":  # barracks [owned] [records] [view <id>]; setup = pre-run screen
 			if "owned" in args:  # preview with a few heroes unlocked (save is restored after)
 				Meta.heroes["solenne"] = 2
@@ -100,6 +105,10 @@ func _ready() -> void:
 			var w = main.current
 			var picks := {"shotgun": [1, 0, 1, 0, 1], "smg": [0, 1, 1, 0, 0], "rifle": [1, 0, 0, 1, 0],
 				"launcher": [0, 1, 1, 0, 1], "riot_shield": [0, 0, 0, 1, 1]}
+			if "axe" in args:  # guns axe: Great-Axe + Tactical Grenades
+				picks = {"greataxe": [1, 0, 0, 1, 0], "grenade": [1, 1, 1, 0, 0]}
+			elif "rapier" in args:  # guns rapier: Duelist's Rapier + Tactical Grenades
+				picks = {"rapier": [1, 0, 0, 0, 1], "grenade": [0, 0, 0, 1, 1]}
 			for wid in picks:
 				if not w.player.weapons.has(wid):
 					w.player.add_weapon(wid)
@@ -233,6 +242,36 @@ func _ready() -> void:
 				w.spawn_hazard(w.player.position + Vector2(-220 + i * 30, 120 + i * 8), 34.0, 0.0, 0.0, 16.0, 3.0)
 			await get_tree().create_timer(0.6).timeout
 			get_tree().paused = true
+		"frostveil", "frostveil_mobs":  # Stage 3: the Rime Sovereign's icicles + shard fan, or its foes
+			Meta.stages_cleared["meadow"] = 1
+			Meta.stages_cleared["emberfall"] = 1
+			Meta.selected_stage = "frostveil"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			w.player.xp_next = 1e9
+			w.events.next_t = 1e9
+			if screen == "frostveil_mobs":
+				w.time = 330.0
+				var pp: Vector2 = w.player.position
+				var i := 0
+				for id in w.stage["enemies"]:
+					w.spawn_enemy(id, pp + Vector2(-260 + i * 130, -150), false)
+					w.spawn_enemy(id, pp + Vector2(-260 + i * 130, 170), i == 3)
+					i += 1
+				w.spawn_hazard(pp + Vector2(-90, 40), 40.0, 0.0, 0.0, 0.0, 5.0, GameData.CHILL_COLOR, 0.4)
+				w.player.apply_chill(0.35, 5.0)
+				await get_tree().create_timer(0.5).timeout
+			else:
+				w.time = GameData.RUN_LENGTH - 0.5
+				await get_tree().create_timer(1.2).timeout
+				w.boss.position = w.player.position + Vector2(280, -60)
+				w.boss._icicles()
+				w.boss._shard_fan(w.player.position - w.boss.position)
+				for i in 6:
+					w.spawn_hazard(w.player.position + Vector2(-240 + i * 30, 140 + i * 6), 40.0, 0.0, 0.0, 0.0, 3.5, GameData.CHILL_COLOR, 0.45)
+				await get_tree().create_timer(0.55).timeout
+			get_tree().paused = true
 		"powerups":  # one of each power-up nearby, one of each far away (for edge arrows)
 			main.start_run()
 			await get_tree().process_frame
@@ -292,6 +331,55 @@ func _ready() -> void:
 			await get_tree().create_timer(0.2).timeout
 			if phase != "reward":
 				get_tree().paused = true
+		"traits":  # a run with a spread of generic traits taken at every rarity (left-edge icons)
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			w.player.xp_next = 1e9
+			var ids: Array = GameData.GENERIC_TRAITS.keys()
+			var counts := [[3, 1, 2, 4, 1, 2, 1, 5, 2, 1, 3, 1], [1, 2, 0, 1, 0, 1, 2, 0, 1, 0, 0, 1], [0, 1, 0, 0, 2, 0, 0, 1, 0, 0, 0, 0], [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]]
+			for tier in 4:
+				for i in ids.size():
+					for n in counts[tier][i]:
+						w.player.apply_upgrade({"kind": "generic", "id": ids[i], "tier": tier})
+			# Full weapon slots (with a few traits) and 4 of 5 passives, one maxed
+			for wid in ["rifle", "launcher"]:
+				if not w.player.weapons.has(wid) and w.player.weapons.size() < w.player.MAX_WEAPONS:
+					w.player.add_weapon(wid)
+			for wn in w.player.weapons.values():
+				wn.level = 6
+				wn.add_trait(GameData.trait_choices(wn.id, 3)[0]["id"])
+				wn.add_trait(GameData.trait_choices(wn.id, 6)[1]["id"])
+			for pa in [["power", 15], ["wisdom", 3], ["haste", 7], ["vitality", 1]]:
+				w.player.passives[pa[0]] = pa[1]
+			w.player._recalc()
+			await get_tree().create_timer(0.6).timeout
+			# tip <legend|rare|passive|empty>: open that icon's hover tooltip
+			var ti := args.find("tip")
+			if ti >= 0 and ti + 1 < args.size():
+				var hud = w.hud
+				var icon: Control
+				match args[ti + 1]:
+					"legend":
+						icon = hud.trait_box.get_child(0).get_child(1).get_child(0)
+					"rare":  # Rare Toughness (Toughness was also taken at other rarities)
+						icon = hud.trait_box.get_child(2).get_child(1).get_child(2)
+					"passive":
+						icon = hud.passive_row.get_child(0)
+					"empty":
+						icon = hud.passive_row.get_child(hud.passive_row.get_child_count() - 1)
+					"weapon":  # the second held weapon
+						icon = hud.weapon_row.get_child(1)
+				if "hover" in args:  # a real mouse move over the icon (checks hover is wired up)
+					var mm := InputEventMouseMotion.new()
+					mm.position = icon.get_global_rect().get_center()
+					mm.global_position = mm.position
+					get_viewport().push_input(mm)
+				else:
+					hud._show_tooltip(icon)
+				await get_tree().create_timer(0.3).timeout
+				print("TOOLTIP visible=%s" % hud.tooltip.visible)
+			get_tree().paused = true
 		"pause":
 			main.start_run()
 			await get_tree().process_frame
@@ -354,6 +442,10 @@ func _ready() -> void:
 		main.current._select_banner(bid)
 		main.current._do_pull(10)
 	await get_tree().create_timer(1.5).timeout  # let reveal animations finish
+	var ti := args.find("tip")  # gacha: focus result card N so its relic tooltip shows
+	if screen == "gacha" and ti >= 0:
+		main.current.results.get_child(int(args[ti + 1])).grab_focus()
+		await get_tree().create_timer(0.2).timeout
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
 	img.save_png(out)
