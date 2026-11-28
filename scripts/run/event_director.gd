@@ -1,0 +1,81 @@
+extends Node
+## Schedules map events during a run: one at a time, the first at GameData.EVENT_FIRST, the
+## next EVENT_GAP seconds after the previous one ends, none in the last minute before the
+## boss. Each event type appears at most once per run. World calls update() each physics
+## frame and forwards enemy kills.
+
+const SiteScript = preload("res://scripts/run/event_site.gd")
+
+var world
+var sites: Array = []        # every site still on the map (live or fading out)
+var next_t := GameData.EVENT_FIRST
+var used_types: Array = []   # event types already spawned this run (each appears once)
+var stats := {"spawned": 0, "completed": 0, "failed": 0, "expired": 0}
+
+
+func update(delta: float) -> void:
+	for s in sites.duplicate():
+		s.update(delta)
+		if s.gone:
+			sites.erase(s)
+			s.queue_free()
+	if world.boss_spawned or live_site() != null or remaining_types().is_empty():
+		return
+	if world.time >= next_t and world.time < GameData.RUN_LENGTH - GameData.EVENT_LAST_CALL:
+		spawn_event()
+
+
+## The event on the map that's waiting or running, if any.
+func live_site():
+	for s in sites:
+		if s.is_live():
+			return s
+	return null
+
+
+## Event types that haven't appeared yet this run.
+func remaining_types() -> Array:
+	return GameData.EVENTS.keys().filter(func(id): return not id in used_types)
+
+
+## Places an event (a random unused type unless given) off-screen, or at pos if given.
+## A given type_id skips the once-per-run rule (the debug menu uses it).
+func spawn_event(type_id: String = "", pos = null):
+	if type_id == "":
+		var weights := {}
+		for id in remaining_types():
+			weights[id] = GameData.EVENTS[id]["weight"]
+		if weights.is_empty():
+			return null
+		type_id = GameData.roll_weighted(weights)
+	if not type_id in used_types:
+		used_types.append(type_id)
+	if pos == null:
+		var dist: Array = GameData.EVENT_SPAWN_DIST
+		pos = world.player.position + Vector2.from_angle(randf() * TAU) * randf_range(float(dist[0]), float(dist[1]))
+	var s = SiteScript.new()
+	s.setup(world, self, type_id, pos)
+	world.pickup_layer.add_child(s)  # on the ground, under enemies
+	sites.append(s)
+	stats["spawned"] += 1
+	world.hud.show_banner("Event nearby: %s!  Follow the arrow." % s.title(), "powerup")
+	return s
+
+
+func on_enemy_killed(e) -> void:
+	for s in sites:
+		s.on_enemy_killed(e)
+
+
+func on_site_finished(s) -> void:
+	stats[s.state if s.state != "done" else "completed"] += 1
+	next_t = world.time + GameData.EVENT_GAP
+
+
+## The boss fight is about to start: any event still waiting or running quietly ends.
+func on_boss_spawned() -> void:
+	for s in sites:
+		if s.state == "idle":
+			s.finish("expired")
+		elif s.state == "active":
+			s.finish("failed")

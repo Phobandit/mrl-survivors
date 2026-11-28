@@ -1,0 +1,358 @@
+extends Node
+## Map events and event traits test. Never touches the real save (test sandbox).
+## Run: godot --path . res://tests/event_test.tscn -- [--flow] [--traits] [--secs N]
+##   --flow    plays every event type start to finish (and a failed one, and the boss cancel),
+##             opens the chest and claims the trait
+##   --traits  for each gun: a baseline run, then one run per event trait, comparing damage
+
+const MainScript = preload("res://scripts/main.gd")
+const HERO_FOR := {"pistol": "vixen", "shotgun": "solenne", "smg": "pip", "rifle": "tock", "launcher": "vesper", "riot_shield": "brakka"}
+
+var main
+var args: PackedStringArray
+var failures: PackedStringArray = []
+var frame_ms_max := 0.0
+var last_ticks := 0
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	args = OS.get_cmdline_user_args()
+	Meta.begin_test_sandbox()
+	Meta.reset()
+	for hid in GameData.HEROES:
+		Meta.heroes[hid] = 1
+	main = MainScript.new()
+	add_child(main)
+	Engine.max_physics_steps_per_frame = 16
+	_run.call_deferred()
+
+
+func _check(ok: bool, what: String) -> void:
+	if not ok:
+		failures.append(what)
+		print("FAIL: " + what)
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().physics_frame
+
+
+## Simulated seconds of run time (at the current time scale).
+func _sim(w, secs: float, keep_alive: bool = true) -> void:
+	var end: float = w.time + secs
+	while w.time < end and w.running:
+		await get_tree().physics_frame
+		if keep_alive:
+			w.player.hp = w.player.max_hp
+		if w.hud.mode == "level" or w.hud.mode == "trait":
+			w.hud.option_actions[0].call()
+
+
+func _start(hero: String, rng: int = 1234):
+	seed(rng)
+	Meta.selected_hero = hero
+	Meta.selected_stage = "meadow"
+	if main.current != null and "running" in main.current:
+		main.current.running = false  # the old run must not keep playing (or die) while it's freed
+	main.start_run()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var w = main.current
+	w.events.next_t = 1e9  # no random events: the test places them
+	w.player.xp_next = 1e9
+	return w
+
+
+func _run() -> void:
+	if "--flow" in args:
+		await _flow()
+	if "--traits" in args:
+		await _traits()
+	print("EVENT TEST RESULT: %s" % ("PASS" if failures.is_empty() else "FAIL (%d)" % failures.size()))
+	for f in failures:
+		print("  - " + f)
+	Meta.end_test_sandbox()
+	get_tree().quit()
+
+
+# --- Event flows ----------------------------------------------------------------------
+
+func _flow() -> void:
+	Engine.time_scale = 4.0
+	for type_id in GameData.EVENTS:
+		var w = await _start("vixen")
+		w.time = 120.0
+		var site = w.events.spawn_event(type_id, w.player.position + Vector2(900, 0))
+		await _frames(2)
+		_check(site.state == "idle", "%s starts idle" % type_id)
+		_check(w.events.live_site() == site, "%s is the live site" % type_id)
+		# Walk up: the summary pops up before it starts
+		w.player.position = site.position + Vector2(site.radius + GameData.EVENT_START_PAD + 60.0, 0)
+		await _frames(3)
+		_check(site.noticed and w.hud.notice != null, "%s shows its notice when close" % type_id)
+		_check(site.state == "idle", "%s still idle at the edge" % type_id)
+		var notice_text := ""
+		if w.hud.notice != null:
+			for l in w.hud.notice.find_children("*", "Label", true, false):
+				notice_text += l.text + " | "
+		print("NOTICE %s: %s" % [type_id, notice_text])
+		# Step in: it starts
+		w.player.position = site.position + Vector2(site.radius * 0.3, 0)
+		await _frames(3)
+		_check(site.state == "active", "%s becomes active inside" % type_id)
+		_check(w.hud.event_box.visible, "%s tracker visible" % type_id)
+		print("TRACKER %s: %s / %s" % [type_id, w.hud.event_title.text, w.hud.event_info.text])
+		match type_id:
+			"ritual":
+				var outside = w.spawn_enemy("slime", site.position + Vector2(site.radius + 120.0, 0), false)
+				await _frames(1)
+				outside.take_damage(99999.0)
+				await _frames(1)
+				_check(site.progress == 0.0, "ritual ignores kills outside the circle (got %.0f)" % site.progress)
+				var guard := 0
+				while site.state == "active" and guard < 400:
+					guard += 1
+					var e = w.spawn_enemy("bat", site.position + Vector2.from_angle(randf() * TAU) * randf() * site.radius * 0.8, false)
+					await _frames(1)
+					if not e.dead:
+						e.take_damage(99999.0)
+					await _frames(1)
+			"champions":
+				var champs: Array = site.members.filter(func(m): return m.champion)
+				_check(champs.size() == 3, "3 champions spawned (got %d)" % champs.size())
+				for c in champs:
+					print("CHAMPION %s hp=%.0f radius=%.0f dmg=%.1f" % [c.type_id, c.max_hp, c.radius, c.damage])
+				for c in champs:
+					await _sim(w, 0.5)
+					if not c.dead:
+						c.take_damage(c.hp + 1.0)
+			"beacon":
+				var t0: float = w.time
+				var guard := 0
+				while site.state == "active" and guard < 5000:
+					guard += 1
+					w.player.position = site.position
+					await _sim(w, 0.25)
+				print("BEACON charged in %.1fs of run time" % (w.time - t0))
+			"nests":
+				var nests: Array = site.members.duplicate()
+				_check(nests.size() == 3, "3 nests (got %d)" % nests.size())
+				await _sim(w, 5.0)
+				var hatched := 0
+				for n in nests:
+					hatched += n.hatched
+				print("NESTS hatched %d enemies in 5s, nest hp %.0f" % [hatched, nests[0].max_hp])
+				_check(hatched > 0, "nests hatch enemies")
+				for n in nests:
+					if not n.dead:
+						n.take_damage(n.hp + 1.0)
+				await _frames(2)
+		await _frames(2)
+		_check(site.state == "done", "%s completes (state %s, %.0f/%d)" % [type_id, site.state, site.progress, site.goal])
+		var chest = null
+		for p in w.pickups:
+			if p.kind == "event_chest":
+				chest = p
+		# It may already be collected: it drops where the task ended, often in pickup range.
+		_check(chest != null or w.hud.mode == "reward", "%s dropped an Event Chest" % type_id)
+		if chest != null or w.hud.mode == "reward":
+			if chest != null:
+				w.player.position = chest.position
+			await _frames(3)
+			_check(w.hud.mode == "reward", "%s chest opens the reward window (mode '%s')" % [type_id, w.hud.mode])
+			if w.hud.mode == "reward":
+				await get_tree().create_timer(0.5, true, false, true).timeout  # past the confirm grace
+				w.hud.option_actions[0].call()
+				await _frames(2)
+				var sw = w.player.start_weapon()
+				_check(sw.event_traits.size() == 1, "%s trait claimed (%s)" % [type_id, str(sw.event_traits)])
+				_check(not get_tree().paused, "game resumes after claiming")
+				print("CLAIMED %s -> %s" % [type_id, str(sw.event_traits)])
+		await _frames(int(1.6 * 60))
+		_check(w.events.sites.is_empty(), "%s site fades away" % type_id)
+
+	# A failed event: champions vanish, no chest
+	var wf = await _start("vixen")
+	var fs = wf.events.spawn_event("champions", wf.player.position + Vector2(100, 0))
+	await _frames(3)
+	print("FAIL TEST: state=%s dist=%.0f radius=%.0f paused=%s hud=%s running=%s" % [fs.state, fs.position.distance_to(wf.player.position), fs.radius, get_tree().paused, wf.hud.mode, wf.running])
+	_check(fs.state == "active", "fail test: champions start")
+	fs.time_left = 0.05
+	await _frames(3)
+	_check(fs.state == "failed", "time limit fails the event (state %s)" % fs.state)
+	_check(fs.members.all(func(m): return not is_instance_valid(m) or m.dead), "failed event's champions vanish")
+	_check(not wf.pickups.any(func(p): return p.kind == "event_chest"), "no chest for a failed event")
+	_check(wf.events.stats["failed"] == 1, "failure counted")
+
+	# Each event type appears at most once per run
+	var wo = await _start("vixen")
+	wo.events.next_t = 0.0
+	wo.time = 120.0
+	var seen: Array = []
+	for i in GameData.EVENTS.size() + 2:
+		await _sim(wo, 0.2)
+		var ls = wo.events.live_site()
+		if ls == null:
+			continue
+		seen.append(ls.type_id)
+		ls.finish("expired")
+		wo.events.next_t = wo.time  # no gap: try for the next one straight away
+	print("ONCE PER RUN: %s" % str(seen))
+	var uniq := {}
+	for s in seen:
+		uniq[s] = true
+	_check(seen.size() == GameData.EVENTS.size() and uniq.size() == seen.size(), "every type appears exactly once (%s)" % str(seen))
+	_check(wo.events.spawn_event() == null, "no random event once every type was used")
+
+	# Natural scheduling: nothing before EVENT_FIRST, then the first event appears on its own,
+	# and the boss cancels a live one
+	var wn = await _start("vixen")
+	_check(GameData.EVENT_FIRST == 60.0, "first event at 1:00 (EVENT_FIRST %.0f)" % GameData.EVENT_FIRST)
+	wn.events.next_t = GameData.EVENT_FIRST
+	wn.time = GameData.EVENT_FIRST - 3.0
+	await _sim(wn, 2.0)
+	_check(wn.events.live_site() == null, "no event before EVENT_FIRST")
+	await _sim(wn, 1.5)
+	var ns = wn.events.live_site()
+	_check(ns != null, "an event appears at EVENT_FIRST")
+	if ns != null:
+		var d: float = ns.position.distance_to(wn.player.position)
+		print("NATURAL EVENT %s at %.0f px" % [ns.type_id, d])
+		wn.time = GameData.RUN_LENGTH - 0.1
+		await _sim(wn, 0.5)
+		_check(wn.boss_spawned and not ns.is_live(), "the boss ends a waiting event")
+
+	# Two chests at once: both rewards come one after the other, never the same trait
+	var wc = await _start("pip")
+	wc.spawn_pickup("event_chest", wc.player.position + Vector2(4, 0), 1)
+	wc.spawn_pickup("event_chest", wc.player.position + Vector2(-4, 0), 1)
+	await _frames(3)
+	_check(wc.pending_rewards.size() == 2, "two chests queue two rewards (got %d)" % wc.pending_rewards.size())
+	for i in 2:
+		await get_tree().create_timer(0.5, true, false, true).timeout
+		if wc.hud.mode == "reward":
+			wc.hud.option_actions[0].call()
+		await _frames(2)
+	var tw = wc.player.start_weapon()
+	_check(tw.event_traits.size() == 2 and tw.event_traits[0] != tw.event_traits[1], "two different traits claimed (%s)" % str(tw.event_traits))
+	# All four owned: a chest pays crystals instead
+	for t in GameData.EVENT_TRAITS["smg"]:
+		tw.add_event_trait(t["id"])
+	var c0: int = wc.crystals_found
+	wc.spawn_pickup("event_chest", wc.player.position, 1)
+	await _frames(3)
+	_check(wc.hud.mode == "" and wc.crystals_found == c0 + 60, "with every trait owned the chest pays 60 crystals")
+	# A second gun: chests now hold that gun's event traits
+	wc.player.add_weapon("rifle")
+	var rw = wc.player.weapons.get("rifle")
+	_check(rw != null, "second gun added")
+	var pool: Array = wc.event_trait_pool()
+	_check(pool.size() == 4 and pool.all(func(r): return r["weapon"] == "rifle"), "pool holds the rifle's 4 traits (%d)" % pool.size())
+	wc.spawn_pickup("event_chest", wc.player.position, 1)
+	await _frames(3)
+	_check(wc.hud.mode == "reward", "chest opens for the second gun")
+	if wc.hud.mode == "reward":
+		await get_tree().create_timer(0.5, true, false, true).timeout
+		wc.hud.option_actions[0].call()
+		await _frames(2)
+	_check(rw != null and rw.event_traits.size() == 1, "rifle got an event trait (%s)" % (str(rw.event_traits) if rw != null else "-"))
+	_check(tw.event_traits.size() == 4, "smg traits unchanged")
+	# Mixed pool: a fresh run with both guns offers traits for both
+	var wm = await _start("vixen")
+	wm.player.add_weapon("launcher")
+	var mixed := {}
+	for r in wm.event_trait_pool():
+		mixed[r["weapon"]] = true
+	_check(mixed.has("pistol") and mixed.has("launcher") and wm.event_trait_pool().size() == 8, "pool covers every gun carried (%s)" % str(mixed.keys()))
+
+
+# --- Event traits ------------------------------------------------------------------------
+
+func _traits() -> void:
+	Engine.time_scale = 4.0
+	var secs := _arg_f("--secs", 30.0)
+	run_time = _arg_f("--time", 150.0)       # run clock at the start (later = more, tougher enemies)
+	var reps := int(_arg_f("--reps", 1.0))   # average this many runs per row
+	var guns: Array = HERO_FOR.keys()
+	var gi := args.find("--guns")
+	if gi >= 0:
+		guns = Array(args[gi + 1].split(","))
+	for wid in guns:
+		var base := await _avg_run(wid, [], secs, reps)
+		print("TRAITS %-12s baseline            dmg=%7.0f kills=%4d" % [wid, base[0], base[1]])
+		var all: Array = []
+		for t in GameData.EVENT_TRAITS[wid]:
+			all.append(t["id"])
+			var r := await _avg_run(wid, [t["id"]], secs, reps)
+			print("TRAITS %-12s %-18s dmg=%7.0f kills=%4d  (%+.0f%% dmg)  %s" % [wid, t["id"], r[0], r[1], (r[0] / maxf(1.0, base[0]) - 1.0) * 100.0, r[2]])
+		var ra := await _avg_run(wid, all, secs, reps)
+		print("TRAITS %-12s ALL FOUR           dmg=%7.0f kills=%4d  (%+.0f%% dmg)  %s" % [wid, ra[0], ra[1], (ra[0] / maxf(1.0, base[0]) - 1.0) * 100.0, ra[2]])
+	print("TRAITS worst frame %.1f ms" % frame_ms_max)
+
+
+var run_time := 150.0
+
+
+func _arg_f(name: String, def: float) -> float:
+	var i := args.find(name)
+	return float(args[i + 1]) if i >= 0 and i + 1 < args.size() else def
+
+
+func _avg_run(wid: String, ids: Array, secs: float, reps: int) -> Array:
+	var dmg := 0.0
+	var kills := 0
+	var notes := ""
+	for i in reps:
+		var r := await _trait_run(wid, ids, secs, 1234 + i * 77)
+		dmg += float(r[0])
+		kills += int(r[1])
+		notes = r[2]
+	return [dmg / reps, kills / reps, notes]
+
+
+## One run with the hero for this gun at weapon level 8, given event traits, for secs of run
+## time, dodging every 1.5s and walking in circles. Returns [damage, kills, notes].
+func _trait_run(wid: String, ids: Array, secs: float, rng: int = 1234) -> Array:
+	var w = await _start(HERO_FOR[wid], rng)
+	w.time = run_time
+	var sw = w.player.start_weapon()
+	while sw.level < 8:
+		var next: int = sw.level + 1
+		if GameData.is_trait_level(next):
+			sw.level_up()
+			sw.add_trait(GameData.trait_choices(wid, next)[0]["id"])
+		else:
+			sw.level_up()
+	for id in ids:
+		sw.add_event_trait(id)
+	w.player._recalc()
+	var dodge_t := 0.5
+	var ang := 0.0
+	var d0: float = w.damage_dealt
+	var k0: int = w.kills
+	var end: float = w.time + secs
+	last_ticks = Time.get_ticks_usec()
+	while w.time < end and w.running:
+		await get_tree().physics_frame
+		var now := Time.get_ticks_usec()
+		frame_ms_max = maxf(frame_ms_max, (now - last_ticks) / 1000.0)
+		last_ticks = now
+		w.player.hp = w.player.max_hp
+		if w.hud.mode == "level" or w.hud.mode == "trait":
+			w.hud.option_actions[0].call()
+		ang += 0.02
+		w.player.position += Vector2.from_angle(ang) * 2.0
+		dodge_t -= 1.0 / 60.0
+		if dodge_t <= 0.0:
+			dodge_t = 1.5
+			w.player.try_dodge()
+	var notes := ""
+	if "ev_battery" in ids:
+		notes += "battery=%.0f " % sw.battery
+	if "ev_rocket" in ids:
+		notes += "dodge_cd=%.2f " % w.player.stats["dodge_cd"]
+	if "ev_mark" in ids or "ev_rail" in ids:
+		notes += "bursts=%d " % sw.bursts
+	return [w.damage_dealt - d0, w.kills - k0, notes]

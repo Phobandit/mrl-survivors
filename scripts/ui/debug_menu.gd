@@ -1,0 +1,145 @@
+extends CanvasLayer
+## Developer debug panel (F12, debug builds only): add or clear any currency for self-testing.
+## Changes save immediately. Works on any screen, including mid-run (the game stays paused
+## while it is open).
+
+const UI = preload("res://scripts/ui/ui.gd")
+const CRYSTAL_STEPS := [100, 1000, 10000]
+const TOKEN_STEPS := [1, 10, 100]
+
+var main
+var amount_labels := {}  # currency id -> Label
+var was_paused := false
+
+
+func _ready() -> void:
+	layer = 100
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	was_paused = get_tree().paused
+	get_tree().paused = true
+
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.65)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(shade)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.add_child(center)
+	var panel := UI.panel(Color(0.08, 0.06, 0.06, 0.97), Color("ff8a3d"))
+	center.add_child(panel)
+	var v := UI.vbox(12)
+	panel.add_child(v)
+
+	v.add_child(UI.label("DEBUG", 34, Color("ff8a3d"), HORIZONTAL_ALIGNMENT_CENTER, 4))
+	v.add_child(UI.label("Add currency for testing. Changes save immediately.", 14, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+
+	var grid := GridContainer.new()
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	v.add_child(grid)
+	for id in GameData.CURRENCY_ORDER:
+		var chip := UI.currency_chip(id, GameData.CURRENCIES[id]["plural"], 17)
+		chip.custom_minimum_size.x = 170
+		grid.add_child(chip)
+		var amount := UI.label("", 17, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+		amount.custom_minimum_size.x = 80
+		amount_labels[id] = amount
+		grid.add_child(amount)
+		for step in (CRYSTAL_STEPS if id == "crystals" else TOKEN_STEPS):
+			var b := UI.button("+%s" % _short(step), 15, Color("3d6b5c"))
+			b.custom_minimum_size = Vector2(84, 38)
+			b.pressed.connect(func(): _change(id, step))
+			grid.add_child(b)
+		var clear := UI.button("Set 0", 15, Color("6b3d3d"))
+		clear.custom_minimum_size = Vector2(84, 38)
+		clear.pressed.connect(func(): _change(id, -Meta.currency(id)))
+		grid.add_child(clear)
+
+	# In a run: map events and Event Chests, for testing them without waiting
+	var w = main.current if main != null else null
+	if w != null and "events" in w and w.events != null and not w.boss_spawned:
+		v.add_child(HSeparator.new())
+		v.add_child(UI.label("Map events (this run)", 18, GameData.EVENT_TRAIT_COLOR, HORIZONTAL_ALIGNMENT_CENTER))
+		var ev_row := UI.hbox(10)
+		ev_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_child(ev_row)
+		for id in GameData.EVENTS:
+			var eb := UI.button("Spawn " + GameData.EVENTS[id]["name"], 14, GameData.EVENTS[id]["color"].darkened(0.45))
+			eb.pressed.connect(func(): _spawn_event(w, id))
+			ev_row.add_child(eb)
+		var chest := UI.button("Drop an Event Chest", 14, GameData.EVENT_TRAIT_COLOR.darkened(0.45))
+		chest.pressed.connect(func():
+			w.spawn_pickup("event_chest", w.player.position + Vector2(70, 0), 1)
+			Sfx.play("chest")
+			main.close_debug_menu())
+		ev_row.add_child(chest)
+
+	# Out of a run: Haven building levels, to preview how each level looks
+	if w == null or not "events" in w:
+		v.add_child(HSeparator.new())
+		v.add_child(UI.label("%s building levels (all buildings)" % GameData.BASE_NAME, 18, Color("c0733a"), HORIZONTAL_ALIGNMENT_CENTER))
+		var base_row := UI.hbox(10)
+		base_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_child(base_row)
+		for lv in range(1, GameData.BASE_MAX_LEVEL + 1):
+			var lb := UI.button("Set all to Lv %d" % lv, 14, Color("c0733a").darkened(0.35))
+			lb.custom_minimum_size.x = 150
+			lb.pressed.connect(func():
+				for bid in GameData.BASE_BUILDINGS:
+					Meta.set_building_level(bid, lv)
+				Sfx.play("sparkle"))
+			base_row.add_child(lb)
+
+	var row := UI.hbox(12)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	var all := UI.button("+10,000 Crystals and +100 of everything", 15, Color("8a5a2b"))
+	all.pressed.connect(func():
+		for id in GameData.CURRENCY_ORDER:
+			_change(id, 10000 if id == "crystals" else 100))
+	row.add_child(all)
+	var close := UI.button("Close  (F12)", 16, Color("555c78"))
+	close.custom_minimum_size.x = 160
+	close.pressed.connect(func(): main.close_debug_menu())
+	row.add_child(close)
+	_update_amounts()
+	close.call_deferred("grab_focus")
+
+
+## Replaces the current map event with a new one of this type, a short walk away.
+func _spawn_event(w, id: String) -> void:
+	var live = w.events.live_site()
+	if live != null:
+		live.finish("expired")
+	w.events.spawn_event(id, w.player.position + w.player.facing * 480.0)
+	main.close_debug_menu()
+
+
+func _short(n: int) -> String:
+	@warning_ignore("integer_division")
+	return "%dk" % (n / 1000) if n >= 1000 else str(n)
+
+
+func _change(id: String, amount: int) -> void:
+	Meta.add_currency(id, amount)
+	Meta.save_game()
+	Meta.changed.emit()
+	Sfx.play("sparkle" if amount > 0 else "click")
+	_update_amounts()
+
+
+func _update_amounts() -> void:
+	for id in amount_labels:
+		amount_labels[id].text = str(Meta.currency(id))
+
+
+## Restores the pause state the game had before the panel opened.
+func restore_pause() -> void:
+	get_tree().paused = was_paused
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		main.close_debug_menu()

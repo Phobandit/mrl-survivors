@@ -1,0 +1,70 @@
+extends Control
+## Draws a weapon's icon on a disc in the weapon's color, scaled to fit the control.
+## dimmed = draw it faded (e.g. not available).
+
+const COLORS := {
+	"pistol": Color("ff5fa8"), "shotgun": Color("ffb347"),
+	"smg": Color("7dffb0"), "rifle": Color("9fd0ff"), "launcher": Color("ff8a3d"), "riot_shield": Color("8fb0d8"),
+}
+
+var weapon_id := ""
+var dimmed := false
+
+
+static func color_of(id: String) -> Color:
+	return COLORS.get(id, Color.WHITE)
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func _draw() -> void:
+	var s := minf(size.x, size.y) * 0.5
+	var c := size / 2.0
+	var col: Color = color_of(weapon_id)
+	draw_circle(c, s, col.darkened(0.78))
+	draw_arc(c, s, 0.0, TAU, 48, col.darkened(0.3), maxf(2.0, s * 0.06))
+	var k := s / 32.0  # art on a 64 x 64 grid centered on c
+	var p := func(x: float, y: float) -> Vector2: return c + Vector2(x, y) * k
+	var metal := Color("4a5160")
+	var light := Color("c9d0dc")
+	match weapon_id:
+		"pistol":
+			draw_rect(Rect2(p.call(-18, -10), Vector2(32, 9) * k), metal)
+			draw_rect(Rect2(p.call(-18, -10), Vector2(32, 3) * k), light)
+			draw_colored_polygon(PackedVector2Array([p.call(-16, -1), p.call(-6, -1), p.call(-2, 18), p.call(-12, 18)]), col.darkened(0.2))
+			draw_circle(p.call(18, -6), 3 * k, col)
+		"shotgun":
+			draw_rect(Rect2(p.call(-8, -12), Vector2(34, 5) * k), light)
+			draw_rect(Rect2(p.call(-8, -7), Vector2(30, 5) * k), metal)
+			draw_rect(Rect2(p.call(-2, -2), Vector2(14, 5) * k), Color("8a6a44"))
+			draw_colored_polygon(PackedVector2Array([p.call(-8, -12), p.call(-8, -2), p.call(-26, 10), p.call(-28, 2)]), Color("8a6a44"))
+			for i in 3:
+				draw_circle(p.call(26, -16 + i * 7), 2 * k, col)
+		"smg":
+			draw_rect(Rect2(p.call(-16, -10), Vector2(30, 10) * k), metal)
+			draw_rect(Rect2(p.call(14, -7), Vector2(10, 4) * k), light)
+			draw_rect(Rect2(p.call(-2, 0), Vector2(6, 18) * k), col.darkened(0.3))
+			draw_colored_polygon(PackedVector2Array([p.call(-14, 0), p.call(-8, 0), p.call(-10, 12), p.call(-16, 12)]), metal)
+			draw_line(p.call(-16, -6), p.call(-26, -6), metal, 3 * k)
+		"rifle":
+			draw_rect(Rect2(p.call(-14, -8), Vector2(26, 8) * k), metal)
+			draw_rect(Rect2(p.call(12, -6), Vector2(16, 3) * k), light)
+			draw_rect(Rect2(p.call(-6, -14), Vector2(12, 5) * k), col)
+			draw_colored_polygon(PackedVector2Array([p.call(2, 0), p.call(8, 0), p.call(10, 16), p.call(4, 16)]), metal)
+			draw_colored_polygon(PackedVector2Array([p.call(-14, -8), p.call(-14, 0), p.call(-28, 6), p.call(-28, -6)]), metal.lightened(0.1))
+		"launcher":
+			draw_rect(Rect2(p.call(-20, -12), Vector2(30, 14) * k), Color("55603f"))
+			draw_rect(Rect2(p.call(-20, -12), Vector2(30, 4) * k), Color("7a8a5a"))
+			draw_colored_polygon(PackedVector2Array([p.call(-6, 2), p.call(2, 2), p.call(0, 18), p.call(-8, 18)]), metal)
+			draw_rect(Rect2(p.call(12, -10), Vector2(8, 10) * k), Color("c9a24a"))
+			draw_circle(p.call(21, -5), 5 * k, col)
+		"riot_shield":
+			var sh := PackedVector2Array([p.call(-15, -22), p.call(15, -22), p.call(17, 8), p.call(0, 24), p.call(-17, 8)])
+			draw_colored_polygon(sh, col.darkened(0.15))
+			draw_polyline(sh + PackedVector2Array([sh[0]]), Color("e6f0ff"), 2 * k)
+			draw_rect(Rect2(p.call(-9, -14), Vector2(18, 5) * k), Color(0.12, 0.17, 0.27, 0.9))
+			draw_line(p.call(0, -4), p.call(0, 16), Color("e6f0ff", 0.6), 2 * k)
+	if dimmed:
+		draw_circle(c, s, Color(0.05, 0.05, 0.08, 0.55))

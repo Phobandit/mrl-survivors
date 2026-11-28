@@ -1,0 +1,41 @@
+extends Node2D
+## A lingering damage area (storm cloud, sunspot). Hits everything inside every `tick` seconds
+## through its weapon's aoe(), so on-hit traits still apply.
+
+var weapon
+var radius := 50.0
+var damage := 5.0
+var tick := 0.5
+var duration := 2.0
+var color := Color.WHITE
+var t := 0.0
+var tick_t := 0.0
+var drift := 0.0  # > 0: slides toward the nearest enemy at this speed
+var on_tick := Callable()  # optional: called with the zone each tick instead of a plain aoe()
+
+
+func _physics_process(delta: float) -> void:
+	t += delta
+	if drift > 0.0:
+		var target = weapon.world.nearest_enemy(position, 300.0, false)
+		if target != null:
+			position = position.move_toward(target.position, drift * delta)
+	tick_t -= delta
+	if tick_t <= 0.0:
+		tick_t = tick
+		if on_tick.is_valid():
+			on_tick.call(self)
+		else:
+			weapon.aoe(position, radius, damage)
+	if t >= duration:
+		queue_free()
+		return
+	queue_redraw()
+
+
+func _draw() -> void:
+	var a := clampf(1.0 - t / duration, 0.0, 1.0) * clampf(t * 6.0, 0.0, 1.0)
+	draw_circle(Vector2.ZERO, radius, Color(color, 0.16 * a))
+	draw_arc(Vector2.ZERO, radius, 0.0, TAU, 40, Color(color, 0.55 * a), 2.0)
+	var flick := 0.5 + 0.5 * sin(t * 18.0)
+	draw_arc(Vector2.ZERO, radius * (0.5 + 0.2 * flick), 0.0, TAU, 24, Color(color, 0.25 * a), 1.5)

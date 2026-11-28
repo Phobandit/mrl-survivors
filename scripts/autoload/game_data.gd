@@ -1,0 +1,738 @@
+extends Node
+## Static game definitions: gacha tuning, heroes, relics, weapons, passives and enemies.
+## Everything here is plain data so balance can be tweaked in one place.
+
+const RUN_LENGTH := 600.0  # seconds until the boss appears; defeating it wins the run
+const VICTORY_BONUS := 200  # crystals for defeating the boss
+
+# --- Gacha tuning -----------------------------------------------------------
+const RARITY_NAMES := ["R", "SR", "SSR"]
+const MAX_COPIES := 6         # heroes: first copy + 5 rank-ups
+const MAX_RELIC_COPIES := 30  # relics stack much further, for long-term scaling
+
+
+var _sprite_cache := {}
+
+
+## A hero's artwork texture, or null for heroes drawn in code. Loaded once and cached.
+func hero_sprite(hero_id: String) -> Texture2D:
+	if hero_id == "" or not HEROES.has(hero_id) or not HEROES[hero_id].has("sprite"):
+		return null
+	if not _sprite_cache.has(hero_id):
+		_sprite_cache[hero_id] = load(HEROES[hero_id]["sprite"])
+	return _sprite_cache[hero_id]
+
+
+## Copy limit for a collection kind ("hero" or "relic").
+func max_copies(kind: String) -> int:
+	return MAX_RELIC_COPIES if kind == "relic" else MAX_COPIES
+const OVERFLOW_REFUND := [10, 30, 100]  # crystals refunded for copies past max
+const STARTING_CRYSTALS := 1000
+const HERO_RANK_BONUS := 0.06  # +HP and +damage per extra copy of a hero
+
+var RARITY_COLORS := [Color("8fb3d9"), Color("c08cff"), Color("ffc94d")]
+
+# Currencies. Crystals are the basic currency (both Common banners share them); every
+# higher banner has its own: Sigils for hero banners, Keys for relic banners.
+const CURRENCY_ORDER := ["crystals", "silver_sigil", "gold_sigil", "silver_key", "gold_key"]
+const STARTER_TOKENS := {"silver_sigil": 3, "gold_sigil": 1, "silver_key": 3, "gold_key": 1}
+var CURRENCIES := {
+	"crystals": {"name": "Crystals", "plural": "Crystals", "color": Color("ff8ee6"), "source": "Earned from every run"},
+	"silver_sigil": {"name": "Silver Sigil", "plural": "Silver Sigils", "color": Color("c9d3e3"), "source": "Elite chests and crystal clusters"},
+	"gold_sigil": {"name": "Gold Sigil", "plural": "Gold Sigils", "color": Color("ffc94d"), "source": "Defeating the boss"},
+	"silver_key": {"name": "Silver Key", "plural": "Silver Keys", "color": Color("c9d3e3"), "source": "Elite chests and crystal clusters"},
+	"gold_key": {"name": "Gold Key", "plural": "Gold Keys", "color": Color("ffc94d"), "source": "Defeating the boss"},
+}
+
+# How runs pay out the higher currencies.
+const ELITE_TOKEN_CHANCE := 0.35  # an elite's chest also drops a Silver Sigil or Silver Key
+const VICTORY_TOKENS := {"gold_sigil": 1, "gold_key": 1}
+
+# Banners: each category (heroes, relics) has three tiers; higher tiers cost rarer currency
+# and lean toward better rewards. rates = [R, SR, SSR], fixed per summon.
+# guarantee10 = the minimum rarity a 10x summon always contains.
+const BANNER_ORDER := {"hero": ["hero_common", "hero_rare", "hero_legend"], "relic": ["relic_common", "relic_rare", "relic_legend"]}
+var BANNERS := {
+	"hero_common": {"name": "Common Hero Banner", "pool": "hero", "tier": 0, "currency": "crystals", "cost": 100, "cost10": 900,
+		"rates": [0.80, 0.17, 0.03], "guarantee10": 1,
+		"desc": "Any hero. Paid with crystals, which it shares with the Common Relic Banner."},
+	"hero_rare": {"name": "Rare Hero Banner", "pool": "hero", "tier": 1, "currency": "silver_sigil", "cost": 1, "cost10": 9,
+		"rates": [0.45, 0.47, 0.08], "guarantee10": 1,
+		"desc": "Nearly half of all summons are SR heroes, and SSR odds are almost triple."},
+	"hero_legend": {"name": "Legendary Hero Banner", "pool": "hero", "tier": 2, "currency": "gold_sigil", "cost": 1, "cost10": 9,
+		"rates": [0.10, 0.55, 0.35], "guarantee10": 2,
+		"desc": "The best SSR hero odds. Every 10x summon holds at least one SSR hero."},
+	"relic_common": {"name": "Common Relic Banner", "pool": "relic", "tier": 0, "currency": "crystals", "cost": 100, "cost10": 900,
+		"rates": [0.80, 0.17, 0.03], "guarantee10": 1,
+		"desc": "Any relic. Paid with crystals, which it shares with the Common Hero Banner."},
+	"relic_rare": {"name": "Rare Relic Banner", "pool": "relic", "tier": 1, "currency": "silver_key", "cost": 1, "cost10": 9,
+		"rates": [0.45, 0.47, 0.08], "guarantee10": 1,
+		"desc": "Nearly half of all summons are SR relics, and SSR odds are almost triple."},
+	"relic_legend": {"name": "Legendary Relic Banner", "pool": "relic", "tier": 2, "currency": "gold_key", "cost": 1, "cost10": 9,
+		"rates": [0.10, 0.55, 0.35], "guarantee10": 2,
+		"desc": "The best SSR relic odds. Every 10x summon holds at least one SSR relic."},
+}
+
+# Starlight meters (replace pity): one per category. Only duplicates of items that are already
+# maxed (the copies that refund crystals) fill that category's meter, by STARLIGHT_FILL[rarity]. A full
+# meter opens that category's Starlight Banner: one free summon that is always an SSR the player
+# has not maxed yet (new or a duplicate). If every SSR in the category is maxed, the meter stays
+# full and waits, so the free summon is still there when new SSRs are added to the game.
+const STARLIGHT_MAX := 100
+const STARLIGHT_FILL := [4, 10, 25]  # R, SR, SSR duplicates
+var STARLIGHT := {
+	"hero": {"name": "Starlight Hero Banner", "desc": "One free summon that is always an SSR hero you haven't maxed: a new one or another copy."},
+	"relic": {"name": "Starlight Relic Banner", "desc": "One free summon that is always an SSR relic you haven't maxed: a new one or another copy."},
+}
+var STARLIGHT_COLOR := Color("ffd36b")
+var BANNER_TIER_COLORS := [Color("5a7bb5"), Color("8e44c9"), Color("d4a017")]
+const BANNER_TIER_NAMES := ["Common", "Rare", "Legendary"]
+
+
+## "1 Gold Sigil", "9 Gold Sigils", "900 Crystals"
+func currency_text(id: String, amount: int) -> String:
+	var c: Dictionary = CURRENCIES[id]
+	return "%d %s" % [amount, c["name"] if amount == 1 else c["plural"]]
+
+# Modifier keys shared by hero perks, relics and in-run passives.
+# [label, is_percent]
+var MOD_LABELS := {
+	"max_hp_pct": ["Max HP", true],
+	"speed_pct": ["Move Speed", true],
+	"might_pct": ["Damage", true],
+	"cooldown_pct": ["Cooldown", true],
+	"area_pct": ["Area", true],
+	"magnet_pct": ["Pickup Radius", true],
+	"xp_pct": ["XP Gain", true],
+	"crystal_pct": ["Crystal Gain", true],
+	"regen": ["HP Regen/s", false],
+	"armor": ["Armor", false],
+	"amount": ["Projectiles", false],
+	"revives": ["Revive", false],
+	"crit_chance": ["Crit Chance", true],
+	"crit_damage": ["Crit Damage", true],
+	"proj_speed_pct": ["Projectile Speed", true],
+	"flat_damage": ["Damage per hit", false],
+	"max_hp_flat": ["Max HP", false],
+	"speed_flat": ["Move Speed", false],
+	"magnet_flat": ["Pickup Radius", false],
+	"dodge_cd_pct": ["Dodge Cooldown", true],
+}
+
+# --- Heroes (gacha) ---------------------------------------------------------
+var HEROES := {
+	"wren": {
+		"name": "Wren", "title": "Apprentice Mage", "rarity": 0, "color": Color("6fc3ff"),
+		"hp": 100, "speed": 210.0, "weapon": "pistol", "perk": {"xp_pct": 0.10},
+	},
+	"pip": {
+		"name": "Pip", "title": "Nimble Scout", "rarity": 0, "color": Color("9be36b"),
+		"hp": 80, "speed": 245.0, "weapon": "smg", "perk": {"magnet_pct": 0.25},
+	},
+	"brakka": {
+		"name": "Brakka", "title": "Ironhide Warden", "rarity": 1, "color": Color("d98a4e"),
+		"hp": 150, "speed": 180.0, "weapon": "riot_shield", "perk": {"armor": 2},
+	},
+	"vesper": {
+		"name": "Vesper", "title": "Storm Witch", "rarity": 1, "color": Color("b387ff"),
+		"hp": 95, "speed": 215.0, "weapon": "launcher", "perk": {"might_pct": 0.15},
+	},
+	"solenne": {
+		"name": "Solenne", "title": "Dawn Saint", "rarity": 2, "color": Color("ffe07a"),
+		"hp": 130, "speed": 210.0, "weapon": "shotgun", "perk": {"regen": 1.0, "area_pct": 0.20},
+	},
+	"kairo": {
+		"name": "Kairo", "title": "Starblade", "rarity": 2, "color": Color("ff6f91"),
+		"hp": 110, "speed": 225.0, "weapon": "smg", "perk": {"amount": 1, "cooldown_pct": -0.10},
+	},
+	"mirela": {
+		"name": "Mirela", "title": "Plague Alchemist", "rarity": 0, "color": Color("4fd1a5"),
+		"hp": 95, "speed": 205.0, "weapon": "launcher", "perk": {"area_pct": 0.15},
+	},
+	"tock": {
+		"name": "Tock", "title": "Clockwork Sapper", "rarity": 0, "color": Color("c9a35a"),
+		"hp": 105, "speed": 200.0, "weapon": "rifle", "perk": {"cooldown_pct": -0.08},
+	},
+	"lumi": {
+		"name": "Lumi", "title": "Spirit Caller", "rarity": 1, "color": Color("ffa8d8"),
+		"hp": 90, "speed": 215.0, "weapon": "pistol", "perk": {"xp_pct": 0.15, "magnet_pct": 0.20},
+	},
+	"grimm": {
+		"name": "Grimm", "title": "Harvest Reaper", "rarity": 1, "color": Color("8a8f9e"),
+		"hp": 140, "speed": 190.0, "weapon": "shotgun", "perk": {"regen": 0.6, "might_pct": 0.08},
+	},
+	"nyx": {
+		"name": "Nyx", "title": "Void Lancer", "rarity": 2, "color": Color("6a4cff"),
+		"hp": 105, "speed": 230.0, "weapon": "rifle", "perk": {"might_pct": 0.20, "speed_pct": 0.08},
+	},
+	# "sprite" = hand-drawn art used instead of the drawn circle body (menus and in runs).
+	"vixen": {
+		"name": "Vixen Voss", "title": "Foxfire Gunslinger", "rarity": 2, "color": Color("b98cf0"),
+		"hp": 100, "speed": 245.0, "weapon": "pistol", "perk": {"speed_pct": 0.15, "cooldown_pct": -0.12},
+		"sprite": "res://assets/heroes/vixen_voss.png",
+	},
+}
+
+# --- Relics (gacha, permanent passive bonuses) --------------------------------
+# "base" applies once when owned, "per" applies per copy.
+var RELICS := {
+	"iron_charm": {"name": "Iron Charm", "rarity": 0, "base": {}, "per": {"max_hp_pct": 0.05}, "desc": "A plain charm of cold iron that blunts the worst of every bite."},
+	"feather": {"name": "Feather Anklet", "rarity": 0, "base": {}, "per": {"speed_pct": 0.03}, "desc": "Light as air, it keeps your stride quick."},
+	"coin": {"name": "Lucky Coin", "rarity": 0, "base": {}, "per": {"crystal_pct": 0.06}, "desc": "Lands crystal-side up more often than it should."},
+	"whetstone": {"name": "Whetstone", "rarity": 1, "base": {}, "per": {"might_pct": 0.06}, "desc": "Every edge cuts a little deeper."},
+	"lodestone": {"name": "Lodestone", "rarity": 1, "base": {}, "per": {"magnet_pct": 0.15}, "desc": "Draws scattered treasure toward whoever carries it."},
+	"lens": {"name": "Scholar's Lens", "rarity": 1, "base": {}, "per": {"xp_pct": 0.06}, "desc": "Reveals the lesson hidden in every fight."},
+	"hourglass": {"name": "Hourglass", "rarity": 2, "base": {}, "per": {"cooldown_pct": -0.05}, "desc": "Steals a sliver of time back from every cooldown."},
+	"phoenix": {"name": "Phoenix Feather", "rarity": 2, "base": {"revives": 1}, "per": {"regen": 0.25}, "desc": "Burns once to pull you back from death, and warms you until then."},
+	# Relics for the stats added with generic traits (crits, projectile speed, flat damage...).
+	# Per-copy values are sized for the 30-copy limit.
+	"buckle": {"name": "Iron Buckle", "rarity": 0, "base": {}, "per": {"armor": 0.25}, "desc": "Cinch it tight and blows glance off."},
+	"fletching": {"name": "Swift Fletching", "rarity": 0, "base": {}, "per": {"proj_speed_pct": 0.03}, "desc": "Feathers that teach every missile to hurry."},
+	"prism": {"name": "Prism Shard", "rarity": 0, "base": {}, "per": {"area_pct": 0.02}, "desc": "Bends your power wider than it should reach."},
+	"monocle": {"name": "Hawk's Monocle", "rarity": 1, "base": {}, "per": {"crit_chance": 0.01}, "desc": "Finds the weak spot before you do."},
+	"fang": {"name": "Serrated Fang", "rarity": 1, "base": {}, "per": {"crit_damage": 0.05}, "desc": "When it bites, it bites deep."},
+	"knuckles": {"name": "Brass Knuckles", "rarity": 1, "base": {}, "per": {"flat_damage": 0.3}, "desc": "A little extra behind every single hit."},
+	"twin_moons": {"name": "Twin Moon Pendant", "rarity": 2, "base": {"amount": 1}, "per": {"proj_speed_pct": 0.02}, "desc": "Two moons, two shots: every weapon fires one more projectile."},
+	"dragon_eye": {"name": "Dragon's Eye", "rarity": 2, "base": {"crit_damage": 0.25}, "per": {"crit_chance": 0.01, "crit_damage": 0.03}, "desc": "A cold, slit-pupiled gem that sees every opening."},
+}
+
+# --- Weapons (in-run) ---------------------------------------------------------
+# Weapons level 1..WEAPON_MAX_LEVEL. Every TRAIT_EVERY-th level (3, 6, 9, 12, 15) is a
+# trait level: the player picks one of two traits from that tier, changing how the weapon
+# works. Every other level applies the next entry of "steps" to "base" (additive, except
+# "cooldown", which multiplies). There are 9 steps, one per non-trait level 2..15.
+const WEAPON_MAX_LEVEL := 15
+const TRAIT_EVERY := 3
+
+var WEAPONS := {
+	"pistol": {
+		"name": "Foxfire Pistol", "desc": "Rapid-fire shots at the nearest enemy. Low damage per shot, very high fire rate.", "unit": "barrel",
+		"base": {"damage": 4.0, "count": 1, "cooldown": 0.4, "pierce": 1},
+		"steps": [
+			{"cooldown": 0.88}, {"damage": 3.0}, {"count": 1}, {"cooldown": 0.88}, {"pierce": 1},
+			{"damage": 4.0}, {"cooldown": 0.88}, {"count": 1}, {"damage": 5.0},
+		],
+		"traits": [
+			[{"id": "run_gun", "name": "Run and Gun", "desc": "Fire 35% faster while you're moving."},
+			 {"id": "quickdraw", "name": "Quickdraw", "desc": "Every 6th shot is a charged round: 3x damage, pierces everything."}],
+			[{"id": "hot", "name": "Hot Rounds", "desc": "Hits set enemies ablaze for 50% of the damage over 2s."},
+			 {"id": "ricochet", "name": "Ricochet", "desc": "Bullets bounce to one more enemy after their last hit."}],
+			[{"id": "akimbo", "name": "Akimbo", "desc": "A second pistol fires at the second-nearest enemy every shot."},
+			 {"id": "fan", "name": "Fan the Hammer", "desc": "Every 3s, unload 8 rapid shots at the nearest enemy."}],
+			[{"id": "adrenaline", "name": "Adrenaline", "desc": "Each kill gives +3% fire rate for 4s, stacking up to +45%."},
+			 {"id": "velocity", "name": "Muzzle Velocity", "desc": "Bullets fly 50% faster and deal +40% damage."}],
+			[{"id": "overdrive", "name": "Overdrive", "desc": "Every 10s, fire 3x as fast for 4s."},
+			 {"id": "foxfire", "name": "Foxfire Spirit", "desc": "Every 5th shot also looses a homing foxfire that explodes for 150% damage and burns."}],
+		],
+	},
+	"shotgun": {
+		"name": "Breacher Shotgun", "desc": "Blasts a short-range spread of pellets with heavy knockback.", "unit": "pellet",
+		"base": {"damage": 5.0, "count": 5, "cooldown": 1.2, "pierce": 1},
+		"steps": [
+			{"count": 1}, {"damage": 3.0}, {"cooldown": 0.88}, {"count": 1}, {"damage": 4.0},
+			{"pierce": 1}, {"cooldown": 0.88}, {"count": 2}, {"damage": 5.0},
+		],
+		"traits": [
+			[{"id": "slug", "name": "Slug Rounds", "desc": "Fire one heavy slug instead of pellets: all the pellets' damage x1.2, piercing everything."},
+			 {"id": "choke", "name": "Wide Choke", "desc": "+3 pellets and a much wider spread."}],
+			[{"id": "dragon", "name": "Dragon's Breath", "desc": "Pellets set enemies ablaze for 60% of the damage over 2s."},
+			 {"id": "point", "name": "Point Blank", "desc": "Enemies within 120 range take +50% damage and are stunned for 0.4s."}],
+			[{"id": "double", "name": "Double Barrel", "desc": "Every blast is followed by a second blast 0.2s later."},
+			 {"id": "flechette", "name": "Flechettes", "desc": "Pellets pierce 2 more enemies and fly 50% farther."}],
+			[{"id": "concussive", "name": "Concussive Shells", "desc": "Huge knockback, and hits slow enemies by 40% for 1.5s."},
+			 {"id": "ricochet", "name": "Ricochet", "desc": "Pellets bounce to one more enemy after their last hit."}],
+			[{"id": "auto", "name": "Full Auto", "desc": "Every 5s, fire 6 blasts in quick succession."},
+			 {"id": "ring", "name": "Thunder Blast", "desc": "Every 4th blast also fires a ring of 16 pellets all around you."}],
+		],
+	},
+	"smg": {
+		"name": "Viper SMG", "desc": "Sprays quick bursts of inaccurate rounds at the nearest enemy.", "unit": "round",
+		"base": {"damage": 3.0, "count": 5, "cooldown": 1.0, "pierce": 1},
+		"steps": [
+			{"count": 2}, {"damage": 2.0}, {"cooldown": 0.88}, {"count": 2}, {"damage": 2.0},
+			{"pierce": 1}, {"cooldown": 0.88}, {"count": 2}, {"damage": 3.0},
+		],
+		"traits": [
+			[{"id": "mag", "name": "Extended Mag", "desc": "+4 rounds per burst."},
+			 {"id": "tracer", "name": "Tracer Rounds", "desc": "Hits mark enemies: they take 15% more damage from everything for 2s."}],
+			[{"id": "spray", "name": "Spray and Pray", "desc": "Bursts spread across up to 3 different targets."},
+			 {"id": "laser", "name": "Laser Sight", "desc": "A tight spread and +1 pierce."}],
+			[{"id": "hose", "name": "Bullet Hose", "desc": "Bursts come twice as often, at 25% less damage per round."},
+			 {"id": "hot", "name": "Hot Barrel", "desc": "Each round in a burst deals 8% more than the last."}],
+			[{"id": "toxic", "name": "Toxic Rounds", "desc": "Hits poison enemies for 50% of the damage over 3s."},
+			 {"id": "ricochet", "name": "Ricochet", "desc": "Rounds bounce to one more enemy after their last hit."}],
+			[{"id": "storm", "name": "Lead Storm", "desc": "Every 8s, spin and spray rounds in every direction for 2s."},
+			 {"id": "drum", "name": "Drum Mag", "desc": "Every 3rd burst is three times as long."}],
+		],
+	},
+	"rifle": {
+		"name": "Vanguard Rifle", "desc": "Fires accurate 3-round bursts that pierce, at long range.", "unit": "round",
+		"base": {"damage": 8.0, "count": 3, "cooldown": 1.2, "pierce": 2},
+		"steps": [
+			{"damage": 4.0}, {"count": 1}, {"cooldown": 0.88}, {"pierce": 1}, {"damage": 5.0},
+			{"count": 1}, {"cooldown": 0.88}, {"damage": 6.0}, {"pierce": 1},
+		],
+		"traits": [
+			[{"id": "marksman", "name": "Marksman", "desc": "Fire one heavy round per burst that deals the whole burst's damage x1.5, with +3 pierce."},
+			 {"id": "auto", "name": "Full Auto", "desc": "+3 rounds per burst."}],
+			[{"id": "ap", "name": "Armor Piercing", "desc": "+3 pierce, and +30% damage to elites and bosses."},
+			 {"id": "incendiary", "name": "Incendiary", "desc": "Hits set enemies ablaze for 50% of the damage over 2s."}],
+			[{"id": "grenade", "name": "Underbarrel Grenade", "desc": "Every 4th burst also fires a grenade that explodes for 200% damage."},
+			 {"id": "suppress", "name": "Suppressing Fire", "desc": "Hits slow enemies by 30% for 1.5s."}],
+			[{"id": "stabilizer", "name": "Stabilizer", "desc": "Rounds fly 40% faster and deal +25% damage."},
+			 {"id": "shred", "name": "Shredder", "desc": "Hits make enemies take 20% more damage from everything for 2s."}],
+			[{"id": "overwatch", "name": "Overwatch", "desc": "Every 5s, a sniper round hits the toughest enemy in range for 10x damage."},
+			 {"id": "sweep", "name": "Sweeping Fire", "desc": "Every 6s, spray 20 rounds across a 120 degree arc."}],
+		],
+	},
+	"launcher": {
+		"name": "40mm Launcher", "desc": "Fires 40mm shells that explode and knock enemies back. Traits load crowd-control shells.", "unit": "shell",
+		"base": {"damage": 22.0, "count": 1, "cooldown": 2.0, "radius": 55.0},
+		"steps": [
+			{"damage": 10.0}, {"radius": 10.0}, {"cooldown": 0.88}, {"count": 1}, {"damage": 12.0},
+			{"radius": 10.0}, {"cooldown": 0.88}, {"damage": 14.0}, {"count": 1},
+		],
+		"traits": [
+			[{"id": "concussion", "name": "Concussion Shells", "desc": "Blasts stun enemies for 1.2s."},
+			 {"id": "incendiary", "name": "Incendiary Shells", "desc": "Blasts leave burning ground for 3s."}],
+			[{"id": "cryo", "name": "Cryo Shells", "desc": "Blasts slow enemies by 50% for 3s."},
+			 {"id": "shock", "name": "Shock Shells", "desc": "Blasts arc to 3 more enemies nearby for 60% damage, stunning them for 0.5s."}],
+			[{"id": "cluster", "name": "Cluster Shells", "desc": "Blasts scatter 4 bomblets that explode for 40% damage."},
+			 {"id": "gravity", "name": "Gravity Shells", "desc": "Blasts pull enemies in toward the center."}],
+			[{"id": "gas", "name": "Tear Gas", "desc": "Blasts leave a gas cloud for 4s: enemies inside are slowed 35% and take 25% more damage."},
+			 {"id": "airburst", "name": "Airburst", "desc": "Blasts are 60% bigger."}],
+			[{"id": "barrage", "name": "Barrage", "desc": "Every 7s, fire 8 shells in a ring around you."},
+			 {"id": "payload", "name": "Heavy Payload", "desc": "Every 5th shell has double radius, 4x damage and stuns for 2s."}],
+		],
+	},
+	"riot_shield": {
+		"name": "Riot Shield", "desc": "Blocks enemy shots from the front and bashes nearby enemies, knocking them back and stunning them. +2 armor.", "unit": "bash",
+		"base": {"damage": 14.0, "cooldown": 2.2, "radius": 95.0, "stun": 0.5},
+		"steps": [
+			{"damage": 8.0}, {"radius": 12.0}, {"stun": 0.2}, {"cooldown": 0.88}, {"damage": 10.0},
+			{"radius": 12.0}, {"stun": 0.2}, {"cooldown": 0.88}, {"damage": 12.0},
+		],
+		"traits": [
+			[{"id": "charge", "name": "Shield Charge", "desc": "Bashes lunge you forward and deal +50% damage."},
+			 {"id": "wall", "name": "Riot Wall", "desc": "Bashes hit all around you, and the shield blocks shots from every side."}],
+			[{"id": "spikes", "name": "Spiked Shield", "desc": "Enemies touching you take 60% bash damage every 0.5s and are shoved away."},
+			 {"id": "reinforced", "name": "Reinforced", "desc": "+4 armor and +15% max HP."}],
+			[{"id": "concuss", "name": "Concussion", "desc": "Stuns last twice as long, and stunned enemies take 25% more damage."},
+			 {"id": "shockwave", "name": "Shockwave", "desc": "Bashes send a piercing shockwave forward (60% damage)."}],
+			[{"id": "deflect", "name": "Deflector", "desc": "Blocked shots are fired back as your own, dealing 100% bash damage."},
+			 {"id": "riot", "name": "Riot Control", "desc": "Bashes slow enemies by 50% for 2.5s."}],
+			[{"id": "aegis", "name": "Aegis", "desc": "Every 12s, gain an overshield worth 15% of max HP (up to 50%)."},
+			 {"id": "quake", "name": "Earthshaker", "desc": "Every 3rd bash slams the ground: twice the radius, double damage and a 1.5s stun all around."}],
+		],
+	},
+}
+
+
+# --- Dodge (Space / right bumper) ---------------------------------------------------
+# A quick dash in the direction you're moving (or facing). You can't be hurt while dashing,
+# for a short grace period after it, and enemy shots pass through you.
+const DODGE_COOLDOWN := 2.0    # seconds between dodges
+const DODGE_DISTANCE := 150.0  # pixels travelled
+const DODGE_TIME := 0.16       # dash duration
+const DODGE_GRACE := 0.1       # extra invulnerability after the dash ends
+
+# --- Haven (the home base) ----------------------------------------------------------------
+# A town reached from the main menu. Each building is a button that opens its own menu; for
+# now all five are placeholders. Buildings have levels (saved in Meta.base_levels), and each
+# level changes how the building looks. "screen" names a Main.show_<screen>() to open
+# instead of the placeholder panel, once that building gets a real menu. "x" is where it
+# stands across the town (0..1 of the screen width), "row" 0 = back, 1 = front.
+const BASE_NAME := "Haven"
+const BASE_MAX_LEVEL := 3
+var BASE_BUILDINGS := {
+	"armory": {"name": "Armory", "color": Color("d9614c"), "x": 0.12, "row": 1, "screen": "armory",
+		"blurb": "Racks of guns and a forge that never cools.",
+		"future": "Your relics and weapons."},
+	"barracks": {"name": "Barracks", "color": Color("5f9de0"), "x": 0.31, "row": 0, "screen": "barracks",
+		"blurb": "Bunks and a training yard for your heroes.",
+		"future": "Your heroes, and who fights next."},
+	"parlor": {"name": "The Royal Parlor", "color": Color("a77bf0"), "x": 0.50, "row": 0, "screen": "gacha",
+		"blurb": "A columned mansion where royal guests are received.",
+		"future": "Summoning heroes and relics."},
+	"workshop": {"name": "Workshop", "color": Color("e3a845"), "x": 0.69, "row": 0, "screen": "",
+		"blurb": "Gears, smoke and half-built contraptions.",
+		"future": "Crafting relics and converting currencies."},
+	"watchtower": {"name": "Watchtower", "color": Color("6cc48a"), "x": 0.88, "row": 1, "screen": "",
+		"blurb": "A lookout over the dark beyond the walls.",
+		"future": "Stage intel, scouting and run modifiers."},
+}
+
+# --- Map events -----------------------------------------------------------------------
+# Now and then an event site appears somewhere off-screen (an arrow on the screen edge points
+# to it). Walking up to it shows a short summary of its task; stepping into its area starts
+# it, with a time limit. Clearing it drops an Event Chest holding an event trait for one of
+# the guns you have (EVENT_TRAITS below). Only one event is on the map at a time, and each
+# event type appears at most once per run.
+const EVENT_FIRST := 60.0         # seconds into a run before the first event appears
+const EVENT_GAP := 30.0           # seconds after one event ends before the next appears
+const EVENT_LAST_CALL := 60.0     # no new events in the last minute before the boss
+const EVENT_SPAWN_DIST := [950.0, 1350.0]  # how far from you a new event appears
+const EVENT_NOTICE_DIST := 430.0  # the task summary pops up when you get this close
+const EVENT_START_PAD := 40.0     # the event starts when you're this close to its area
+const EVENT_IDLE_TIME := 150.0    # an event nobody visits fades away after this long
+var EVENT_TRAIT_COLOR := Color("e07bff")
+# "time" = time limit once started. %d in "task" is filled with the goal (kills, count...).
+var EVENTS := {
+	"ritual": {"name": "Blood Ritual", "task": "Kill %d enemies inside the circle.", "start_hint": "Step into the circle to begin.",
+		"color": Color("ff4f6d"), "weight": 3, "radius": 230.0, "time": 60.0,
+		"kills": 25, "kills_per_min": 5, "spawn_rate": 1.5},
+	"champions": {"name": "Champion Hunt", "task": "Slay the %d champions guarding this place.", "start_hint": "Approach the altar to call them out.",
+		"color": Color("ffb13d"), "weight": 3, "radius": 120.0, "time": 90.0,
+		"count": 3, "hp_mult": 7.0, "damage_mult": 1.5},
+	"beacon": {"name": "Light the Beacon", "task": "Stand in the light for %d seconds to kindle the beacon.", "start_hint": "Step into the light to begin.",
+		"color": Color("7fe3ff"), "weight": 2, "radius": 150.0, "time": 60.0,
+		"charge": 15, "wave_every": 4.0, "wave_size": 6},
+	"nests": {"name": "Burn the Nests", "task": "Destroy the %d nests before they overrun you.", "start_hint": "Get close to wake them.",
+		"color": Color("9be36b"), "weight": 2, "radius": 240.0, "time": 75.0,
+		"count": 3, "nest_hp": 120.0, "spawn_every": 2.2},
+}
+
+# --- Event traits -------------------------------------------------------------------
+# Rewards from Event Chests: powerful traits that change how a gun works. Each chest holds one
+# you don't have yet, for any gun you're carrying; they stack with the normal level-up traits.
+var EVENT_TRAITS := {
+	"pistol": [
+		{"id": "ev_trick", "name": "Trick Shot", "desc": "Kills fire a free bullet at the nearest other enemy. Trick shots can chain."},
+		{"id": "ev_hair", "name": "Hair Trigger", "desc": "Firing nonstop heats the trigger: each shot adds +6% damage, up to +90%, until you go 1s without shooting."},
+		{"id": "ev_kata", "name": "Gun Kata", "desc": "Dodging fires a ring of 16 bullets and doubles your fire rate for 2.5s."},
+		{"id": "ev_hollow", "name": "Hollow Points", "desc": "Every 5th bullet explodes on hit, dealing 60% damage around the target."},
+	],
+	"shotgun": [
+		{"id": "ev_shrapnel", "name": "Shrapnel Pellets", "desc": "Pellets burst into 3 fragments on their first hit, which keep flying through the crowd (40% damage)."},
+		{"id": "ev_recall", "name": "Recall Shells", "desc": "Pellets fly back to you after their flight, hitting enemies again on the way. +2 pierce."},
+		{"id": "ev_breach", "name": "Breach Dodge", "desc": "Dodging fires a full blast the way you dash and instantly reloads the shotgun."},
+		{"id": "ev_close", "name": "Close Quarters", "desc": "Up to +100% damage the closer the target is. Kills within 120 range heal 1 HP."},
+	],
+	"smg": [
+		{"id": "ev_endless", "name": "Endless Mag", "desc": "Kills during a burst add 2 rounds to it (up to +24 per burst)."},
+		{"id": "ev_viper", "name": "Viper Strike", "desc": "Every 6th hit on the same enemy injects venom that bursts for 250% damage around it."},
+		{"id": "ev_split", "name": "Splitter Rounds", "desc": "Rounds split into 2 on their first hit, each dealing 50% damage."},
+		{"id": "ev_spin", "name": "Spin Cycle", "desc": "Dodging sprays 24 rounds in every direction and starts a full burst."},
+	],
+	"rifle": [
+		{"id": "ev_penetrator", "name": "Penetrator", "desc": "+2 pierce, and rounds deal +20% damage for each enemy they've already pierced."},
+		{"id": "ev_mark", "name": "Hunter's Mark", "desc": "The first enemy each burst hits is marked for 4s and takes 75% more damage. Killing it reloads the rifle instantly and passes the mark to the nearest enemy."},
+		{"id": "ev_rail", "name": "Railgun", "desc": "Every 5th burst is a rail shot: a beam that hits everything in a long line for 4x the burst's damage."},
+		{"id": "ev_ricochet", "name": "Ricochet Rounds", "desc": "When a round runs out of pierce, it ricochets to 2 more enemies, gaining +25% damage each bounce."},
+	],
+	"launcher": [
+		{"id": "ev_chain", "name": "Chain Detonation", "desc": "Enemies killed by your blasts explode for 50% of the blast's damage. Explosions can chain."},
+		{"id": "ev_mirv", "name": "MIRV Shells", "desc": "Each shell splits in mid-air into 3 warheads that land around the target for 60% damage each."},
+		{"id": "ev_aftershock", "name": "Aftershock", "desc": "0.5s after each blast, a shockwave 1.6x as wide hits for 50% damage and stuns for 0.6s."},
+		{"id": "ev_rocket", "name": "Rocket Jump", "desc": "Dodging detonates a big shell at your take-off point for 200% damage, and dodges recharge 35% faster."},
+	],
+	"riot_shield": [
+		{"id": "ev_stunlock", "name": "Stun Lock", "desc": "Bash stuns last 75% longer, spread to enemies next to each one hit, and make stunned enemies take 50% more damage. Bashes deal triple damage to enemies already stunned."},
+		{"id": "ev_battery", "name": "Kinetic Battery", "desc": "Blocked shots and bash hits store charge. At 25, your next bash is a shockwave all around you: 2.5x radius, 3x damage, 2s stun."},
+		{"id": "ev_throw", "name": "Shield Throw", "desc": "Every 2.5s, hurl a spectral shield that flies out and back for double bash damage, piercing everything and stunning for 0.8s."},
+		{"id": "ev_retaliate", "name": "Retaliation", "desc": "When you're hit or block a shot, instantly bash all around you for +50% damage (at most once per second)."},
+	],
+}
+
+
+func find_event_trait(weapon_id: String, trait_id: String) -> Dictionary:
+	for t in EVENT_TRAITS.get(weapon_id, []):
+		if t["id"] == trait_id:
+			return t
+	return {}
+
+# --- Passives (in-run upgrades) -------------------------------------------------
+# "mod" is applied once per level. Values are tuned for PASSIVE_MAX_LEVEL so a maxed passive
+# lands around 1.5x what the old level-5 cap gave (e.g. Power: +75% damage at 15).
+const PASSIVE_MAX_LEVEL := 15
+
+var PASSIVES := {
+	"vitality": {"name": "Vitality", "mod": {"max_hp_pct": 0.07}, "max": PASSIVE_MAX_LEVEL},
+	"swiftness": {"name": "Swiftness", "mod": {"speed_pct": 0.03}, "max": PASSIVE_MAX_LEVEL},
+	"power": {"name": "Power", "mod": {"might_pct": 0.05}, "max": PASSIVE_MAX_LEVEL},
+	"haste": {"name": "Haste", "mod": {"cooldown_pct": -0.03}, "max": PASSIVE_MAX_LEVEL},
+	"reach": {"name": "Reach", "mod": {"area_pct": 0.05}, "max": PASSIVE_MAX_LEVEL},
+	"magnetism": {"name": "Magnetism", "mod": {"magnet_pct": 0.12}, "max": PASSIVE_MAX_LEVEL},
+	"wisdom": {"name": "Wisdom", "mod": {"xp_pct": 0.04}, "max": PASSIVE_MAX_LEVEL},
+	"renewal": {"name": "Renewal", "mod": {"regen": 0.2}, "max": PASSIVE_MAX_LEVEL},
+	"plating": {"name": "Plating", "mod": {"armor": 0.5}, "max": PASSIVE_MAX_LEVEL},
+}
+
+# --- Generic traits (in-run stat boons) ------------------------------------------------
+# Unlimited, stackable stat boosts mixed into level-up choices. Each roll picks a rarity tier:
+# low tiers give small flat bonuses, high tiers give percentage bonuses or much larger flats.
+# They don't use passive slots and never max out, so they also keep late-game menus fresh.
+const GENERIC_TRAIT_CHANCE := 0.35        # chance each level-up slot is a generic trait
+const GENERIC_TIER_WEIGHTS := [60, 28, 10, 2]
+const GENERIC_TIER_NAMES := ["Common", "Rare", "Epic", "Legendary"]
+var GENERIC_TIER_COLORS := [Color("7d8597"), Color("3a7bd5"), Color("8e44c9"), Color("d4a017")]
+
+const BASE_CRIT_CHANCE := 0.05
+const BASE_CRIT_DAMAGE := 1.5  # crit hits deal this multiple
+
+var GENERIC_TRAITS := {
+	"crit_chance": {"name": "Keen Eye", "tiers": [
+		{"crit_chance": 0.03}, {"crit_chance": 0.05}, {"crit_chance": 0.08}, {"crit_chance": 0.12}]},
+	"crit_damage": {"name": "Brutality", "tiers": [
+		{"crit_damage": 0.10}, {"crit_damage": 0.20}, {"crit_damage": 0.35}, {"crit_damage": 0.60}]},
+	"proj_speed": {"name": "Velocity", "tiers": [
+		{"proj_speed_pct": 0.05}, {"proj_speed_pct": 0.10}, {"proj_speed_pct": 0.18}, {"proj_speed_pct": 0.30}]},
+	"toughness": {"name": "Toughness", "tiers": [
+		{"max_hp_flat": 8}, {"max_hp_flat": 20}, {"max_hp_pct": 0.10}, {"max_hp_flat": 40, "max_hp_pct": 0.10}]},
+	"might": {"name": "Might", "tiers": [
+		{"flat_damage": 1}, {"flat_damage": 2}, {"might_pct": 0.06}, {"flat_damage": 3, "might_pct": 0.10}]},
+	"focus": {"name": "Focus", "tiers": [
+		{"cooldown_pct": -0.02}, {"cooldown_pct": -0.04}, {"cooldown_pct": -0.06}, {"cooldown_pct": -0.10}]},
+	"expanse": {"name": "Expanse", "tiers": [
+		{"area_pct": 0.03}, {"area_pct": 0.06}, {"area_pct": 0.10}, {"area_pct": 0.16}]},
+	"fleet": {"name": "Fleet Foot", "tiers": [
+		{"speed_flat": 5}, {"speed_flat": 12}, {"speed_pct": 0.06}, {"speed_flat": 15, "speed_pct": 0.08}]},
+	"bulwark": {"name": "Bulwark", "tiers": [
+		{"armor": 0.5}, {"armor": 1}, {"armor": 2}, {"armor": 4}]},
+	"vigor": {"name": "Vigor", "tiers": [
+		{"regen": 0.1}, {"regen": 0.25}, {"regen": 0.5}, {"regen": 1.0}]},
+	"attraction": {"name": "Attraction", "tiers": [
+		{"magnet_flat": 10}, {"magnet_flat": 25}, {"magnet_pct": 0.20}, {"magnet_flat": 30, "magnet_pct": 0.30}]},
+	"insight": {"name": "Insight", "tiers": [
+		{"xp_pct": 0.03}, {"xp_pct": 0.06}, {"xp_pct": 0.10}, {"xp_pct": 0.16}]},
+}
+
+
+func roll_generic_tier() -> int:
+	var total := 0
+	for w in GENERIC_TIER_WEIGHTS:
+		total += w
+	var roll := randi() % total
+	for i in GENERIC_TIER_WEIGHTS.size():
+		roll -= GENERIC_TIER_WEIGHTS[i]
+		if roll < 0:
+			return i
+	return 0
+
+
+# --- Destructible props ----------------------------------------------------------------
+# Scattered around the map; any weapon can break them. xp/crystals are [min, max] totals.
+# heal / powerup are drop chances. weight = how often this prop type spawns.
+const PROP_TARGET_BIAS := 1.5  # weapons aim at props too; a prop counts as this much farther than an enemy
+const PROP_MAX := 14           # props kept around the player at once
+const PROP_RESPAWN_EVERY := 2.5
+
+var PROPS := {
+	"crate": {"name": "Crate", "hp": 18, "radius": 15.0, "weight": 5, "xp": [3, 6], "crystals": [0, 0], "heal": 0.20, "powerup": 0.18},
+	"urn": {"name": "Urn", "hp": 10, "radius": 12.0, "weight": 4, "xp": [0, 2], "crystals": [2, 6], "heal": 0.05, "powerup": 0.15},
+	"cluster": {"name": "Crystal Cluster", "hp": 60, "radius": 20.0, "weight": 1, "xp": [6, 12], "crystals": [8, 16], "heal": 0.0, "powerup": 0.50, "token": 0.10},
+}
+
+# --- Power-ups ---------------------------------------------------------------------------
+# Timed buffs apply "mods" for "duration" seconds (picking one up again refreshes it).
+# Overshield absorbs damage before HP and never recharges; Magnet pulls in every item.
+var POWERUPS := {
+	"berserk": {"name": "Berserk", "desc": "+60% damage, +20% crit chance", "color": Color("ff5a4f"), "duration": 12.0, "mods": {"might_pct": 0.60, "crit_chance": 0.20}},
+	"overclock": {"name": "Overclock", "desc": "-40% cooldown", "color": Color("4fd8ff"), "duration": 12.0, "mods": {"cooldown_pct": -0.40}},
+	"swift": {"name": "Swiftness", "desc": "+50% move and projectile speed", "color": Color("7dff8a"), "duration": 12.0, "mods": {"speed_pct": 0.50, "proj_speed_pct": 0.50}},
+	"shield": {"name": "Overshield", "desc": "Shield worth 50% of max HP. Doesn't recharge.", "color": Color("8fb8ff"), "amount_pct": 0.5},
+	"magnet": {"name": "Magnet", "desc": "Pulls in every item on the map", "color": Color("ffd36b")},
+}
+var POWERUP_WEIGHTS := {"berserk": 25, "overclock": 25, "swift": 20, "shield": 20, "magnet": 10}
+
+
+func roll_weighted(weights: Dictionary) -> String:
+	var total := 0.0
+	for k in weights:
+		total += float(weights[k])
+	var roll := randf() * total
+	for k in weights:
+		roll -= float(weights[k])
+		if roll <= 0.0:
+			return k
+	return weights.keys()[0]
+
+
+# --- Enemies -------------------------------------------------------------------
+# "from"/"until": seconds into the run when this type is in the spawn pool. "shape" picks the
+# drawing; "glow" adds molten cracks. Which types appear is set per stage (STAGES below).
+var ENEMIES := {
+	# Stage 1: Moonlit Meadow
+	"slime": {"hp": 9, "speed": 65.0, "damage": 6, "radius": 11.0, "xp": 1, "color": Color("6ccf5f"), "from": 0.0, "until": 300.0, "weight": 3.0, "shape": "slime", "ability": "split"},
+	"bat": {"hp": 6, "speed": 115.0, "damage": 5, "radius": 8.0, "xp": 1, "color": Color("a070e0"), "from": 45.0, "until": 9999.0, "weight": 3.0, "shape": "bat", "ability": "swoop"},
+	"skeleton": {"hp": 26, "speed": 78.0, "damage": 9, "radius": 12.0, "xp": 2, "color": Color("ddd6c1"), "from": 120.0, "until": 9999.0, "weight": 2.5, "shape": "skeleton", "ability": "throw"},
+	"brute": {"hp": 90, "speed": 55.0, "damage": 16, "radius": 19.0, "xp": 5, "color": Color("c4573a"), "from": 240.0, "until": 9999.0, "weight": 1.2, "shape": "brute", "ability": "charge"},
+	"wraith": {"hp": 55, "speed": 125.0, "damage": 12, "radius": 12.0, "xp": 4, "color": Color("5fd0d0"), "from": 360.0, "until": 9999.0, "weight": 1.8, "shape": "wraith", "ability": "blink"},
+	# Stage 2: Emberfall Wastes (a little tougher, faster and earlier than their meadow cousins)
+	"ember_slime": {"hp": 11, "speed": 70.0, "damage": 7, "radius": 11.0, "xp": 1, "color": Color("e0552f"), "from": 0.0, "until": 300.0, "weight": 3.0, "shape": "slime", "glow": true, "ability": "ember_split"},
+	"imp": {"hp": 7, "speed": 125.0, "damage": 6, "radius": 8.0, "xp": 1, "color": Color("ff7a3d"), "from": 40.0, "until": 9999.0, "weight": 3.0, "shape": "bat", "ability": "fireball"},
+	"ash_knight": {"hp": 30, "speed": 80.0, "damage": 10, "radius": 13.0, "xp": 2, "color": Color("9a8f88"), "from": 100.0, "until": 9999.0, "weight": 2.5, "shape": "skeleton", "ability": "leap"},
+	"magma_brute": {"hp": 100, "speed": 58.0, "damage": 18, "radius": 20.0, "xp": 5, "color": Color("b83a1e"), "from": 220.0, "until": 9999.0, "weight": 1.2, "shape": "brute", "glow": true, "ability": "lava_charge"},
+	"flame_wraith": {"hp": 60, "speed": 132.0, "damage": 13, "radius": 12.0, "xp": 4, "color": Color("ffb347"), "from": 330.0, "until": 9999.0, "weight": 1.8, "shape": "wraith", "ability": "blink_burst"},
+}
+
+# --- Enemy abilities ---------------------------------------------------------------------
+# Each enemy type has one. "kind" picks the behavior; "cooldown" is seconds between uses
+# (elites use theirs 30% more often); "range" is [min, max] distance to the player to start
+# it; "damage" multiplies the enemy's contact damage. Every active ability is telegraphed:
+# a wind-up pause (with a pulsing ring, a danger lane or a landing circle) before it lands.
+# A stun cancels an ability in progress. Abilities only trigger near the player (on screen).
+const ENEMY_SHOT_CAP := 140  # max hostile shots from regular enemies at once
+var ENEMY_ABILITIES := {
+	"split": {"kind": "split", "name": "Split", "desc": "Splits into 2 small slimes when killed.", "count": 2},
+	"ember_split": {"kind": "split", "name": "Ember Split", "desc": "Splits into 2 small slimes when killed, and may leave burning ground.", "count": 2, "fire_chance": 0.35, "fire_radius": 30.0, "fire_time": 2.0},
+	"swoop": {"kind": "dash", "name": "Swoop", "desc": "Dives at you in a fast swoop.", "cooldown": 4.0, "range": [70.0, 240.0], "windup": 0.35, "speed": 400.0, "time": 0.45, "color": Color("c9a6ff")},
+	"throw": {"kind": "shoot", "name": "Bone Toss", "desc": "Throws bones from range.", "cooldown": 4.2, "range": [0.0, 380.0], "windup": 0.4, "speed": 230.0, "damage": 0.8, "color": Color("eee6cf")},
+	"fireball": {"kind": "shoot", "name": "Fireball", "desc": "Hurls fireballs from range.", "cooldown": 3.4, "range": [0.0, 340.0], "windup": 0.3, "speed": 290.0, "damage": 0.75, "color": Color("ff8a3d")},
+	"charge": {"kind": "dash", "name": "Charge", "desc": "Winds up, then charges in a straight line.", "cooldown": 5.0, "range": [60.0, 340.0], "windup": 0.8, "speed": 470.0, "time": 0.6, "lane": true, "color": Color("ff4a3a")},
+	"lava_charge": {"kind": "dash", "name": "Molten Charge", "desc": "Charges in a straight line, leaving lava behind.", "cooldown": 5.5, "range": [60.0, 340.0], "windup": 0.8, "speed": 450.0, "time": 0.6, "lane": true, "lava_dps": 0.6, "lava_time": 2.2, "color": Color("ff7a2e")},
+	"blink": {"kind": "blink", "name": "Phase Step", "desc": "Fades out and reappears close to you.", "cooldown": 6.0, "range": [200.0, 520.0], "windup": 0.45, "near": [90.0, 130.0], "color": Color("8ff0f0")},
+	"blink_burst": {"kind": "blink", "name": "Flame Step", "desc": "Fades out, reappears near you and bursts into a ring of fireballs.", "cooldown": 6.5, "range": [200.0, 520.0], "windup": 0.45, "near": [110.0, 150.0], "burst": 8, "speed": 170.0, "damage": 0.6, "color": Color("ffb347")},
+	"leap": {"kind": "leap", "name": "Leap Slam", "desc": "Leaps onto a marked spot where you stand and slams the ground.", "cooldown": 5.5, "range": [110.0, 320.0], "windup": 0.25, "time": 0.85, "radius": 46.0, "damage": 1.3, "color": Color("ff9a6a")},
+}
+
+# --- Bosses (one per stage, spawns at RUN_LENGTH) --------------------------------------
+# "attacks" = the moves it cycles through (never the same twice in a row). "look" = drawing.
+const MAX_BOSS_RADIUS := 52.0  # hit queries are padded by this so big bodies are never missed
+var BOSSES := {
+	"gloomwarden": {
+		"name": "The Gloomwarden", "look": "gloom",
+		"hp": 12000.0, "speed": 72.0, "damage": 25, "bullet_damage": 14, "radius": 46.0, "color": Color("4b2a6e"),
+		"enrage_at": 0.5,               # fraction of HP where phase 2 starts
+		"attack_interval": [3.2, 2.2],  # seconds between attacks: [phase 1, phase 2]
+		"spawn_rate_mult": 0.4,         # normal spawns slow down during the fight
+		"attacks": ["burst", "dash", "summon"],
+	},
+	"ember_tyrant": {
+		"name": "The Ember Tyrant", "look": "tyrant",
+		"hp": 16000.0, "speed": 66.0, "damage": 30, "bullet_damage": 16, "radius": 52.0, "color": Color("6b2414"),
+		"enrage_at": 0.5,
+		"attack_interval": [3.0, 2.0],
+		"spawn_rate_mult": 0.45,
+		"attacks": ["spiral", "meteors", "lava_dash", "summon"],
+		"meteor_damage": 24,  # each meteor impact
+		"lava_dps": 16,       # standing in its lava trail
+	},
+}
+
+# --- Stages ----------------------------------------------------------------------------------
+# Each stage sets its enemies, boss, look and difficulty. Enemy HP at time t is
+# hp_mult x (1 + t / hp_growth). "unlock" = the stage whose boss must be beaten first.
+const STAGE_ORDER := ["meadow", "emberfall"]
+var STAGES := {
+	"meadow": {
+		"name": "Moonlit Meadow", "number": 1, "unlock": "",
+		"desc": "Grassland under a pale moon. The Gloomwarden waits at 10:00.",
+		"boss": "gloomwarden", "enemies": ["slime", "bat", "skeleton", "brute", "wraith"],
+		"hp_mult": 1.0, "hp_growth": 150.0, "spawn_mult": 1.0, "damage_mult": 1.0,
+		"elite_interval": 60.0, "swarm_interval": 45.0,
+		"reward_mult": 1.0, "victory_tokens": {"gold_sigil": 1, "gold_key": 1},
+		"ground": Color("17211d"), "grid": Color(1, 1, 1, 0.035), "decor": "meadow", "accent": Color("8fb3d9"),
+	},
+	"emberfall": {
+		"name": "Emberfall Wastes", "number": 2, "unlock": "meadow",
+		"desc": "Scorched ground and falling ash. Tougher, faster foes; the Ember Tyrant rules here.",
+		"boss": "ember_tyrant", "enemies": ["ember_slime", "imp", "ash_knight", "magma_brute", "flame_wraith"],
+		"hp_mult": 1.15, "hp_growth": 140.0, "spawn_mult": 1.1, "damage_mult": 1.1,
+		"elite_interval": 50.0, "swarm_interval": 40.0,
+		"reward_mult": 1.35, "victory_tokens": {"gold_sigil": 2, "gold_key": 2},
+		"ground": Color("1f1513"), "grid": Color(1.0, 0.55, 0.35, 0.04), "decor": "ember", "accent": Color("ff7a3d"),
+	},
+}
+
+
+func is_trait_level(level: int) -> bool:
+	return level % TRAIT_EVERY == 0
+
+
+## The two trait options offered when a weapon reaches the given trait level.
+func trait_choices(weapon_id: String, level: int) -> Array:
+	@warning_ignore("integer_division")
+	return WEAPONS[weapon_id]["traits"][level / TRAIT_EVERY - 1]
+
+
+func find_trait(weapon_id: String, trait_id: String) -> Dictionary:
+	for tier in WEAPONS[weapon_id]["traits"]:
+		for t in tier:
+			if t["id"] == trait_id:
+				return t
+	return {}
+
+
+## Stat step applied when reaching a (non-trait) level.
+func step_for_level(weapon_id: String, level: int) -> Dictionary:
+	var k := 0
+	for lv in range(2, level):
+		if not is_trait_level(lv):
+			k += 1
+	return WEAPONS[weapon_id]["steps"][k]
+
+
+## Full stats of a weapon at a level (traits not included).
+func weapon_stats(weapon_id: String, level: int) -> Dictionary:
+	var w: Dictionary = WEAPONS[weapon_id]
+	var stats: Dictionary = w["base"].duplicate()
+	var k := 0
+	for lv in range(2, level + 1):
+		if is_trait_level(lv):
+			continue
+		var step: Dictionary = w["steps"][k]
+		k += 1
+		for key in step:
+			if key == "cooldown":
+				stats[key] = float(stats[key]) * float(step[key])
+			else:
+				stats[key] = stats.get(key, 0) + step[key]
+	return stats
+
+
+func describe_step(weapon_id: String, step: Dictionary) -> String:
+	var unit: String = WEAPONS[weapon_id]["unit"]
+	var parts: PackedStringArray = []
+	for key in step:
+		var v = step[key]
+		match key:
+			"count":
+				parts.append("+%d %s%s" % [v, unit, "s" if v > 1 else ""])
+			"damage":
+				parts.append("+%d damage" % roundi(v))
+			"pierce":
+				parts.append("+%d pierce" % v)
+			"cooldown":
+				parts.append("-%d%% cooldown" % roundi((1.0 - v) * 100.0))
+			"radius":
+				parts.append("+%d radius" % roundi(v))
+			"speed":
+				parts.append("Faster %ss" % unit)
+			"length":
+				parts.append("+%d range" % roundi(v))
+			"width":
+				parts.append("Wider %ss" % unit)
+			"duration":
+				parts.append("+%.1fs duration" % v)
+			"stun":
+				parts.append("+%.1fs stun" % v)
+	return ", ".join(parts)
+
+
+func add_mods(into: Dictionary, mods: Dictionary, mult: float = 1.0) -> void:
+	for k in mods:
+		into[k] = float(into.get(k, 0.0)) + float(mods[k]) * mult
+
+
+func describe_mods(mods: Dictionary) -> String:
+	var parts: PackedStringArray = []
+	for k in mods:
+		var v := float(mods[k])
+		if is_zero_approx(v):
+			continue
+		var info: Array = MOD_LABELS.get(k, [k, false])
+		var prefix := "+" if v > 0.0 else ""
+		if info[1]:
+			parts.append("%s%d%% %s" % [prefix, roundi(v * 100.0), info[0]])
+		else:
+			parts.append("%s%s %s" % [prefix, _num(v), info[0]])
+	return ", ".join(parts)
+
+
+func _num(v: float) -> String:
+	if is_equal_approx(v, roundf(v)):
+		return str(roundi(v))
+	if is_equal_approx(v * 10.0, roundf(v * 10.0)):
+		return "%.1f" % v
+	return "%.2f" % v

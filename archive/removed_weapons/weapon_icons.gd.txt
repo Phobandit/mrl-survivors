@@ -1,0 +1,51 @@
+		"bolt":
+			draw_line(p.call(-18, 14), p.call(4, -4), Color(col, 0.4), 8 * k)
+			draw_circle(p.call(8, -8), 10 * k, Color(col, 0.35))
+			draw_circle(p.call(8, -8), 7 * k, col)
+			draw_circle(p.call(8, -8), 3 * k, Color.WHITE)
+		"fan":
+			for i in 3:
+				var a := -0.5 + i * 0.5 - PI / 2.0
+				var tip: Vector2 = p.call(0, 16) + Vector2.from_angle(a) * 34 * k
+				var side := Vector2.from_angle(a + PI / 2.0) * 4 * k
+				var mid: Vector2 = p.call(0, 16) + Vector2.from_angle(a) * 18 * k
+				draw_colored_polygon(PackedVector2Array([tip, mid + side, p.call(0, 16) + Vector2.from_angle(a) * 8 * k, mid - side]), col)
+		"orbit":
+			draw_arc(c, 18 * k, 0.0, TAU, 32, Color(col, 0.4), 2 * k)
+			for i in 3:
+				var a := i * TAU / 3.0
+				var bp := c + Vector2.from_angle(a) * 18 * k
+				var t := Vector2.from_angle(a + PI / 2.0)
+				draw_colored_polygon(PackedVector2Array([bp + t * 9 * k, bp + Vector2.from_angle(a) * 4 * k, bp - t * 5 * k, bp - Vector2.from_angle(a) * 4 * k]), col)
+			draw_circle(c, 4 * k, Color.WHITE)
+		"lightning":
+			draw_colored_polygon(PackedVector2Array([p.call(4, -24), p.call(-12, 2), p.call(-1, 2), p.call(-6, 24), p.call(12, -4), p.call(1, -4)]), col)
+			draw_polyline(PackedVector2Array([p.call(4, -24), p.call(-12, 2), p.call(-1, 2), p.call(-6, 24)]), Color.WHITE, 1.5 * k)
+		"nova":
+			draw_circle(c, 10 * k, col)
+			draw_arc(c, 17 * k, 0.0, TAU, 32, Color(col, 0.7), 3 * k)
+			draw_arc(c, 24 * k, 0.0, TAU, 32, Color(col, 0.35), 2 * k)
+			draw_circle(c, 5 * k, Color.WHITE)
+		"lance":
+			draw_line(p.call(-22, 22), p.call(22, -22), Color(col, 0.45), 10 * k)
+			draw_line(p.call(-22, 22), p.call(22, -22), col, 5 * k)
+			draw_line(p.call(-22, 22), p.call(22, -22), Color.WHITE, 2 * k)
+		"familiar":
+			draw_circle(p.call(0, -4), 13 * k, col)
+			draw_colored_polygon(PackedVector2Array([p.call(-13, -4), p.call(13, -4), p.call(10, 18), p.call(4, 12), p.call(-2, 20), p.call(-8, 12), p.call(-12, 16)]), col)
+			draw_circle(p.call(-5, -6), 2.5 * k, Color(0.1, 0.12, 0.2))
+			draw_circle(p.call(5, -6), 2.5 * k, Color(0.1, 0.12, 0.2))
+		"mines":
+			draw_circle(p.call(0, 4), 15 * k, Color("6b5a3a"))
+			for i in 6:
+				var a := i * TAU / 6.0
+				draw_line(p.call(0, 4) + Vector2.from_angle(a) * 13 * k, p.call(0, 4) + Vector2.from_angle(a) * 21 * k, col, 3 * k)
+			draw_circle(p.call(0, 4), 5 * k, Color("ff5a4f"))
+		"scythe":
+			draw_line(p.call(-16, 24), p.call(8, -20), Color("8a6a44"), 3.5 * k)
+			draw_arc(p.call(-6, -12), 18 * k, -PI * 0.15, PI * 0.55, 20, col, 5 * k)
+		"flask":
+			draw_circle(p.call(0, 8), 14 * k, col)
+			draw_rect(Rect2(p.call(-5, -20), Vector2(10, 16) * k), Color(col, 0.75))
+			draw_rect(Rect2(p.call(-7, -24), Vector2(14, 5) * k), Color("8a6a44"))
+			draw_circle(p.call(-5, 4), 3.5 * k, Color(1, 1, 1, 0.6))

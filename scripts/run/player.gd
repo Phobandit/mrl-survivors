@@ -1,0 +1,374 @@
+extends Node2D
+## The player's hero: movement, computed stats, health, XP, weapons and passives.
+## Stats combine hero base + hero rank (gacha copies) + relics + hero perk + in-run passives.
+
+const WEAPON_SCRIPTS := {
+	"pistol": preload("res://scripts/run/weapons/pistol.gd"),
+	"shotgun": preload("res://scripts/run/weapons/shotgun.gd"),
+	"smg": preload("res://scripts/run/weapons/smg.gd"),
+	"rifle": preload("res://scripts/run/weapons/rifle.gd"),
+	"launcher": preload("res://scripts/run/weapons/launcher.gd"),
+	"riot_shield": preload("res://scripts/run/weapons/riot_shield.gd"),
+}
+const MAX_WEAPONS := 6
+const MAX_PASSIVES := 5
+const BASE_MAGNET := 90.0
+const HIT_INVULN := 0.4
+
+var world
+var hero_id := ""
+var hero: Dictionary = {}
+var copies := 1
+var radius := 14.0
+var hp := 100.0
+var max_hp := 100.0
+var stats: Dictionary = {}
+var meta_mods: Dictionary = {}
+var facing := Vector2.RIGHT
+var moving := false
+var walk_t := 0.0
+var invuln := 0.0
+var level := 1
+var xp := 0.0
+var xp_next := 5.0
+var weapons: Dictionary = {}   # weapon id -> weapon node
+var passives: Dictionary = {}  # passive id -> level
+var generic_mods: Dictionary = {}   # summed mods from every generic trait taken
+var generic_taken: Dictionary = {}  # generic trait id -> times taken
+var revives_left := 0
+var dead := false
+var sprite: Texture2D = null   # hero artwork, if the hero has one (else drawn in code)
+var face_left := false         # artwork mirrors to face the last horizontal direction
+var shield := 0.0              # Overshield: absorbs damage before HP, never recharges
+var buffs: Dictionary = {}     # timed power-up id -> seconds left
+var dodge_cd := 0.0            # seconds until the next dodge is ready
+var dodge_t := 0.0             # > 0: dashing / still untouchable after a dash
+var dodge_dash := 0.0          # > 0: still moving in the dash
+var dodge_dir := Vector2.RIGHT
+var dodges := 0
+var ghosts: Array = []         # afterimages: [world position, age]
+
+
+func setup(w, id: String) -> void:
+	world = w
+	hero_id = id
+	hero = GameData.HEROES[id]
+	sprite = GameData.hero_sprite(id)
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	copies = int(Meta.heroes.get(id, 1))
+	meta_mods = Meta.get_start_mods(id)
+	_recalc(true)
+	revives_left = int(stats["revives"])
+	add_weapon(hero["weapon"])
+	_recalc(true)  # include stats granted by the starting weapon
+
+
+func _recalc(initial: bool = false) -> void:
+	var m: Dictionary = meta_mods.duplicate()
+	for pid in passives:
+		GameData.add_mods(m, GameData.PASSIVES[pid]["mod"], passives[pid])
+	for w in weapons.values():
+		GameData.add_mods(m, w.trait_mods())
+	GameData.add_mods(m, generic_mods)
+	for bid in buffs:
+		GameData.add_mods(m, GameData.POWERUPS[bid]["mods"])
+	var rank_bonus := (copies - 1) * GameData.HERO_RANK_BONUS
+	var old_max := max_hp
+	max_hp = (float(hero["hp"]) + float(m.get("max_hp_flat", 0.0))) * (1.0 + float(m.get("max_hp_pct", 0.0)) + rank_bonus)
+	stats = {
+		"speed": (float(hero["speed"]) + float(m.get("speed_flat", 0.0))) * (1.0 + float(m.get("speed_pct", 0.0))),
+		"might": 1.0 + float(m.get("might_pct", 0.0)) + rank_bonus,
+		"flat_damage": float(m.get("flat_damage", 0.0)),
+		"crit_chance": clampf(GameData.BASE_CRIT_CHANCE + float(m.get("crit_chance", 0.0)), 0.0, 1.0),
+		"crit_damage": GameData.BASE_CRIT_DAMAGE + float(m.get("crit_damage", 0.0)),
+		"proj_speed": maxf(0.3, 1.0 + float(m.get("proj_speed_pct", 0.0))),
+		"cooldown": maxf(0.35, 1.0 + float(m.get("cooldown_pct", 0.0))),
+		"area": maxf(0.3, 1.0 + float(m.get("area_pct", 0.0))),
+		"magnet": (BASE_MAGNET + float(m.get("magnet_flat", 0.0))) * (1.0 + float(m.get("magnet_pct", 0.0))),
+		"xp": 1.0 + float(m.get("xp_pct", 0.0)),
+		"crystal": 1.0 + float(m.get("crystal_pct", 0.0)),
+		"regen": float(m.get("regen", 0.0)),
+		"armor": float(m.get("armor", 0.0)),
+		"amount": int(m.get("amount", 0.0)),
+		"revives": int(m.get("revives", 0.0)),
+		"dodge_cd": GameData.DODGE_COOLDOWN * maxf(0.3, 1.0 + float(m.get("dodge_cd_pct", 0.0))),
+	}
+	if initial:
+		hp = max_hp
+	elif max_hp > old_max:
+		hp += max_hp - old_max
+
+
+func _physics_process(delta: float) -> void:
+	if dead:
+		return
+	var dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	moving = dir != Vector2.ZERO
+	if moving:
+		facing = dir.normalized()
+	dodge_cd = maxf(0.0, dodge_cd - delta)
+	dodge_t = maxf(0.0, dodge_t - delta)
+	if Input.is_action_just_pressed("dodge"):
+		try_dodge()
+	if dodge_dash > 0.0:
+		var step := minf(dodge_dash, delta)
+		dodge_dash -= step
+		position += dodge_dir * GameData.DODGE_DISTANCE / GameData.DODGE_TIME * step
+		walk_t += delta
+		ghosts.append([position, 0.0])
+	elif moving:
+		position += dir * float(stats["speed"]) * delta
+		walk_t += delta
+	for g in ghosts:
+		g[1] += delta
+	ghosts = ghosts.filter(func(g): return g[1] < 0.25)
+	if invuln > 0.0:
+		invuln -= delta
+	if stats["regen"] > 0.0:
+		heal(stats["regen"] * delta)
+	if not buffs.is_empty():
+		var expired := false
+		for bid in buffs.keys():
+			buffs[bid] -= delta
+			if buffs[bid] <= 0.0:
+				buffs.erase(bid)
+				expired = true
+		if expired:
+			_recalc()
+	queue_redraw()
+
+
+func apply_powerup(id: String) -> void:
+	var def: Dictionary = GameData.POWERUPS[id]
+	match id:
+		"shield":
+			Sfx.play("shield")
+			shield = minf(shield + max_hp * float(def["amount_pct"]), max_hp)
+		"magnet":
+			Sfx.play("magnet")
+			world.magnet_all()
+		_:
+			Sfx.play("powerup")
+			buffs[id] = float(def["duration"])  # picking it up again refreshes the timer
+			_recalc()
+
+
+## Dash the way you're moving (or facing, if standing still). Untouchable while dashing.
+func try_dodge() -> bool:
+	if dead or dodge_cd > 0.0 or dodge_dash > 0.0:
+		return false
+	dodges += 1
+	dodge_dir = facing
+	dodge_dash = GameData.DODGE_TIME
+	dodge_t = GameData.DODGE_TIME + GameData.DODGE_GRACE
+	dodge_cd = float(stats["dodge_cd"])
+	Sfx.play("dodge")
+	for w in weapons.values():
+		w.on_dodge(dodge_dir)
+	return true
+
+
+## The weapon this hero started with (event traits apply to it).
+func start_weapon():
+	return weapons.get(hero["weapon"])
+
+
+func is_dodging() -> bool:
+	return dodge_t > 0.0
+
+
+func take_damage(amount: float) -> void:
+	if dead or invuln > 0.0 or dodge_t > 0.0 or world.boss_defeated:
+		return
+	var dmg := maxf(1.0, amount - float(stats["armor"]))
+	invuln = HIT_INVULN
+	if shield > 0.0:
+		var absorbed := minf(shield, dmg)
+		shield -= absorbed
+		dmg -= absorbed
+		world.spawn_effect("text", position + Vector2(0, -24), Color("8fb8ff"), 0.0, 0.6, str(roundi(absorbed)), 16)
+		if dmg <= 0.0:
+			Sfx.play("shield_hit")
+			_notify_hurt()
+			return
+	hp -= dmg
+	Sfx.play("hurt")
+	world.spawn_effect("text", position + Vector2(0, -24), Color("ff6b6b"), 0.0, 0.6, str(roundi(dmg)), 16)
+	if hp <= 0.0:
+		if revives_left > 0:
+			revives_left -= 1
+			hp = max_hp * 0.6
+			invuln = 2.0
+			world.on_player_revived()
+		else:
+			hp = 0.0
+			dead = true
+			world.on_player_died()
+			return
+	_notify_hurt()
+
+
+func _notify_hurt() -> void:
+	for w in weapons.values():
+		w.on_player_hurt()
+
+
+func heal(amount: float) -> void:
+	hp = minf(hp + amount, max_hp)
+
+
+func add_xp(amount: float) -> void:
+	xp += amount * float(stats["xp"])
+	while xp >= xp_next:
+		xp -= xp_next
+		level += 1
+		xp_next = 5.0 + (level - 1) * 9.0 + maxi(0, level - 20) * 6.0
+		world.request_level_up()
+
+
+func add_weapon(id: String) -> void:
+	var w = WEAPON_SCRIPTS[id].new()
+	w.setup(self, world, id)
+	weapons[id] = w
+	add_child(w)
+
+
+# --- Level-up choices ------------------------------------------------------------
+
+func get_upgrade_options(n: int = 3) -> Array:
+	var opts: Array = []
+	for wid in weapons:
+		var w = weapons[wid]
+		if w.level < w.max_level():
+			var next: int = w.level + 1
+			# Every 3rd level is a trait level: offered as a "Weapon Trait" that opens a choice.
+			opts.append({"kind": "trait" if GameData.is_trait_level(next) else "weapon", "id": wid, "level": next})
+	if weapons.size() < MAX_WEAPONS:
+		for wid in GameData.WEAPONS:
+			if not weapons.has(wid):
+				opts.append({"kind": "weapon", "id": wid, "level": 1})
+	for pid in passives:
+		if passives[pid] < GameData.PASSIVES[pid]["max"]:
+			opts.append({"kind": "passive", "id": pid, "level": passives[pid] + 1})
+	if passives.size() < MAX_PASSIVES:
+		for pid in GameData.PASSIVES:
+			if not passives.has(pid):
+				opts.append({"kind": "passive", "id": pid, "level": 1})
+	# Each slot is either a weapon/passive upgrade or (by chance, or when nothing else is
+	# left) a generic stat trait with a rolled rarity tier. No repeated generic stat per menu.
+	opts.shuffle()
+	var result: Array = []
+	var used_generic := {}
+	for i in n:
+		if opts.is_empty() or randf() < GameData.GENERIC_TRAIT_CHANCE:
+			result.append(_roll_generic(used_generic))
+		else:
+			result.append(opts.pop_back())
+	return result
+
+
+func _roll_generic(used: Dictionary) -> Dictionary:
+	var ids: Array = GameData.GENERIC_TRAITS.keys().filter(func(k): return not used.has(k))
+	var id: String = ids.pick_random()
+	used[id] = true
+	return {"kind": "generic", "id": id, "tier": GameData.roll_generic_tier()}
+
+
+func apply_upgrade(o: Dictionary) -> void:
+	match o["kind"]:
+		"weapon":
+			if weapons.has(o["id"]):
+				weapons[o["id"]].level_up()
+			else:
+				add_weapon(o["id"])
+			if o.has("trait"):
+				weapons[o["id"]].add_trait(o["trait"])
+			_recalc()  # some weapons grant stats (Riot Shield armor)
+		"passive":
+			passives[o["id"]] = int(passives.get(o["id"], 0)) + 1
+			_recalc()
+		"generic":
+			GameData.add_mods(generic_mods, GameData.GENERIC_TRAITS[o["id"]]["tiers"][o["tier"]])
+			generic_taken[o["id"]] = int(generic_taken.get(o["id"], 0)) + 1
+			_recalc()
+		"heal":
+			heal(max_hp * 0.3)
+		"crystals":
+			world.crystals_found += 15
+
+
+# --- Drawing ---------------------------------------------------------------------
+
+func _draw() -> void:
+	var col: Color = hero["color"]
+	if invuln > 0.0 and int(invuln * 20.0) % 2 == 0:
+		col = Color.WHITE
+	var bob := sin(walk_t * 14.0) * 2.0 if moving else 0.0
+	var body := Vector2(0, -bob)
+
+	# Dodge afterimages, fading out behind the dash
+	for g in ghosts:
+		var ga: float = 0.45 * (1.0 - float(g[1]) / 0.25)
+		var off: Vector2 = g[0] - position
+		if sprite != null:
+			_draw_sprite(body + off, Color(0.6, 0.85, 1.0, ga))
+		else:
+			draw_circle(body + off, radius, Color(0.6, 0.85, 1.0, ga))
+
+	draw_set_transform(Vector2(0, radius * 0.9), 0.0, Vector2(1.0, 0.35))
+	draw_circle(Vector2.ZERO, radius, Color(0, 0, 0, 0.3))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	if sprite != null:
+		_draw_sprite(body)
+	else:
+		# Cape trailing opposite to facing
+		var back := -facing * radius * 0.9
+		var side := facing.orthogonal() * radius * 0.7
+		draw_colored_polygon(PackedVector2Array([body + side, body - side, body + back * 1.4]), col.darkened(0.45))
+		draw_circle(body, radius, col)
+		draw_arc(body, radius, 0.0, TAU, 32, col.darkened(0.55), 2.5)
+		var look := facing * 4.0
+		draw_circle(body + Vector2(-4.5, -3) + look, 2.6, Color(0.08, 0.08, 0.12))
+		draw_circle(body + Vector2(4.5, -3) + look, 2.6, Color(0.08, 0.08, 0.12))
+
+	# Active buffs: small colored motes circling the hero
+	var i := 0
+	for bid in buffs:
+		var a := walk_t * 3.0 + Time.get_ticks_msec() / 400.0 + i * TAU / buffs.size()
+		draw_circle(body + Vector2.from_angle(a) * (radius + 9.0), 3.0, GameData.POWERUPS[bid]["color"])
+		i += 1
+	if shield > 0.0:
+		draw_circle(body, radius + 5.0, Color(0.55, 0.72, 1.0, 0.12))
+		draw_arc(body, radius + 5.0, 0.0, TAU, 32, Color(0.6, 0.78, 1.0, 0.85), 2.5)
+
+	var w := 38.0
+	var y := radius + 9.0
+	draw_rect(Rect2(-w / 2.0, y, w, 5.0), Color(0.1, 0.0, 0.0, 0.8))
+	draw_rect(Rect2(-w / 2.0, y, w * clampf(hp / max_hp, 0.0, 1.0), 5.0), Color("e2443b"))
+	if shield > 0.0:
+		draw_rect(Rect2(-w / 2.0, y + 6.0, w * clampf(shield / max_hp, 0.0, 1.0), 3.0), Color("8fb8ff"))
+		y += 4.0
+	# Dodge recharge: a thin bar that fills while on cooldown, then a pip when it's ready
+	if dodge_cd > 0.0:
+		var k := clampf(1.0 - dodge_cd / float(stats["dodge_cd"]), 0.0, 1.0)
+		draw_rect(Rect2(-w / 2.0, y + 7.0, w, 2.0), Color(0, 0, 0, 0.6))
+		draw_rect(Rect2(-w / 2.0, y + 7.0, w * k, 2.0), Color(0.55, 0.85, 1.0, 0.85))
+	else:
+		draw_circle(Vector2(0, y + 8.5), 2.2, Color(0.55, 0.85, 1.0, 0.9))
+
+
+## Hero artwork, about 66 px tall with the feet just below the hit circle. It mirrors to face
+## the way the hero last moved and flickers while invulnerable after a hit.
+func _draw_sprite(body: Vector2, tint: Color = Color.WHITE) -> void:
+	const ART := 256.0
+	const FEET := 242.0
+	const HEIGHT := 224.0
+	if absf(facing.x) > 0.2:
+		face_left = facing.x < 0.0
+	var k := 66.0 / HEIGHT
+	var feet := body + Vector2(0, radius + 2.0)
+	var blink := invuln > 0.0 and int(invuln * 20.0) % 2 == 0
+	draw_set_transform(feet, 0.0, Vector2(-k if face_left else k, k))
+	draw_texture(sprite, Vector2(-ART / 2.0, -FEET), Color(1.6, 1.6, 1.6, 0.7) if blink and tint == Color.WHITE else tint)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

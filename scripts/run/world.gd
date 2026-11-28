@@ -1,0 +1,791 @@
+extends Node2D
+## A single run: owns the player, enemies, pickups and spawning, and reports results to Meta.
+## Enemy movement, separation and contact damage are processed here in one loop using a
+## spatial grid, which is far cheaper than per-enemy physics bodies.
+
+const PlayerScript = preload("res://scripts/run/player.gd")
+const EnemyScript = preload("res://scripts/run/enemy.gd")
+const BossScript = preload("res://scripts/run/boss.gd")
+const PropScript = preload("res://scripts/run/prop.gd")
+const PickupScript = preload("res://scripts/run/pickup.gd")
+const EffectScript = preload("res://scripts/run/effect.gd")
+const BackgroundScript = preload("res://scripts/run/background.gd")
+const HudScript = preload("res://scripts/run/hud.gd")
+
+const CELL := 64.0
+const MAX_ENEMIES := 320
+const MAX_XP_GEMS := 250
+const MAX_DAMAGE_NUMBERS := 40
+const DESPAWN_MARGIN := 350.0
+const HazardScript = preload("res://scripts/run/hazard.gd")
+const EventDirector = preload("res://scripts/run/event_director.gd")
+
+var main
+var player
+var camera: Camera2D
+var hud
+var enemy_layer: Node2D
+var pickup_layer: Node2D
+var projectile_layer: Node2D
+var fx_layer: Node2D
+
+var enemies: Array = []
+var pickups: Array = []
+var enemy_bullets: Array = []
+var burst_depth := 0  # limits death-explosion chain reactions
+var grid: Dictionary = {}
+var enemies_dirty := false
+var time := 0.0
+var kills := 0
+var crystals_found := 0
+var spawn_acc := 0.0
+var next_elite := 60.0  # set from the stage in _ready
+var next_swarm := 30.0
+var pending_levelups := 0
+var running := true
+var dmg_numbers := 0
+var xp_gems := 0
+var prop_count := 0
+var prop_t := 0.0
+var props_broken := 0
+var pending_splits: Array = []  # slimes to split next frame (see _spawn_splits)
+var ability_uses := {}  # enemy ability id -> times used this run (for tests and tuning)
+var damage_dealt := 0.0  # all damage the player dealt this run (for tests and tuning)
+var elite_kills := 0
+var boss_kills := 0
+var tokens_found := {}  # banner currency id -> amount collected this run
+var powerups_taken := {}  # power-up id -> times collected
+var stage_id := "meadow"
+var stage: Dictionary = {}     # GameData.STAGES entry: enemies, boss, difficulty, look
+var boss_def: Dictionary = {}  # GameData.BOSSES entry for this stage's boss
+var boss = null
+var boss_spawned := false
+var boss_defeated := false
+var victory_timer := 0.0
+var events                         # EventDirector: map events (see event_site.gd)
+var pending_rewards: Array = []    # Event Chest traits waiting to be shown: {"weapon", "trait"}
+var reward_open := false
+var event_traits_taken: Array = []  # event trait ids claimed this run
+
+
+func _ready() -> void:
+	stage_id = Meta.selected_stage if Meta.is_stage_unlocked(Meta.selected_stage) else "meadow"
+	stage = GameData.STAGES[stage_id]
+	boss_def = GameData.BOSSES[stage["boss"]]
+	next_elite = float(stage["elite_interval"])
+	var bg = BackgroundScript.new()
+	bg.stage = stage
+	add_child(bg)
+	pickup_layer = _layer(0)
+	enemy_layer = _layer(1)
+	player = PlayerScript.new()
+	player.z_index = 2
+	add_child(player)
+	projectile_layer = _layer(3)
+	fx_layer = _layer(4)
+	player.setup(self, Meta.selected_hero)
+	bg.target = player
+
+	camera = Camera2D.new()
+	camera.position_smoothing_enabled = true
+	camera.position_smoothing_speed = 8.0
+	player.add_child(camera)
+	camera.make_current()
+
+	hud = HudScript.new()
+	add_child(hud)
+	hud.setup(self)
+	events = EventDirector.new()
+	events.world = self
+	add_child(events)
+	hud.show_banner("%s: survive until %s, then defeat %s!" % [stage["name"], _fmt(GameData.RUN_LENGTH), boss_def["name"]])
+	# Start with some props nearby, a few already in view.
+	for i in 9:
+		spawn_prop(_pick_prop(), player.position + Vector2.from_angle(randf() * TAU) * randf_range(220.0, 1100.0))
+
+
+func _layer(z: int) -> Node2D:
+	var n := Node2D.new()
+	n.z_index = z
+	add_child(n)
+	return n
+
+
+func _fmt(t: float) -> String:
+	return preload("res://scripts/ui/ui.gd").fmt_time(t)
+
+
+func _physics_process(delta: float) -> void:
+	if not running:
+		return
+	time += delta
+	if boss_defeated:
+		victory_timer -= delta
+		if victory_timer <= 0.0:
+			_end_run(true)
+			return
+	elif not boss_spawned and time >= GameData.RUN_LENGTH:
+		_spawn_boss()
+	if not pending_splits.is_empty():
+		_spawn_splits()
+	if enemies_dirty:
+		_compact_enemies()
+	_rebuild_grid()
+	if not boss_defeated:
+		_update_spawning(delta)
+		_update_props(delta)
+		events.update(delta)
+	_update_enemies(delta)
+	if running:
+		_update_pickups(delta)
+
+
+# --- Spatial grid -----------------------------------------------------------------
+
+func _cell(p: Vector2) -> Vector2i:
+	return Vector2i(floori(p.x / CELL), floori(p.y / CELL))
+
+
+func _rebuild_grid() -> void:
+	grid.clear()
+	for e in enemies:
+		var c := _cell(e.position)
+		if grid.has(c):
+			grid[c].append(e)
+		else:
+			grid[c] = [e]
+
+
+## Living enemies in grid cells overlapping the square around pos (caller does exact checks).
+## The search is padded by the largest enemy radius (the boss) so big bodies are never missed.
+func query_enemies(pos: Vector2, r: float) -> Array:
+	r += GameData.MAX_BOSS_RADIUS
+	var out: Array = []
+	var c0 := _cell(pos - Vector2(r, r))
+	var c1 := _cell(pos + Vector2(r, r))
+	for x in range(c0.x, c1.x + 1):
+		for y in range(c0.y, c1.y + 1):
+			var bucket = grid.get(Vector2i(x, y))
+			if bucket == null:
+				continue
+			for e in bucket:
+				if not e.dead:
+					out.append(e)
+	return out
+
+
+## Nearest thing for a weapon to aim at within max_r: enemies, and (unless include_props is
+## false) destructible props. Props count as GameData.PROP_TARGET_BIAS times farther away than
+## they are, so an enemy at a similar distance is chosen first.
+func nearest_enemy(pos: Vector2, max_r: float, include_props: bool = true):
+	var best = null
+	var best_score := INF
+	var max_sq := max_r * max_r
+	var bias_sq := GameData.PROP_TARGET_BIAS * GameData.PROP_TARGET_BIAS
+	for e in enemies:
+		if e.dead or (e.is_prop and not include_props):
+			continue
+		var d: float = pos.distance_squared_to(e.position)
+		if d > max_sq:
+			continue
+		var score: float = d * bias_sq if e.is_prop else d
+		if score < best_score:
+			best_score = score
+			best = e
+	return best
+
+
+func _compact_enemies() -> void:
+	var alive: Array = []
+	for e in enemies:
+		if e.dead:
+			e.queue_free()
+		else:
+			alive.append(e)
+	enemies = alive
+	enemies_dirty = false
+
+
+# --- Spawning ---------------------------------------------------------------------
+
+func _spawn_radius() -> float:
+	var view := get_viewport_rect().size / camera.zoom
+	return view.length() * 0.5 + 40.0
+
+
+func _spawn_pos() -> Vector2:
+	return player.position + Vector2.from_angle(randf() * TAU) * _spawn_radius()
+
+
+func _pick_type(strongest: bool = false) -> String:
+	var ids: Array = []
+	var weights: Array = []
+	var total := 0.0
+	var roster: Array = stage["enemies"]
+	var best_id: String = roster[0]
+	var best_hp := -1.0
+	for id in roster:
+		var d: Dictionary = GameData.ENEMIES[id]
+		if time < d["from"] or time > d["until"]:
+			continue
+		ids.append(id)
+		weights.append(d["weight"])
+		total += d["weight"]
+		if d["hp"] > best_hp:
+			best_hp = d["hp"]
+			best_id = id
+	if strongest or ids.is_empty():
+		return best_id
+	var roll := randf() * total
+	for i in ids.size():
+		roll -= weights[i]
+		if roll <= 0.0:
+			return ids[i]
+	return ids[-1]
+
+
+func _hp_mult() -> float:
+	return float(stage["hp_mult"]) * (1.0 + time / float(stage["hp_growth"]))
+
+
+func _update_spawning(delta: float) -> void:
+	var rate := (1.0 + time / 16.0) * float(stage["spawn_mult"])  # enemies per second
+	if boss_spawned:
+		rate = (1.0 + GameData.RUN_LENGTH / 16.0) * float(stage["spawn_mult"]) * float(boss_def["spawn_rate_mult"])
+	spawn_acc += rate * delta
+	while spawn_acc >= 1.0:
+		spawn_acc -= 1.0
+		if enemies.size() - prop_count < MAX_ENEMIES:
+			spawn_enemy(_pick_type(), _spawn_pos(), false)
+	if boss_spawned:
+		return  # no swarms or elites during the boss fight
+	if time >= next_swarm:
+		next_swarm += float(stage["swarm_interval"])
+		_spawn_swarm()
+	if time >= next_elite:
+		next_elite += float(stage["elite_interval"])
+		spawn_enemy(_pick_type(true), _spawn_pos(), true)
+		hud.show_banner("An elite foe approaches!", "warning")
+
+
+func _spawn_swarm() -> void:
+	var n := 14 + int(time / 15.0)
+	var type_id := _pick_type()
+	var r := _spawn_radius() * 0.85
+	for i in n:
+		if enemies.size() >= MAX_ENEMIES + 60:
+			break
+		spawn_enemy(type_id, player.position + Vector2.from_angle(TAU * i / n) * r, false)
+	hud.show_banner("You are surrounded!", "warning")
+
+
+func _spawn_boss() -> void:
+	boss_spawned = true
+	events.on_boss_spawned()
+	boss = BossScript.new()
+	boss.setup_boss(self, boss_def)
+	boss.position = _spawn_pos()
+	enemy_layer.add_child(boss)
+	enemies.append(boss)
+	hud.show_banner("%s has arrived!" % boss_def["name"], "boss")
+	hud.show_boss_bar(boss_def["name"])
+
+
+## Boss attack hazards (meteor targets, lava): drawn on the ground layer under enemies.
+func spawn_hazard(pos: Vector2, r: float, delay: float, damage: float, dps: float = 0.0, duration: float = 0.0, color: Color = Color("ff6a2e")) -> void:
+	var h = HazardScript.new()
+	h.world = self
+	h.position = pos
+	h.radius = r
+	h.delay = delay
+	h.damage = damage
+	h.dps = dps
+	h.duration = duration
+	h.color = color
+	pickup_layer.add_child(h)
+
+
+func on_boss_enraged() -> void:
+	hud.show_banner("%s is enraged!" % boss_def["name"], "boss_roar")
+	spawn_effect("ring", boss.position, Color("ff3b3b"), 220.0, 0.6)
+
+
+func _on_boss_defeated(b) -> void:
+	boss_defeated = true
+	victory_timer = 3.0
+	hud.show_banner("%s is vanquished!" % boss_def["name"], "explosion")
+	for i in 4:
+		spawn_effect("ring", b.position, Color("ffd36b"), 120.0 + i * 90.0, 0.5 + i * 0.25)
+	for i in 12:
+		spawn_pickup("crystal", b.position + Vector2.from_angle(TAU * i / 12.0) * 40.0, 3)
+	var prizes: Dictionary = stage["victory_tokens"]
+	for k in prizes:
+		_add_token(k, prizes[k])
+	# The night ends: every remaining enemy crumbles.
+	for e in enemies:
+		if not e.dead and not e.is_prop:
+			e.take_damage(e.hp + 1.0)
+
+
+# --- Destructible props ------------------------------------------------------------------
+
+func _pick_prop() -> String:
+	var weights := {}
+	for id in GameData.PROPS:
+		weights[id] = GameData.PROPS[id]["weight"]
+	return GameData.roll_weighted(weights)
+
+
+func spawn_prop(type_id: String, pos: Vector2) -> void:
+	var p = PropScript.new()
+	p.setup_prop(self, type_id, 1.0 + time / 300.0)
+	p.position = pos
+	pickup_layer.add_child(p)  # drawn on the ground layer, under enemies
+	enemies.append(p)
+	prop_count += 1
+
+
+## Keeps a handful of props around the player, spawning new ones just out of view.
+func _update_props(delta: float) -> void:
+	prop_t -= delta
+	if prop_t > 0.0:
+		return
+	prop_t = GameData.PROP_RESPAWN_EVERY
+	if prop_count < GameData.PROP_MAX:
+		var r := _spawn_radius()
+		spawn_prop(_pick_prop(), player.position + Vector2.from_angle(randf() * TAU) * randf_range(r + 40.0, r + 600.0))
+
+
+func _break_prop(e) -> void:
+	prop_count -= 1
+	props_broken += 1
+	Sfx.play("break")
+	var d: Dictionary = GameData.PROPS[e.type_id]
+	world_scatter_xp(e.position, randi_range(d["xp"][0], d["xp"][1]))
+	var crystals := randi_range(d["crystals"][0], d["crystals"][1])
+	if crystals > 0:
+		spawn_pickup("crystal", e.position + Vector2(randf_range(-12, 12), randf_range(-12, 12)), crystals)
+	if randf() < float(d["heal"]):
+		spawn_pickup("heal", e.position + Vector2(10, 6), 1)
+	if randf() < float(d["powerup"]):
+		spawn_powerup(e.position + Vector2(-8, -6))
+	if randf() < float(d.get("token", 0.0)):
+		spawn_token(e.position + Vector2(8, -10), ["silver_sigil", "silver_key"].pick_random())
+	for i in 5:  # splinters
+		spawn_effect("ring", e.position + Vector2.from_angle(randf() * TAU) * e.radius * 0.6, Color("e8c07a"), 6.0, 0.25)
+
+
+## Splits an XP total into a few gems scattered around pos.
+func world_scatter_xp(pos: Vector2, total: int) -> void:
+	while total > 0:
+		var v := mini(total, randi_range(1, 3))
+		total -= v
+		spawn_pickup("xp", pos + Vector2.from_angle(randf() * TAU) * randf_range(4.0, 22.0), v)
+
+
+## A banner currency pickup (Silver Sigil / Silver Key ...).
+func spawn_token(pos: Vector2, currency_id: String) -> void:
+	spawn_pickup("token", pos, 1, currency_id)
+
+
+func _add_token(currency_id: String, amount: int) -> void:
+	tokens_found[currency_id] = int(tokens_found.get(currency_id, 0)) + amount
+	var c: Dictionary = GameData.CURRENCIES[currency_id]
+	spawn_effect("text", player.position + Vector2(0, -48), c["color"], 0.0, 1.4, "+" + GameData.currency_text(currency_id, amount), 17)
+
+
+func spawn_powerup(pos: Vector2, id: String = "") -> void:
+	if id == "":
+		id = GameData.roll_weighted(GameData.POWERUP_WEIGHTS)
+	spawn_pickup("powerup", pos, 1, id)
+
+
+func spawn_enemy(type_id: String, pos: Vector2, elite: bool):
+	var e = EnemyScript.new()
+	e.setup(self, type_id, _hp_mult(), elite)
+	e.position = pos
+	enemy_layer.add_child(e)
+	enemies.append(e)
+	return e
+
+
+## Slimes that split on death: queued in on_enemy_killed and spawned at the start of the next
+## frame (never while the enemy list is being iterated).
+func _spawn_splits() -> void:
+	var queued := pending_splits
+	pending_splits = []
+	for s in queued:
+		if enemies.size() - prop_count >= MAX_ENEMIES + 60:
+			return
+		ability_uses["split"] = int(ability_uses.get("split", 0)) + 1
+		var n: int = s["count"]
+		for i in n:
+			var pos: Vector2 = s["pos"] + Vector2.from_angle(TAU * i / n + randf()) * 14.0
+			var m = spawn_enemy(s["type"], pos, false)
+			m.mini = true
+			m.max_hp = maxf(1.0, float(s["max_hp"]) * (0.2 if s["elite"] else 0.35))
+			m.hp = m.max_hp
+			m.radius *= 1.0 if s["elite"] else 0.65
+			m.speed *= 1.15
+			m.xp = 0
+			m.knock = Vector2.from_angle(TAU * i / n) * 220.0  # pop apart
+			m.queue_redraw()
+
+
+# --- Enemy update -------------------------------------------------------------------
+
+func _update_enemies(delta: float) -> void:
+	var ppos: Vector2 = player.position
+	var pr: float = player.radius
+	var despawn_r := _spawn_radius() + DESPAWN_MARGIN
+	var decay := maxf(0.0, 1.0 - 8.0 * delta)
+	for e in enemies:
+		if e.dead:
+			continue
+		e.status_tick(delta)
+		if e.dead:
+			continue
+		var epos: Vector2 = e.position
+		var to_p := ppos - epos
+		var d := to_p.length()
+		if e.is_prop:
+			if d > despawn_r + 1200.0:  # left far behind: quietly remove so new ones spawn ahead
+				e.dead = true
+				e.visible = false
+				enemies_dirty = true
+				prop_count -= 1
+			continue
+		if e.custom_move:
+			if d < e.radius + pr and e.can_touch():
+				player.take_damage(e.damage)
+				if not running:
+					return
+			continue
+		var vel := Vector2.ZERO
+		if e.ability != "" and e.ability_tick(delta, to_p, d):
+			vel = e.ab_vel        # winding up, dashing, leaping or blinking
+			epos = e.position     # a leap or blink may have moved it
+		elif d > 0.001:
+			vel = to_p / d * float(e.speed) * e.move_mult()
+		# Soft separation against enemies sharing this grid cell.
+		var push := Vector2.ZERO
+		var bucket = grid.get(_cell(epos))
+		if bucket != null:
+			var er: float = e.radius
+			for o in bucket:
+				if o == e:
+					continue
+				var diff: Vector2 = epos - o.position
+				var min_d: float = er + o.radius
+				var dist_sq := diff.length_squared()
+				if dist_sq < min_d * min_d and dist_sq > 0.0001:
+					var dist := sqrt(dist_sq)
+					push += diff / dist * (min_d - dist)
+		e.position = epos + vel * delta + push * 0.3 + e.knock * delta
+		e.knock *= decay
+		if d < e.radius + pr and e.can_touch():
+			player.take_damage(e.damage)
+			if not running:
+				return
+		elif d > despawn_r:
+			e.position = _spawn_pos()
+
+
+func on_enemy_killed(e) -> void:
+	enemies_dirty = true
+	if e.is_prop:
+		_break_prop(e)
+		return
+	kills += 1
+	if not boss_defeated:
+		events.on_enemy_killed(e)
+	if e.is_boss:
+		boss_kills += 1
+	elif e.elite:
+		elite_kills += 1
+	Sfx.play("pop")
+	enemies_dirty = true
+	if e.is_boss:
+		_on_boss_defeated(e)
+		return
+	if boss_defeated:
+		return  # enemies crumbling after the boss drop nothing
+	if not e.death_burst.is_empty() and burst_depth < 3:
+		_death_burst(e)
+	if e.ability != "" and e.ab["kind"] == "split" and not e.mini:
+		pending_splits.append({"type": e.type_id, "pos": e.position, "max_hp": e.max_hp, "elite": e.elite, "count": int(e.ab["count"]) + (1 if e.elite else 0)})
+		if randf() < float(e.ab.get("fire_chance", 0.0)):
+			spawn_hazard(e.position, float(e.ab["fire_radius"]), 0.0, 0.0, e.damage, float(e.ab["fire_time"]))
+	if e.xp <= 0:
+		return  # split-off minis drop nothing
+	if e.elite:
+		spawn_pickup("chest", e.position, 1)
+		spawn_powerup(e.position + Vector2(0, 26))
+		if randf() < GameData.ELITE_TOKEN_CHANCE:
+			spawn_token(e.position + Vector2(24, 8), ["silver_sigil", "silver_key"].pick_random())
+	else:
+		spawn_pickup("xp", e.position, e.xp)
+	var roll := randf()
+	if roll < 0.012:
+		spawn_pickup("crystal", e.position + Vector2(8, 0), randi_range(2, 5))
+	elif roll < 0.018:
+		spawn_pickup("heal", e.position + Vector2(-8, 0), 1)
+
+
+## Explosion from a marked enemy (Overload / Radiance traits). Can chain, up to 3 deep.
+func _death_burst(e) -> void:
+	var b: Dictionary = e.death_burst
+	var r: float = b["radius"]
+	burst_depth += 1
+	spawn_effect("ring", e.position, b["color"], r, 0.3)
+	for o in query_enemies(e.position, r):
+		if o != e and e.position.distance_to(o.position) <= r + o.radius:
+			o.take_damage(b["damage"])
+	burst_depth -= 1
+
+
+# --- Pickups ----------------------------------------------------------------------
+
+func spawn_pickup(kind: String, pos: Vector2, value: int, powerup_id: String = "") -> void:
+	if kind == "xp" and xp_gems >= MAX_XP_GEMS:
+		# Too many gems on the floor: fold this one into an existing gem.
+		for attempt in 6:
+			var other = pickups.pick_random()
+			if other.kind == "xp":
+				other.add_value(value)
+				return
+	var p = PickupScript.new()
+	p.setup(kind, value)
+	p.pid = powerup_id
+	p.position = pos
+	pickup_layer.add_child(p)
+	pickups.append(p)
+	if kind == "xp":
+		xp_gems += 1
+
+
+func _update_pickups(delta: float) -> void:
+	var ppos: Vector2 = player.position
+	var mag: float = player.stats["magnet"]
+	var grab: float = player.radius + 6.0
+	for i in range(pickups.size() - 1, -1, -1):
+		var p = pickups[i]
+		var d: float = p.position.distance_to(ppos)
+		if not p.attracted and d < mag:
+			p.attracted = true
+		if p.attracted:
+			p.speed = minf(p.speed + 1400.0 * delta, 1100.0)
+			p.position = p.position.move_toward(ppos, p.speed * delta)
+			d = p.position.distance_to(ppos)
+		if d < grab:
+			pickups.remove_at(i)
+			_collect(p)
+			p.queue_free()
+			if not running:
+				return
+
+
+## Magnet power-up: every item on the map flies to the player.
+func magnet_all() -> void:
+	for p in pickups:
+		p.attracted = true
+		p.speed = maxf(p.speed, 500.0)
+
+
+func _collect(p) -> void:
+	match p.kind:
+		"xp":
+			xp_gems -= 1
+			Sfx.play("blip")
+			player.add_xp(p.value)
+		"crystal":
+			Sfx.play("sparkle")
+			crystals_found += p.value
+			spawn_effect("text", player.position + Vector2(0, -30), Color("ff8ee6"), 0.0, 0.8, "+%d crystals" % p.value, 15)
+		"heal":
+			Sfx.play("heal")
+			player.heal(30.0)
+			spawn_effect("text", player.position + Vector2(0, -30), Color("7dff8a"), 0.0, 0.8, "+30 HP", 15)
+		"token":
+			Sfx.play("powerup")
+			_add_token(p.pid, p.value)
+		"powerup":
+			var def: Dictionary = GameData.POWERUPS[p.pid]
+			powerups_taken[p.pid] = int(powerups_taken.get(p.pid, 0)) + 1
+			spawn_effect("text", player.position + Vector2(0, -34), def["color"], 0.0, 1.2, def["name"] + "!", 18)
+			spawn_effect("ring", player.position, def["color"], 70.0, 0.4)
+			player.apply_powerup(p.pid)
+		"chest":
+			Sfx.play("chest")
+			crystals_found += 20
+			spawn_effect("text", player.position + Vector2(0, -30), Color("ffd36b"), 0.0, 1.0, "Treasure! +20 crystals", 16)
+			request_level_up()
+		"event_chest":
+			open_event_chest()
+
+
+# --- Event Chests ------------------------------------------------------------------------
+
+## An Event Chest holds one event trait you don't have yet, for any gun you're carrying
+## (each unowned trait of each gun is equally likely). With none left, it pays out crystals
+## and healing instead.
+func open_event_chest() -> void:
+	Sfx.play("chest")
+	spawn_effect("ring", player.position, GameData.EVENT_TRAIT_COLOR, 90.0, 0.45)
+	var pool := event_trait_pool()
+	if pool.is_empty():
+		crystals_found += 60
+		player.heal(player.max_hp * 0.3)
+		spawn_effect("text", player.position + Vector2(0, -34), GameData.EVENT_TRAIT_COLOR, 0.0, 1.4, "Event Chest: +60 crystals, +30% HP", 17)
+		return
+	pending_rewards.append(pool.pick_random())
+	if pending_levelups == 0 and not reward_open:
+		_show_reward()
+
+
+## Every event trait an Event Chest could hold right now: {"weapon", "trait"} for each gun
+## you carry and each of its event traits you don't own and haven't got waiting in a chest.
+func event_trait_pool() -> Array:
+	var queued: Array = pending_rewards.map(func(r): return r["trait"]["id"])
+	var pool: Array = []
+	for wid in player.weapons:
+		var w = player.weapons[wid]
+		for t in GameData.EVENT_TRAITS.get(wid, []):
+			if not w.has(t["id"]) and not t["id"] in queued:
+				pool.append({"weapon": wid, "trait": t})
+	return pool
+
+
+func _show_reward() -> void:
+	reward_open = true
+	get_tree().paused = true
+	hud.show_event_reward(pending_rewards[0])
+
+
+## The player took the trait shown in the Event Chest window.
+func claim_event_reward() -> void:
+	if pending_rewards.is_empty():
+		return
+	var r: Dictionary = pending_rewards.pop_front()
+	var w = player.weapons.get(r["weapon"])
+	if w != null:
+		w.add_event_trait(r["trait"]["id"])
+		event_traits_taken.append(r["trait"]["id"])
+		player._recalc()  # Rocket Jump changes the dodge cooldown
+	reward_open = false
+	_next_modal()
+
+
+## After a menu closes: show the next queued Event Chest, then pending level-ups, or resume.
+func _next_modal() -> void:
+	if not pending_rewards.is_empty():
+		_show_reward()
+	elif pending_levelups > 0:
+		_show_level_up()
+	elif running:
+		get_tree().paused = false
+
+
+# --- Effects & projectiles ----------------------------------------------------------
+
+func add_projectile(p: Node2D) -> void:
+	projectile_layer.add_child(p)
+
+
+func spawn_beam(from: Vector2, to: Vector2, width: float, color: Color) -> void:
+	var fx = spawn_effect("beam", from, color, width, 0.2)
+	fx.target = to - from
+
+
+func spawn_slash(pos: Vector2, angle: float, reach: float, arc: float, color: Color) -> void:
+	var fx = spawn_effect("slash", pos, color, reach, 0.18)
+	fx.rotation = angle
+	fx.arc_angle = arc
+
+
+func spawn_arc(from: Vector2, to: Vector2, color: Color) -> void:
+	var fx = spawn_effect("arc", from, color, 0.0, 0.18)
+	fx.target = to - from
+
+
+func spawn_effect(kind: String, pos: Vector2, color: Color, radius: float = 0.0, duration: float = 0.3, text: String = "", font_size: int = 14) -> Node2D:
+	var fx = EffectScript.new()
+	fx.world = self
+	fx.kind = kind
+	fx.color = color
+	fx.radius = radius
+	fx.duration = duration
+	fx.text = text
+	fx.font_size = font_size
+	fx.position = pos
+	fx_layer.add_child(fx)
+	return fx
+
+
+func spawn_damage_number(pos: Vector2, amount: float, crit: bool = false) -> void:
+	if dmg_numbers >= MAX_DAMAGE_NUMBERS:
+		return
+	dmg_numbers += 1
+	if crit:
+		spawn_effect("dmg", pos + Vector2(randf_range(-8.0, 8.0), -16.0), Color("ffd36b"), 0.0, 0.6, "%d!" % roundi(amount), 17)
+	else:
+		spawn_effect("dmg", pos + Vector2(randf_range(-8.0, 8.0), -12.0), Color.WHITE, 0.0, 0.45, str(roundi(amount)), 13)
+
+
+# --- Level ups & run flow -------------------------------------------------------------
+
+func request_level_up() -> void:
+	if boss_defeated:
+		return  # don't interrupt the victory moment
+	pending_levelups += 1
+	if pending_levelups == 1 and not reward_open:
+		_show_level_up()
+
+
+func _show_level_up() -> void:
+	get_tree().paused = true
+	hud.show_level_up(player.get_upgrade_options())
+
+
+func choose_upgrade(o: Dictionary) -> void:
+	player.apply_upgrade(o)
+	pending_levelups -= 1
+	_next_modal()
+
+
+func on_player_revived() -> void:
+	spawn_effect("ring", player.position, Color("ff9a5a"), 260.0, 0.6)
+	hud.show_banner("The Phoenix Feather revives you!", "heal")
+	for e in query_enemies(player.position, 260.0):
+		var diff: Vector2 = e.position - player.position
+		if diff.length() < 260.0:
+			e.take_damage(50.0, diff.normalized() * 900.0)
+
+
+func on_player_died() -> void:
+	_end_run(false)
+
+
+func abandon_run() -> void:
+	_end_run(false)
+
+
+func _end_run(victory: bool) -> void:
+	if not running:
+		return
+	running = false
+	var reward := compute_reward(victory)
+	Meta.record_run(reward, {
+		"hero": player.hero_id, "time": time, "kills": kills, "victory": victory,
+		"level": player.level, "elite_kills": elite_kills, "boss_kills": boss_kills,
+		"tokens": tokens_found, "stage": stage_id,
+	})
+	get_tree().paused = true
+	hud.show_end(victory, reward)
+
+
+func compute_reward(victory: bool) -> int:
+	var base := kills * 0.08 + time / 60.0 * 12.0 + crystals_found
+	if victory:
+		base += GameData.VICTORY_BONUS
+	return roundi(base * float(player.stats["crystal"]) * float(stage["reward_mult"]))

@@ -1,0 +1,362 @@
+extends Node
+## Captures a screenshot of a menu screen for layout checks, then quits.
+## Usage: godot --path . res://tests/screenshot.tscn -- <screen> <out.png> [pull]
+##   screen: menu | gacha | collection | barracks | setup | town | settings | debug | (run modes)
+##   pull: also do a 10x summon first (gacha only)    owned: unlock sample heroes (heroes only)
+## The save is backed up and restored, so this never changes real progress.
+
+const MainScript = preload("res://scripts/main.gd")
+
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	var screen: String = args[0] if args.size() > 0 else "gacha"
+	var out: String = args[1] if args.size() > 1 else "user://screenshot.png"
+	Meta.begin_test_sandbox()  # crash-safe: restored on exit or on the next launch
+
+	var main = MainScript.new()
+	add_child(main)
+	match screen:
+		"gacha":
+			main.show_gacha()
+		"collection":
+			if "records" in args:  # sample records for the selected hero (sandboxed)
+				Meta.hero_stats[Meta.selected_hero] = {"runs": 14, "wins": 3, "play_time": 4870.0, "kills": 9312, "best_kills": 1874, "elite_kills": 41, "boss_kills": 3, "best_level": 34, "best_time": 712.0, "crystals": 1960}
+			main.show_armory()  # relics and weapons now live in the Armory
+			if "allrelics" in args:  # own a few copies of every relic (sandboxed)
+				for rid in GameData.RELICS:
+					Meta.relics[rid] = maxi(int(Meta.relics.get(rid, 0)), 5)
+			if "weapons" in args:  # weapons tab; an optional weapon id picks the one shown
+				await get_tree().process_frame
+				main.current._set_tab("weapons")
+				for a in args:
+					if GameData.WEAPONS.has(a):
+						main.current._view(a)
+				if "scrolled" in args:
+					await get_tree().process_frame
+					main.current.detail_scroll.scroll_vertical = 100000
+			if "relics" in args or "allrelics" in args:
+				await get_tree().process_frame
+				main.current._set_tab("relics")
+				main.current._view("dragon_eye" if "allrelics" in args else "phoenix")
+		"heroes", "barracks", "setup":  # barracks [owned] [records] [view <id>]; setup = pre-run screen
+			if "owned" in args:  # preview with a few heroes unlocked (save is restored after)
+				Meta.heroes["solenne"] = 2
+				Meta.heroes["vesper"] = 1
+				Meta.relics["whetstone"] = 2
+			if "vixen" in args:
+				Meta.heroes["vixen"] = 1
+				Meta.selected_hero = "vixen"
+			if "records" in args:  # sample records for the selected hero (sandboxed)
+				Meta.hero_stats[Meta.selected_hero] = {"runs": 14, "wins": 3, "play_time": 4870.0, "kills": 9312, "best_kills": 1874, "elite_kills": 41, "boss_kills": 3, "best_level": 34, "best_time": 712.0, "crystals": 1960}
+			if screen == "setup":
+				main.show_run_setup()
+			else:
+				main.show_barracks()
+				var vi := args.find("view")
+				if vi >= 0:
+					await get_tree().process_frame
+					main.current._view(args[vi + 1])
+		"settings":
+			main.show_settings()
+		"debug":  # F12 panel over the main menu, after pressing a few of its buttons
+			main.show_menu()
+			await get_tree().process_frame
+			var ev := InputEventKey.new()
+			ev.keycode = KEY_F12
+			ev.pressed = true
+			Input.parse_input_event(ev)
+			await get_tree().process_frame
+			await get_tree().process_frame
+			var d = main.debug_menu
+			var before := Meta.currency("crystals")
+			d._change("crystals", 1000)
+			d._change("gold_sigil", 10)
+			print("DEBUG: open=%s crystals %d -> %d, gold sigils=%d" % [d != null, before, Meta.currency("crystals"), Meta.currency("gold_sigil")])
+		"vixen_run":  # Vixen Voss in a run, pistol maxed with Akimbo + Quickdraw, mid-fight
+			Meta.heroes["vixen"] = 1
+			Meta.selected_hero = "vixen"
+			Meta.selected_stage = "meadow"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			var wp = w.player.weapons["pistol"]
+			while wp.level < wp.max_level():
+				var nxt: int = wp.level + 1
+				var o := {"kind": "weapon", "id": "pistol"}
+				if GameData.is_trait_level(nxt):
+					o["trait"] = GameData.trait_choices("pistol", nxt)[1 if nxt == 9 else 0]["id"]
+				w.player.apply_upgrade(o)
+			w.time = 200.0
+			w.player.xp_next = 999999.0  # no level-up menu covering the shot
+			Input.action_press("move_left")
+			await get_tree().create_timer(2.5).timeout
+			Input.action_release("move_left")
+			get_tree().paused = true
+		"guns":  # every new gun maxed with mixed traits, mid-fight (shield, shells, stuns)
+			Meta.selected_stage = "meadow"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			var picks := {"shotgun": [1, 0, 1, 0, 1], "smg": [0, 1, 1, 0, 0], "rifle": [1, 0, 0, 1, 0],
+				"launcher": [0, 1, 1, 0, 1], "riot_shield": [0, 0, 0, 1, 1]}
+			for wid in picks:
+				if not w.player.weapons.has(wid):
+					w.player.add_weapon(wid)
+				var wp = w.player.weapons[wid]
+				while wp.level < wp.max_level():
+					var nxt: int = wp.level + 1
+					var o := {"kind": "weapon", "id": wid}
+					if GameData.is_trait_level(nxt):
+						@warning_ignore("integer_division")
+						o["trait"] = GameData.trait_choices(wid, nxt)[picks[wid][nxt / 3 - 1]]["id"]
+					w.player.apply_upgrade(o)
+			w.time = 240.0
+			w.player.xp_next = 999999.0
+			for k in 40:
+				w.spawn_enemy(["skeleton", "bat", "brute"][k % 3], w.player.position + Vector2.from_angle(k * 0.7) * randf_range(140.0, 380.0), k == 5)
+			Input.action_press("move_right")
+			await get_tree().create_timer(2.2).timeout
+			Input.action_release("move_right")
+			get_tree().paused = true
+		"dodge":  # mid-dash with afterimages, then Space pressed as a level-up opens (must be ignored)
+			Meta.selected_stage = "meadow"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			w.player.xp_next = 999999.0
+			for k in 14:
+				w.spawn_enemy("skeleton", w.player.position + Vector2.from_angle(k * 0.45) * randf_range(90.0, 220.0), false)
+			Input.action_press("move_right")
+			await get_tree().create_timer(0.4).timeout
+			var start_x: float = w.player.position.x
+			var space := InputEventKey.new()
+			space.physical_keycode = KEY_SPACE
+			space.keycode = KEY_SPACE
+			space.pressed = true
+			Input.parse_input_event(space)
+			await get_tree().create_timer(0.09).timeout
+			Input.action_release("move_right")
+			get_tree().paused = true
+			print("DODGE: dodges=%d dodging=%s moved %.0f px, cooldown %.2f" % [w.player.dodges, w.player.is_dodging(), w.player.position.x - start_x, w.player.dodge_cd])
+			# Release Space, then press it again the moment a level-up menu appears.
+			var up := InputEventKey.new()
+			up.physical_keycode = KEY_SPACE
+			up.keycode = KEY_SPACE
+			Input.parse_input_event(up)
+			await get_tree().process_frame
+			get_tree().paused = false
+			w.hud.show_level_up(w.player.get_upgrade_options())
+			get_tree().paused = true
+			await get_tree().process_frame
+			Input.parse_input_event(space)
+			await get_tree().process_frame
+			await get_tree().process_frame
+			print("GUARD: menu still open after early Space = %s (mode=%s)" % [w.hud.mode == "level", w.hud.mode])
+			w.hud._close_modal()
+			w.hud.mode = ""
+		"abilities":  # one of each ability-user near the player, all caught mid-telegraph
+			Meta.selected_stage = "meadow"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			w.player.xp_next = 999999.0
+			for wp in w.player.weapons.values():  # hold fire so nothing dies before the shot
+				wp.process_mode = Node.PROCESS_MODE_DISABLED
+			var pp: Vector2 = w.player.position
+			var cast := {"brute": Vector2(230, 40), "skeleton": Vector2(-260, -120), "ash_knight": Vector2(-60, 230),
+				"bat": Vector2(-170, 40), "wraith": Vector2(330, -230), "imp": Vector2(120, -230), "magma_brute": Vector2(-300, 150)}
+			for tid in cast:
+				var e = w.spawn_enemy(tid, pp + cast[tid], tid == "brute")
+				e.ab_cd = 0.0
+			await get_tree().create_timer(0.3).timeout
+			print("ABILITIES: %s" % str(w.ability_uses))
+			get_tree().paused = true
+		"propaim":  # each aiming weapon alone vs. 5 containers and no enemies: how many does it break?
+			Meta.selected_stage = "meadow"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			w.player.xp_next = 999999.0
+			w.boss_defeated = true      # stops enemy and prop spawning for a clean test...
+			w.victory_timer = 99999.0   # ...without ending the run
+			for e in w.enemies:
+				if not e.is_prop:
+					e.dead = true
+					e.visible = false
+			w.enemies_dirty = true
+			# Priority check: an enemy 200 px away vs. a crate at 150 px (enemy wins) and 120 px (crate wins).
+			w.spawn_enemy("skeleton", w.player.position + Vector2(200, 0), false)
+			w.spawn_prop("crate", w.player.position + Vector2(-150, 0))
+			await get_tree().physics_frame
+			var pick1 = w.nearest_enemy(w.player.position, 400.0)
+			var far_crate = w.enemies.filter(func(e): return e.is_prop and not e.dead and e.position.distance_to(w.player.position) < 160.0)[0]
+			far_crate.position = w.player.position + Vector2(-120, 0)
+			var pick2 = w.nearest_enemy(w.player.position, 400.0)
+			print("PRIORITY: enemy@200 vs crate@150 -> %s; vs crate@120 -> %s" % ["prop" if pick1.is_prop else "enemy", "prop" if pick2.is_prop else "enemy"])
+			for e in w.enemies:
+				if not e.dead:
+					e.dead = true
+					e.visible = false
+			w.enemies_dirty = true
+			var results: PackedStringArray = []
+			for wid in ["pistol", "shotgun", "smg", "rifle", "launcher", "riot_shield"]:
+				for old in w.player.weapons.values():  # switch off (not free: its shots may still be flying)
+					old.process_mode = Node.PROCESS_MODE_DISABLED
+					old.visible = false
+				w.player.add_weapon(wid)
+				for e in w.enemies:  # clear leftovers from the last weapon
+					if e.is_prop and not e.dead:
+						e.dead = true
+						e.visible = false
+						w.prop_count -= 1
+				w.enemies_dirty = true
+				await get_tree().physics_frame
+				var before: int = w.props_broken
+				for k in 5:
+					w.spawn_prop("urn" if k % 2 == 0 else "crate", w.player.position + Vector2.from_angle(k * TAU / 5.0) * 110.0)
+				await get_tree().create_timer(4.0).timeout
+				results.append("%s %d/5" % [wid, w.props_broken - before])
+			print("PROPAIM: " + ", ".join(results))
+			get_tree().paused = true
+		"emberfall":  # Stage 2 at boss time: the Ember Tyrant calling meteors and leaving lava
+			Meta.stages_cleared["meadow"] = 1
+			Meta.selected_stage = "emberfall"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			w.time = GameData.RUN_LENGTH - 0.5
+			await get_tree().create_timer(1.2).timeout
+			w.boss.position = w.player.position + Vector2(260, -40)
+			w.boss._meteors()
+			for i in 6:
+				w.spawn_hazard(w.player.position + Vector2(-220 + i * 30, 120 + i * 8), 34.0, 0.0, 0.0, 16.0, 3.0)
+			await get_tree().create_timer(0.6).timeout
+			get_tree().paused = true
+		"powerups":  # one of each power-up nearby, one of each far away (for edge arrows)
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			var pp: Vector2 = w.player.position
+			var i := 0
+			for id in GameData.POWERUPS:
+				w.spawn_powerup(pp + Vector2.from_angle(i * TAU / 5.0 + 0.3) * 900.0, id)
+				w.spawn_powerup(pp + Vector2(-140 + i * 70, 170), id)
+				i += 1
+			w.spawn_pickup("chest", pp + Vector2(-250, 600), 1)
+			for k in 3:
+				w.spawn_prop(["crate", "urn", "cluster"][k], pp + Vector2(-260 + k * 70, -150))
+			w.player.apply_powerup("berserk")
+			w.player.apply_powerup("swift")
+			w.player.apply_powerup("shield")
+			await get_tree().process_frame
+			get_tree().paused = true
+		"event":  # event <type> <far|notice|active|reward>: a map event at each step
+			var type_id: String = "ritual"
+			var phase: String = "notice"
+			for a in args:
+				if GameData.EVENTS.has(a):
+					type_id = a
+				if a in ["far", "notice", "active", "reward"]:
+					phase = a
+			Meta.selected_hero = "vixen"
+			Meta.heroes["vixen"] = 1
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			w.events.next_t = 1e9
+			w.player.xp_next = 1e9
+			w.time = 150.0
+			var pp: Vector2 = w.player.position
+			match phase:
+				"far":
+					w.events.spawn_event(type_id, pp + Vector2(1100, -500))
+					await get_tree().create_timer(0.3).timeout
+				"notice":
+					var s = w.events.spawn_event(type_id, pp + Vector2(0, -1))
+					s.position = pp + Vector2(0, -(s.radius + GameData.EVENT_START_PAD + 60.0))
+					await get_tree().create_timer(0.4).timeout
+				"active":
+					var s = w.events.spawn_event(type_id, pp + Vector2(40, -40))
+					await get_tree().create_timer(2.5).timeout
+					if type_id == "ritual":
+						s.progress = 14
+					if type_id == "champions":  # bring them into view for a close look
+						for i in s.members.size():
+							s.members[i].position = w.player.position + Vector2.from_angle(PI * 0.15 + i * TAU / 3.0) * 170.0
+					w.player.hp = w.player.max_hp
+				"reward":
+					var sw = w.player.start_weapon()
+					sw.add_event_trait("ev_trick")
+					w.spawn_pickup("event_chest", pp + Vector2(4, 0), 1)
+			await get_tree().create_timer(0.2).timeout
+			if phase != "reward":
+				get_tree().paused = true
+		"pause":
+			main.start_run()
+			await get_tree().process_frame
+			main.current.hud.show_pause()
+		"levelup", "trait":
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			var demo := "rifle" if not w.player.weapons.has("rifle") else "shotgun"
+			w.player.add_weapon(demo)
+			w.player.weapons[demo].level = 2
+			w.player.weapons[demo].add_trait(GameData.trait_choices(demo, 3)[0]["id"])
+			w.player.weapons[demo].level = 5
+			var opts := [{"kind": "trait", "id": demo, "level": 6}, {"kind": "generic", "id": "crit_chance", "tier": 1}, {"kind": "generic", "id": "toughness", "tier": 3}]
+			if "commons" in args:
+				opts = [{"kind": "generic", "id": "might", "tier": 0}, {"kind": "generic", "id": "proj_speed", "tier": 2}, {"kind": "passive", "id": "power", "level": 1}]
+			if "longdesc" in args:  # the longest descriptions: new guns, and Riot Shield's last trait fork
+				opts = [{"kind": "weapon", "id": "riot_shield", "level": 1}, {"kind": "weapon", "id": "launcher", "level": 1}, {"kind": "weapon", "id": "rifle", "level": 1}]
+				if screen == "trait":
+					opts[0] = {"kind": "trait", "id": "riot_shield", "level": 15}
+			if screen == "trait":
+				w.hud.show_trait_choice(opts[0], opts)
+			else:
+				w.hud.show_level_up(opts)
+		"town":  # town [lv2|lv3|mixed] [focus <id>] [open <id>]: Haven, levels sandboxed
+			for a in args:
+				if a in ["lv1", "lv2", "lv3"]:
+					for bid in GameData.BASE_BUILDINGS:
+						Meta.base_levels[bid] = int(a.substr(2))
+			if "mixed" in args:
+				var lvs := [1, 2, 3, 2, 3]
+				var i := 0
+				for bid in GameData.BASE_BUILDINGS:
+					Meta.base_levels[bid] = lvs[i % lvs.size()]
+					i += 1
+			main.show_town()
+			await get_tree().process_frame
+			await get_tree().process_frame
+			var fi := args.find("focus")
+			if fi >= 0:
+				main.current.buildings[args[fi + 1]].grab_focus()
+			var oi := args.find("open")
+			if oi >= 0:
+				main.current._open_building(args[oi + 1])
+		_:
+			main.show_menu()
+	await get_tree().process_frame
+	if screen == "gacha" and "starlight" in args:  # full hero meter, Starlight banner selected
+		Meta.starlight["hero"] = GameData.STARLIGHT_MAX
+		main.current._select_category("hero")
+		main.current._select_banner("starlight")
+	if screen == "gacha" and "pull" in args:
+		var bid := "hero_common"
+		for a in args:
+			if GameData.BANNERS.has(a):
+				bid = a
+		var b: Dictionary = GameData.BANNERS[bid]
+		Meta.add_currency(b["currency"], int(b["cost10"]))
+		main.current._select_category(b["pool"])
+		main.current._select_banner(bid)
+		main.current._do_pull(10)
+	await get_tree().create_timer(1.5).timeout  # let reveal animations finish
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	img.save_png(out)
+	print("Saved %s (%dx%d)" % [out, img.get_width(), img.get_height()])
+	Meta.end_test_sandbox()
+	get_tree().quit()

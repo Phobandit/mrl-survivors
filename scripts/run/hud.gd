@@ -1,0 +1,625 @@
+extends CanvasLayer
+## In-run HUD plus the modal level-up, pause and results panels.
+## Runs while the tree is paused so the modals stay interactive.
+
+const UI = preload("res://scripts/ui/ui.gd")
+const Indicators = preload("res://scripts/run/offscreen_indicators.gd")
+const DodgeMeter = preload("res://scripts/run/dodge_meter.gd")
+const WeaponIcon = preload("res://scripts/ui/weapon_icon.gd")
+const NOTICE_TIME := 5.5  # seconds the event summary popup stays up
+
+var world
+var root: Control
+var xp_bar: ProgressBar
+var level_label: Label
+var time_label: Label
+var kills_label: Label
+var crystal_label: Label
+var buff_label: Label
+var build_label: Label
+var banner: Label
+var banner_time := 0.0
+var boss_box: VBoxContainer
+var boss_bar: ProgressBar
+var boss_name: Label
+var event_box: VBoxContainer   # tracker for the running event (top center)
+var event_title: Label
+var event_bar: ProgressBar
+var event_info: Label
+var event_fill: StyleBoxFlat
+var notice: PanelContainer     # popup summarizing an event's task when you get close
+var notice_time := 0.0
+var modal: Control
+var mode := ""  # "", "level", "pause", "end"
+var option_actions: Array = []
+var trait_back: Callable
+
+
+func setup(w) -> void:
+	world = w
+	layer = 10
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+	root = Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root)
+
+	xp_bar = ProgressBar.new()
+	xp_bar.show_percentage = false
+	xp_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	xp_bar.offset_bottom = 14
+	xp_bar.add_theme_stylebox_override("background", UI.style(Color(0, 0, 0, 0.65), Color(0, 0, 0, 0), 0, 0, 0.0))
+	xp_bar.add_theme_stylebox_override("fill", UI.style(Color("4fa8ff"), Color(0, 0, 0, 0), 0, 0, 0.0))
+	xp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(xp_bar)
+
+	level_label = UI.label("", 22, UI.GOLD, HORIZONTAL_ALIGNMENT_LEFT, 5)
+	level_label.position = Vector2(14, 20)
+	root.add_child(level_label)
+
+	time_label = UI.label("", 30, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 6)
+	time_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	time_label.offset_left = -120
+	time_label.offset_right = 120
+	time_label.offset_top = 18
+	time_label.offset_bottom = 60
+	root.add_child(time_label)
+
+	var right := UI.vbox(2)
+	right.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	right.offset_left = -260
+	right.offset_right = -14
+	right.offset_top = 20
+	right.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(right)
+	kills_label = UI.label("", 18, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 5)
+	crystal_label = UI.label("", 18, Color("ff8ee6"), HORIZONTAL_ALIGNMENT_RIGHT, 5)
+	right.add_child(kills_label)
+	right.add_child(crystal_label)
+	buff_label = UI.label("", 16, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 5)
+	right.add_child(buff_label)
+
+	var indicators = Indicators.new()
+	indicators.world = world
+	root.add_child(indicators)
+
+	build_label = UI.label("", 14, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT, 4)
+	build_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	build_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	build_label.offset_left = 14
+	build_label.offset_right = 560
+	build_label.offset_top = -260
+	build_label.offset_bottom = -12
+	build_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	root.add_child(build_label)
+
+	# Dodge cooldown, bottom-right (the build list uses the bottom-left)
+	var dodge := DodgeMeter.new()
+	dodge.world = world
+	dodge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	dodge.offset_left = -96
+	dodge.offset_right = -20
+	dodge.offset_top = -106
+	dodge.offset_bottom = -14
+	root.add_child(dodge)
+
+	banner = UI.label("", 28, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 6)
+	banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	banner.offset_left = -400
+	banner.offset_right = 400
+	banner.offset_top = 130
+	banner.offset_bottom = 170
+	banner.modulate.a = 0.0
+	root.add_child(banner)
+
+	boss_box = UI.vbox(2)
+	boss_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	boss_box.offset_left = -280
+	boss_box.offset_right = 280
+	boss_box.offset_top = 62
+	boss_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boss_box.visible = false
+	root.add_child(boss_box)
+	boss_name = UI.label("", 18, Color("e0b3ff"), HORIZONTAL_ALIGNMENT_CENTER, 5)
+	boss_box.add_child(boss_name)
+	boss_bar = ProgressBar.new()
+	boss_bar.show_percentage = false
+	boss_bar.custom_minimum_size = Vector2(560, 16)
+	boss_bar.add_theme_stylebox_override("background", UI.style(Color(0, 0, 0, 0.7), Color("ffd36b"), 4, 2, 0.0))
+	boss_bar.add_theme_stylebox_override("fill", UI.style(Color("b0303a"), Color(0, 0, 0, 0), 4, 0, 0.0))
+	boss_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boss_box.add_child(boss_bar)
+
+	# Running event: name and time left, a progress bar, and what's left to do
+	event_box = UI.vbox(2)
+	event_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	event_box.offset_left = -230
+	event_box.offset_right = 230
+	event_box.offset_top = 62
+	event_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	event_box.visible = false
+	root.add_child(event_box)
+	event_title = UI.label("", 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 5)
+	event_box.add_child(event_title)
+	event_bar = ProgressBar.new()
+	event_bar.show_percentage = false
+	event_bar.custom_minimum_size = Vector2(460, 12)
+	event_bar.add_theme_stylebox_override("background", UI.style(Color(0, 0, 0, 0.7), Color(1, 1, 1, 0.25), 4, 1, 0.0))
+	event_fill = UI.style(Color.WHITE, Color(0, 0, 0, 0), 4, 0, 0.0)
+	event_bar.add_theme_stylebox_override("fill", event_fill)
+	event_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	event_box.add_child(event_bar)
+	event_info = UI.label("", 14, Color(0.88, 0.9, 0.97), HORIZONTAL_ALIGNMENT_CENTER, 4)
+	event_box.add_child(event_info)
+
+
+func show_boss_bar(boss_title: String) -> void:
+	boss_name.text = boss_title
+	boss_box.visible = true
+	time_label.add_theme_color_override("font_color", Color("ff6b6b"))
+
+
+func _process(delta: float) -> void:
+	if world == null or world.player == null:
+		return
+	var p = world.player
+	xp_bar.value = p.xp / p.xp_next * 100.0
+	level_label.text = "LV %d" % p.level
+	time_label.text = UI.fmt_time(world.time)
+	kills_label.text = "Kills  %d" % world.kills
+	crystal_label.text = "Crystals  %d" % world.crystals_found
+	build_label.text = _build_text(p)
+	var buff_lines: PackedStringArray = []
+	for bid in p.buffs:
+		buff_lines.append("%s  %ds" % [GameData.POWERUPS[bid]["name"], ceili(p.buffs[bid])])
+	if p.shield > 0.0:
+		buff_lines.append("Shield  %d" % ceili(p.shield))
+	for tid in world.tokens_found:
+		buff_lines.append(GameData.currency_text(tid, world.tokens_found[tid]))
+	buff_label.text = "\n".join(buff_lines)
+	if boss_box.visible and world.boss != null:
+		var b = world.boss
+		boss_bar.value = clampf(b.hp / b.max_hp, 0.0, 1.0) * 100.0
+		boss_name.text = "%s%s" % [world.boss_def["name"], "  -  ENRAGED" if b.enraged else ""]
+		if world.boss_defeated:
+			boss_box.visible = false
+	if banner_time > 0.0:
+		banner_time -= delta
+		banner.modulate.a = clampf(banner_time, 0.0, 1.0)
+	_update_event_box()
+	if notice != null:
+		notice_time -= delta
+		notice.modulate.a = clampf(notice_time, 0.0, 1.0)
+		if notice_time <= 0.0:
+			notice.queue_free()
+			notice = null
+
+
+func _update_event_box() -> void:
+	var s = world.events.live_site() if world.events != null else null
+	event_box.visible = s != null and s.state == "active" and not boss_box.visible
+	if not event_box.visible:
+		return
+	event_title.text = "%s   %ds" % [s.title(), ceili(maxf(0.0, s.time_left))]
+	event_title.add_theme_color_override("font_color", s.color.lightened(0.2))
+	event_fill.bg_color = s.color
+	event_bar.value = s.progress_ratio() * 100.0
+	event_info.text = s.progress_text()
+
+
+## Popup with the event's name and task, shown when you first get close to it.
+func show_event_notice(site) -> void:
+	if notice != null:
+		notice.queue_free()
+	var col: Color = site.color
+	notice = PanelContainer.new()
+	notice.add_theme_stylebox_override("panel", UI.style(Color(0.05, 0.05, 0.09, 0.88), col, 10, 2, 14.0))
+	notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	notice.offset_left = -260
+	notice.offset_right = 260
+	notice.offset_top = 180
+	notice.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(notice)
+	var v := UI.vbox(4)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notice.add_child(v)
+	v.add_child(UI.label("EVENT:  " + site.title().to_upper(), 24, col.lightened(0.15), HORIZONTAL_ALIGNMENT_CENTER, 4))
+	var task := UI.wrap_label(site.task_text(), 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	task.custom_minimum_size.x = 490
+	v.add_child(task)
+	var hint := "%s   Time limit %ds.   Reward: an Event Chest." % [site.def["start_hint"] if site.state == "idle" else "It has begun!", roundi(float(site.def["time"]))]
+	var hint_label := UI.wrap_label(hint, 14, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	hint_label.custom_minimum_size.x = 490
+	v.add_child(hint_label)
+	notice_time = NOTICE_TIME
+	Sfx.play("trait")
+
+
+func _build_text(p) -> String:
+	var lines: PackedStringArray = []
+	for wid in p.weapons:
+		var w = p.weapons[wid]
+		var line := "%s  Lv%d" % [GameData.WEAPONS[wid]["name"], w.level]
+		if not w.traits.is_empty():
+			var names: PackedStringArray = []
+			for t in w.traits:
+				names.append(GameData.find_trait(wid, t)["name"])
+			line += "   [%s]" % ", ".join(names)
+		if not w.event_traits.is_empty():
+			var evn: PackedStringArray = []
+			for t in w.event_traits:
+				evn.append(GameData.find_event_trait(wid, t)["name"])
+			line += "   Event: %s" % ", ".join(evn)
+		lines.append(line)
+	for pid in p.passives:
+		lines.append("%s  Lv%d" % [GameData.PASSIVES[pid]["name"], p.passives[pid]])
+	if not p.generic_taken.is_empty():
+		var parts: PackedStringArray = []
+		for gid in p.generic_taken:
+			parts.append("%s x%d" % [GameData.GENERIC_TRAITS[gid]["name"], p.generic_taken[gid]])
+		lines.append("Traits:  " + ", ".join(parts))
+	return "\n".join(lines)
+
+
+func show_banner(text: String, sound: String = "") -> void:
+	if sound != "":
+		Sfx.play(sound)
+	banner.text = text
+	banner_time = 3.0
+	banner.modulate.a = 1.0
+
+
+# --- Modals ------------------------------------------------------------------------
+
+## Space is both Dodge and "confirm", so for a moment after a menu pops up, ignore confirm
+## presses: a dodge pressed as a level-up appears can't pick an upgrade by accident.
+const CONFIRM_GRACE_MS := 400
+var modal_opened_ms := 0
+
+
+func _input(event: InputEvent) -> void:
+	if modal == null or Time.get_ticks_msec() - modal_opened_ms > CONFIRM_GRACE_MS:
+		return
+	if event.is_action("ui_accept") or event.is_action("dodge"):
+		get_viewport().set_input_as_handled()
+
+
+func _open_modal(dim: float = 0.6) -> VBoxContainer:
+	_close_modal()
+	modal_opened_ms = Time.get_ticks_msec()
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, dim)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(shade)
+	modal = shade
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.add_child(center)
+	var panel := UI.panel()
+	center.add_child(panel)
+	var v := UI.vbox(14)
+	panel.add_child(v)
+	return v
+
+
+func _close_modal() -> void:
+	if modal:
+		modal.queue_free()
+		modal = null
+	mode = ""
+	option_actions.clear()
+
+
+func show_level_up(options: Array) -> void:
+	var from_trait := mode == "trait"  # coming back from the trait screen isn't a new level
+	var v := _open_modal(0.5)
+	if not from_trait:
+		Sfx.play("level_up")
+	mode = "level"
+	v.add_child(UI.label("LEVEL UP!", 40, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 4))
+	v.add_child(UI.label("Choose an upgrade   (keys 1-%d)" % options.size(), 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	var first: Button = null
+	for i in options.size():
+		var b := _option_button(options[i], i, options)
+		v.add_child(b)
+		if first == null:
+			first = b
+	first.call_deferred("grab_focus")
+
+
+func _option_button(o: Dictionary, index: int, all_options: Array) -> Button:
+	var info := _describe_option(o)
+	var b := UI.button("", 18, info[3])
+	b.custom_minimum_size = Vector2(540, 82)
+	var inner := UI.vbox(4)
+	inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	inner.offset_left = 18
+	inner.offset_right = -18
+	inner.offset_top = 10
+	inner.offset_bottom = -10
+	inner.alignment = BoxContainer.ALIGNMENT_CENTER
+	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(inner)
+	var row := UI.hbox()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	inner.add_child(row)
+	var title := UI.label("%d.  %s" % [index + 1, info[0]], 21)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(title)
+	row.add_child(UI.label(info[1], 15, UI.GOLD))
+	var desc := UI.wrap_label(info[2], 15, Color(0.82, 0.86, 0.96))
+	desc.custom_minimum_size.x = b.custom_minimum_size.x - 36.0
+	inner.add_child(desc)
+	_fit_height(b, inner, 20.0)
+	var action := func():
+		if o["kind"] == "trait":
+			show_trait_choice(o, all_options)
+		else:
+			_choose(o)
+	b.pressed.connect(action)
+	option_actions.append(action)
+	return b
+
+
+## Buttons don't grow to fit their children, so grow the card whenever its content (wrapped
+## description text) needs more height than the card's minimum. pad = top + bottom margins.
+func _fit_height(b: Button, inner: Control, pad: float) -> void:
+	var base := b.custom_minimum_size.y
+	var fit := func():
+		b.custom_minimum_size.y = maxf(base, inner.get_combined_minimum_size().y + pad)
+	inner.minimum_size_changed.connect(fit)
+	fit.call()
+
+
+func _describe_option(o: Dictionary) -> Array:
+	match o["kind"]:
+		"weapon":
+			var w: Dictionary = GameData.WEAPONS[o["id"]]
+			var lv: int = o["level"]
+			if lv == 1:
+				return [w["name"], "NEW WEAPON", w["desc"], Color("3a6fd8")]
+			return [w["name"], "LEVEL %d" % lv, GameData.describe_step(o["id"], GameData.step_for_level(o["id"], lv)), Color("3a6fd8")]
+		"trait":
+			var tw: Dictionary = GameData.WEAPONS[o["id"]]
+			var choices: Array = GameData.trait_choices(o["id"], o["level"])
+			return [tw["name"], "WEAPON TRAIT  -  LV %d" % o["level"], "Choose:  %s  or  %s" % [choices[0]["name"], choices[1]["name"]], Color("c08a2b")]
+		"passive":
+			var pdef: Dictionary = GameData.PASSIVES[o["id"]]
+			var plv: int = o["level"]
+			return [pdef["name"], "NEW" if plv == 1 else "LEVEL %d" % plv, GameData.describe_mods(pdef["mod"]), Color("2f9e6a")]
+		"generic":
+			var g: Dictionary = GameData.GENERIC_TRAITS[o["id"]]
+			var tier: int = o["tier"]
+			return [g["name"], "%s TRAIT" % GameData.GENERIC_TIER_NAMES[tier].to_upper(), GameData.describe_mods(g["tiers"][tier]), GameData.GENERIC_TIER_COLORS[tier]]
+		"heal":
+			return ["Hearty Meal", "", "Restore 30% HP", Color("c0453b")]
+		"crystals":
+			return ["Crystal Cache", "", "+15 crystals", Color("b04fa0")]
+	return ["?", "", "", Color.GRAY]
+
+
+func _choose(o: Dictionary) -> void:
+	if mode != "level":
+		return
+	_close_modal()
+	world.choose_upgrade(o)
+
+
+## Second step of a "Weapon Trait" pick: choose one of the two traits for this tier.
+func show_trait_choice(o: Dictionary, all_options: Array) -> void:
+	var v := _open_modal(0.55)
+	mode = "trait"
+	var wid: String = o["id"]
+	var lv: int = o["level"]
+	var w: Dictionary = GameData.WEAPONS[wid]
+	v.add_child(UI.label("WEAPON TRAIT", 40, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 4))
+	v.add_child(UI.label("%s reaches level %d.  Choose one  (keys 1-2)  -  this choice is permanent." % [w["name"], lv], 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	var weapon_node = world.player.weapons.get(wid)
+	if weapon_node != null and not weapon_node.traits.is_empty():
+		var owned: PackedStringArray = []
+		for t in weapon_node.traits:
+			owned.append(GameData.find_trait(wid, t)["name"])
+		v.add_child(UI.label("Current traits:  %s" % ", ".join(owned), 14, Color("9fe8a0"), HORIZONTAL_ALIGNMENT_CENTER))
+	var row := UI.hbox(18)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	var choices: Array = GameData.trait_choices(wid, lv)
+	var first: Button = null
+	for i in choices.size():
+		var t: Dictionary = choices[i]
+		var b := UI.button("", 18, Color("c08a2b"))
+		b.custom_minimum_size = Vector2(320, 210)
+		var inner := UI.vbox(10)
+		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		inner.offset_left = 20
+		inner.offset_right = -20
+		inner.offset_top = 16
+		inner.offset_bottom = -16
+		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(inner)
+		inner.add_child(UI.label("%d" % (i + 1), 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+		inner.add_child(UI.label(t["name"], 26, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 3))
+		var desc := UI.wrap_label(t["desc"], 17, Color(0.88, 0.9, 0.97), HORIZONTAL_ALIGNMENT_CENTER)
+		desc.custom_minimum_size.x = b.custom_minimum_size.x - 40.0
+		inner.add_child(desc)
+		_fit_height(b, inner, 32.0)
+		var action := func():
+			if mode != "trait":
+				return
+			_close_modal()
+			Sfx.play("trait")
+			world.choose_upgrade({"kind": "weapon", "id": wid, "trait": t["id"]})
+		b.pressed.connect(action)
+		option_actions.append(action)
+		row.add_child(b)
+		if first == null:
+			first = b
+	var back := UI.button("Back to upgrades  (Esc)", 16, Color("555c78"))
+	back.custom_minimum_size = Vector2(260, 40)
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	trait_back = func(): show_level_up(all_options)
+	back.pressed.connect(trait_back)
+	v.add_child(back)
+	first.call_deferred("grab_focus")
+
+
+## Event Chest: shows the event trait it holds (for one of your guns), then claims it.
+func show_event_reward(r: Dictionary) -> void:
+	var v := _open_modal(0.6)
+	mode = "reward"
+	Sfx.play("level_up")
+	var col: Color = GameData.EVENT_TRAIT_COLOR
+	var wid: String = r["weapon"]
+	var t: Dictionary = r["trait"]
+	v.add_child(UI.label("EVENT CHEST", 40, col, HORIZONTAL_ALIGNMENT_CENTER, 4))
+	v.add_child(UI.label("A new event trait for your %s" % GameData.WEAPONS[wid]["name"], 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UI.style(col.darkened(0.8), col, 12, 2, 18.0))
+	card.custom_minimum_size.x = 520
+	v.add_child(card)
+	var row := UI.hbox(18)
+	card.add_child(row)
+	var icon := WeaponIcon.new()
+	icon.weapon_id = wid
+	icon.custom_minimum_size = Vector2(84, 84)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(icon)
+	var text := UI.vbox(6)
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(text)
+	text.add_child(UI.label(t["name"], 28, col.lightened(0.3), HORIZONTAL_ALIGNMENT_LEFT, 3))
+	var desc := UI.wrap_label(t["desc"], 17, Color(0.9, 0.92, 0.98))
+	desc.custom_minimum_size.x = 360
+	text.add_child(desc)
+	var w = world.player.weapons.get(wid)
+	if w != null and not w.event_traits.is_empty():
+		var owned: PackedStringArray = []
+		for id in w.event_traits:
+			owned.append(GameData.find_event_trait(wid, id)["name"])
+		v.add_child(UI.label("%s event traits so far:  %s" % [GameData.WEAPONS[wid]["name"], ", ".join(owned)], 14, Color("9fe8a0"), HORIZONTAL_ALIGNMENT_CENTER))
+	var claim := UI.button("Claim", 20, col.darkened(0.25))
+	claim.custom_minimum_size = Vector2(260, 46)
+	claim.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var action := func():
+		if mode != "reward":
+			return
+		_close_modal()
+		Sfx.play("trait")
+		world.claim_event_reward()
+	claim.pressed.connect(action)
+	option_actions.append(action)
+	v.add_child(claim)
+	claim.call_deferred("grab_focus")
+
+
+func show_pause() -> void:
+	var v := _open_modal(0.6)
+	mode = "pause"
+	get_tree().paused = true
+	v.add_child(UI.label("PAUSED", 40, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 4))
+	v.add_child(UI.label("Time %s    Kills %d    Level %d" % [UI.fmt_time(world.time), world.kills, world.player.level], 17, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UI.label("Crystals if you leave now: %d" % world.compute_reward(false), 17, Color("ff8ee6"), HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(_stats_grid(world.player))
+	var resume := UI.button("Resume", 20, Color("3a6fd8"))
+	resume.custom_minimum_size.x = 320
+	resume.pressed.connect(_resume)
+	v.add_child(resume)
+	v.add_child(UI.volume_row())
+	var leave := UI.button("Abandon Run (keep crystals)", 18, Color("a04040"))
+	leave.pressed.connect(func():
+		_close_modal()
+		world.abandon_run())
+	v.add_child(leave)
+	resume.call_deferred("grab_focus")
+
+
+## Current character stats (everything from rank, relics, passives and traits combined).
+func _stats_grid(p) -> GridContainer:
+	var s: Dictionary = p.stats
+	var rows := [
+		["Max HP", "%d" % roundi(p.max_hp)],
+		["Damage", "%+d%%" % roundi((s["might"] - 1.0) * 100.0)],
+		["Damage per hit", "%+d" % roundi(s["flat_damage"])],
+		["Crit chance", "%d%%" % roundi(s["crit_chance"] * 100.0)],
+		["Crit damage", "x%.2f" % s["crit_damage"]],
+		["Cooldown", "%d%%" % roundi(s["cooldown"] * 100.0)],
+		["Area", "%d%%" % roundi(s["area"] * 100.0)],
+		["Projectile speed", "%d%%" % roundi(s["proj_speed"] * 100.0)],
+		["Move speed", "%d" % roundi(s["speed"])],
+		["Pickup radius", "%d" % roundi(s["magnet"])],
+		["Armor", "%.1f" % s["armor"]],
+		["Regen", "%.2f/s" % s["regen"]],
+	]
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 2)
+	for r in rows:
+		grid.add_child(UI.label(r[0], 14, UI.MUTED))
+		grid.add_child(UI.label(r[1], 14, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT))
+	return grid
+
+
+func _resume() -> void:
+	_close_modal()
+	get_tree().paused = false
+
+
+func show_end(victory: bool, reward: int) -> void:
+	var v := _open_modal(0.75)
+	mode = "end"
+	Sfx.play("victory" if victory else "defeat")
+	v.add_child(UI.label("VICTORY!" if victory else "DEFEATED", 48, UI.GOLD if victory else Color("ff6b6b"), HORIZONTAL_ALIGNMENT_CENTER, 5))
+	var subtitle := "The horde overwhelmed you."
+	if victory:
+		subtitle = "You vanquished %s and conquered %s." % [world.boss_def["name"], world.stage["name"]]
+	elif world.boss_spawned:
+		subtitle = "%s claims another soul." % world.boss_def["name"]
+	v.add_child(UI.label(subtitle, 17, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	# First clear of a stage: announce what it unlocked.
+	if victory and int(Meta.stages_cleared.get(world.stage_id, 0)) == 1:
+		for sid in GameData.STAGE_ORDER:
+			if GameData.STAGES[sid]["unlock"] == world.stage_id:
+				v.add_child(UI.label("New stage unlocked: %s!" % GameData.STAGES[sid]["name"], 22, GameData.STAGES[sid]["accent"], HORIZONTAL_ALIGNMENT_CENTER, 4))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 40)
+	grid.add_theme_constant_override("v_separation", 6)
+	v.add_child(grid)
+	for row in [["Time survived", UI.fmt_time(world.time)], ["Enemies defeated", str(world.kills)], ["Level reached", str(world.player.level)], ["Crystals found", str(world.crystals_found)], ["Events cleared", "%d / %d" % [world.events.stats["completed"], world.events.stats["spawned"]]]]:
+		grid.add_child(UI.label(row[0], 18, UI.MUTED))
+		grid.add_child(UI.label(row[1], 18, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT))
+	v.add_child(UI.label("+%d crystals earned" % reward, 28, Color("ff8ee6"), HORIZONTAL_ALIGNMENT_CENTER, 4))
+	if not world.tokens_found.is_empty():
+		var earned := UI.hbox(18)
+		earned.alignment = BoxContainer.ALIGNMENT_CENTER
+		for id in world.tokens_found:
+			earned.add_child(UI.currency_chip(id, "+" + GameData.currency_text(id, world.tokens_found[id]), 18))
+		v.add_child(earned)
+	var wallet := UI.wallet(15)
+	wallet.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(wallet)
+	var back := UI.button("Return to Menu", 20, Color("3a6fd8"))
+	back.custom_minimum_size.x = 340
+	back.pressed.connect(func(): world.main.show_menu())
+	v.add_child(back)
+	back.call_deferred("grab_focus")
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		if mode == "":
+			show_pause()
+		elif mode == "pause":
+			_resume()
+		elif mode == "trait":
+			trait_back.call()
+		get_viewport().set_input_as_handled()
+	elif (mode == "level" or mode == "trait" or mode == "reward") and event is InputEventKey and event.pressed and not event.echo:
+		var idx: int = event.keycode - KEY_1
+		if idx >= 0 and idx < option_actions.size():
+			option_actions[idx].call()
+			get_viewport().set_input_as_handled()
