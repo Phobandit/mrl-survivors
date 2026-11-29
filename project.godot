@@ -21,6 +21,7 @@ config/windows_native_icon="res://icon.ico"
 GameData="*res://scripts/autoload/game_data.gd"
 Meta="*res://scripts/autoload/meta.gd"
 Sfx="*res://scripts/autoload/sfx.gd"
+Loc="*res://scripts/autoload/loc.gd"
 
 [display]
 
@@ -28,6 +29,11 @@ window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+
+[internationalization]
+
+locale/translations=PackedStringArray("res://locale/strings.zh_CN.translation")
+locale/fallback="en"
 
 [physics]
 

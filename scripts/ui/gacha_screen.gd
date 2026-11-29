@@ -158,7 +158,7 @@ func _select_category(c: String) -> void:
 
 func _rates_text(b: Dictionary) -> String:
 	var r: Array = b["rates"]
-	return "SSR %s   SR %s   R %s" % [_pct(r[2]), _pct(r[1]), _pct(r[0])]
+	return Loc.t("SSR %s   SR %s   R %s") % [_pct(r[2]), _pct(r[1]), _pct(r[0])]
 
 
 func _pct(v: float) -> String:
@@ -183,8 +183,8 @@ func _banner_card(id: String) -> Button:
 	v.add_child(UI.label(b["name"], 19, Color.WHITE))
 	v.add_child(UI.label(_rates_text(b), 14, Color(0.85, 0.87, 0.95)))
 	var cur: String = b["currency"]
-	v.add_child(UI.currency_chip(cur, "%s per summon" % GameData.currency_text(cur, b["cost"]), 14))
-	v.add_child(UI.label("You have %d" % Meta.currency(cur), 13, UI.MUTED))
+	v.add_child(UI.currency_chip(cur, Loc.t("%s per summon") % GameData.currency_text(cur, b["cost"]), 14))
+	v.add_child(UI.label(Loc.t("You have %d") % Meta.currency(cur), 13, UI.MUTED))
 	return btn
 
 
@@ -218,7 +218,7 @@ func _starlight_card() -> Button:
 	star_status = UI.label("", 13, UI.MUTED)
 	v.add_child(star_status)
 	var f: Array = GameData.STARLIGHT_FILL
-	v.add_child(UI.label("Maxed duplicates fill it:  R +%d  SR +%d  SSR +%d" % [f[0], f[1], f[2]], 12, Color(0.75, 0.72, 0.6)))
+	v.add_child(UI.label(Loc.t("Maxed duplicates fill it:  R +%d  SR +%d  SSR +%d") % [f[0], f[1], f[2]], 12, Color(0.75, 0.72, 0.6)))
 	star_card = btn
 	_show_meter(Meta.starlight_value(category))
 	return btn
@@ -237,7 +237,7 @@ func _show_meter(value: float) -> void:
 		star_status.text = "Full: every SSR maxed, waiting for new ones"
 		star_status.add_theme_color_override("font_color", UI.MUTED)
 	else:
-		star_status.text = "%d more to fill" % (GameData.STARLIGHT_MAX - roundi(value))
+		star_status.text = Loc.t("%d more to fill") % (GameData.STARLIGHT_MAX - roundi(value))
 		star_status.add_theme_color_override("font_color", UI.MUTED)
 	# A full, openable meter pulses so it can't be missed (animated in _process).
 	star_pulsing = full and not pool.is_empty()
@@ -293,7 +293,7 @@ func _refresh() -> void:
 	for k in banner_buttons:  # keep "You have N" current on the banner cards
 		var card: Button = banner_buttons[k]
 		var lbl: Label = card.get_child(0).get_child(3)
-		lbl.text = "You have %d" % Meta.currency(GameData.BANNERS[k]["currency"])
+		lbl.text = Loc.t("You have %d") % Meta.currency(GameData.BANNERS[k]["currency"])
 	for c in info.get_children():
 		c.queue_free()
 	if banner_id == "starlight":
@@ -315,34 +315,34 @@ func _refresh() -> void:
 		_refresh_equipment_info(b, g)
 	else:
 		_refresh_collection_info(b, g)
-	pull1.text = "Summon x1   -   %s" % GameData.currency_text(cur, b["cost"])
-	pull10.text = "Summon x10   -   %s" % GameData.currency_text(cur, b["cost10"])
+	pull1.text = Loc.t("Summon x1   -   %s") % GameData.currency_text(cur, b["cost"])
+	pull10.text = Loc.t("Summon x10   -   %s") % GameData.currency_text(cur, b["cost10"])
 	pull1.disabled = not Meta.can_pull(banner_id, 1)
 	pull10.disabled = not Meta.can_pull(banner_id, 10)
 	if Meta.pull_blocked(banner_id, 1) or Meta.pull_blocked(banner_id, 10):
 		hint.visible = true
-		hint.text = "Your inventory is full (%d / %d). Salvage items in the Armory to make room." % [Meta.gear.size(), GameData.EQUIP_INVENTORY_CAP] if Meta.pull_blocked(banner_id, 1) else "Not enough room for 10 items: salvage some in the Armory."
+		hint.text = Loc.t("Your inventory is full (%d / %d). Salvage items in the Armory to make room.") % [Meta.gear.size(), GameData.EQUIP_INVENTORY_CAP] if Meta.pull_blocked(banner_id, 1) else "Not enough room for 10 items: salvage some in the Armory."
 
 
 func _refresh_equipment_info(_b: Dictionary, g: int) -> void:
-	info.add_child(UI.label("10x summon: at least one %s.    Each item's slot is random; its affixes are rolled." % ("SSR" if g == 2 else "SR or better"), 13, UI.GOLD))
+	info.add_child(UI.label(Loc.t("10x summon: at least one %s.    Each item's slot is random; its affixes are rolled.") % ("SSR" if g == 2 else Loc.t("SR or better")), 13, UI.GOLD))
 	info.add_child(UI.label("R: 2 affixes   SR: 3 affixes   SSR: 4 affixes, plus a unique effect on rings and necklaces", 13, UI.MUTED))
 	for ch in banner_list.get_children():
 		var lbl = ch.find_child("InvLabel", true, false)
 		if lbl != null:
-			lbl.text = "%d / %d items" % [Meta.gear.size(), GameData.EQUIP_INVENTORY_CAP]
+			lbl.text = Loc.t("%d / %d items") % [Meta.gear.size(), GameData.EQUIP_INVENTORY_CAP]
 			lbl.add_theme_color_override("font_color", Color("ff8a8a") if Meta.inventory_full() else UI.MUTED)
 
 
 func _refresh_collection_info(b: Dictionary, g: int) -> void:
-	info.add_child(UI.label("10x summon: at least one %s.    Maxed duplicates fill the Starlight meter (%d / %d)." % [
-		"SSR" if g == 2 else "SR or better", Meta.starlight_value(category), GameData.STARLIGHT_MAX], 13, UI.GOLD))
+	info.add_child(UI.label(Loc.t("10x summon: at least one %s.    Maxed duplicates fill the Starlight meter (%d / %d).") % [
+		"SSR" if g == 2 else Loc.t("SR or better"), Meta.starlight_value(category), GameData.STARLIGHT_MAX], 13, UI.GOLD))
 	var defs: Dictionary = GameData.HEROES if b["pool"] == "hero" else GameData.RELICS
 	var ssr_names: PackedStringArray = []
 	for id in defs:
 		if defs[id]["rarity"] == 2:
 			ssr_names.append(defs[id]["name"])
-	info.add_child(UI.label("SSR %s:  %s" % ["heroes" if b["pool"] == "hero" else "relics", ", ".join(ssr_names)], 13, UI.MUTED))
+	info.add_child(UI.label(Loc.t("SSR %s:  %s") % [Loc.t("heroes") if b["pool"] == "hero" else Loc.t("relics"), ", ".join(ssr_names)], 13, UI.MUTED))
 
 
 ## Right panel for the Starlight banner: the meter, what it can give, one free summon.
@@ -350,25 +350,25 @@ func _refresh_starlight() -> void:
 	var s: Dictionary = GameData.STARLIGHT[category]
 	var defs: Dictionary = GameData.HEROES if category == "hero" else GameData.RELICS
 	var store: Dictionary = Meta.heroes if category == "hero" else Meta.relics
-	var plural := "heroes" if category == "hero" else "relics"
+	var plural := Loc.t("heroes") if category == "hero" else Loc.t("relics")
 	info.add_child(UI.label(s["name"], 26, GameData.STARLIGHT_COLOR, HORIZONTAL_ALIGNMENT_LEFT, 4))
 	info.add_child(UI.wrap_label(s["desc"], 14, Color(0.85, 0.87, 0.95)))
 	info.add_child(UI.label("SSR 100%", 17, GameData.RARITY_COLORS[2]))
 	var value := Meta.starlight_value(category)
-	info.add_child(UI.label("Meter %d / %d.   Copies of items you've already maxed fill it; opening it empties it." % [value, GameData.STARLIGHT_MAX], 13, UI.GOLD))
+	info.add_child(UI.label(Loc.t("Meter %d / %d.   Copies of items you've already maxed fill it; opening it empties it.") % [value, GameData.STARLIGHT_MAX], 13, UI.GOLD))
 	var options: PackedStringArray = []
 	for id in defs:
 		if defs[id]["rarity"] == 2:
 			var copies := int(store.get(id, 0))
 			if copies >= GameData.max_copies(category):
-				options.append("%s (maxed)" % defs[id]["name"])
+				options.append(Loc.t("%s (maxed)") % defs[id]["name"])
 			elif copies == 0:
-				options.append("%s (new)" % defs[id]["name"])
+				options.append(Loc.t("%s (new)") % defs[id]["name"])
 			else:
 				options.append("%s (%d/%d)" % [defs[id]["name"], copies, GameData.max_copies(category)])
-	info.add_child(UI.label("Possible SSR %s:  %s" % [plural, ", ".join(options)], 13, UI.MUTED))
+	info.add_child(UI.label(Loc.t("Possible SSR %s:  %s") % [plural, ", ".join(options)], 13, UI.MUTED))
 	if Meta.starlight_pool(category).is_empty():
-		info.add_child(UI.label("Every SSR %s is maxed. The meter keeps its charge for new SSR %s." % [category, plural], 13, Color("ff8a8a")))
+		info.add_child(UI.label(Loc.t("Every SSR %s is maxed. The meter keeps its charge for new SSR %s.") % [category, plural], 13, Color("ff8a8a")))
 	pull10.visible = false
 	pull1.text = "Open Starlight Summon   -   Free"
 	pull1.disabled = not Meta.can_open_starlight(category)
@@ -440,17 +440,17 @@ func _make_card(r: Dictionary) -> Control:
 	var status := ""
 	var status_col := UI.MUTED
 	if r["refund"] > 0:
-		status = "Maxed  +%d" % r["refund"]
+		status = Loc.t("Maxed  +%d") % r["refund"]
 		status_col = Color("ff8ee6")
 	elif r["is_new"]:
 		status = "NEW!"
 		status_col = UI.GOLD
 	else:
-		status = "Copy %d/%d" % [r["copies"], GameData.max_copies(r["kind"])]
+		status = Loc.t("Copy %d/%d") % [r["copies"], GameData.max_copies(r["kind"])]
 		status_col = Color("9fe8a0")
 	v.add_child(UI.label(status, 13, status_col, HORIZONTAL_ALIGNMENT_CENTER))
 	if int(r.get("fill", 0)) > 0:
-		v.add_child(UI.label("+%d Starlight" % r["fill"], 12, GameData.STARLIGHT_COLOR, HORIZONTAL_ALIGNMENT_CENTER))
+		v.add_child(UI.label(Loc.t("+%d Starlight") % r["fill"], 12, GameData.STARLIGHT_COLOR, HORIZONTAL_ALIGNMENT_CENTER))
 	return card
 
 
@@ -484,7 +484,7 @@ func _show_relic_tooltip(card: Control, id: String) -> void:
 	names.alignment = BoxContainer.ALIGNMENT_CENTER
 	head.add_child(names)
 	names.add_child(UI.label(rd["name"], 20, col, HORIZONTAL_ALIGNMENT_LEFT, 3))
-	names.add_child(UI.label("%s relic   -   Owned %d / %d" % [GameData.RARITY_NAMES[rarity], copies, max_c], 13, UI.GOLD))
+	names.add_child(UI.label(Loc.t("%s relic   -   Owned %d / %d") % [GameData.RARITY_NAMES[rarity], copies, max_c], 13, UI.GOLD))
 	v.add_child(UI.wrap_label(rd["desc"], 13, Color(0.85, 0.87, 0.95)))
 	v.add_child(HSeparator.new())
 
@@ -495,8 +495,8 @@ func _show_relic_tooltip(card: Control, id: String) -> void:
 		rows.append(["Once owned", GameData.describe_mods(base)])
 	rows.append(["Current bonus", _relic_total(id, copies) if copies > 0 else "None"])
 	if copies >= max_c:
-		rows.append(["Next copy", "Maxed: refunds %d crystals" % GameData.OVERFLOW_REFUND[rarity]])
-	rows.append(["At %d copies" % max_c, _relic_total(id, max_c)])
+		rows.append(["Next copy", Loc.t("Maxed: refunds %d crystals") % GameData.OVERFLOW_REFUND[rarity]])
+	rows.append([Loc.t("At %d copies") % max_c, _relic_total(id, max_c)])
 	var g := GridContainer.new()
 	g.columns = 2
 	g.add_theme_constant_override("h_separation", 12)
@@ -618,7 +618,7 @@ func _show_item_tooltip(card: Control, it: Dictionary) -> void:
 		v.add_child(UI.label(GameData.describe_affix(aid, float(it["affixes"][aid])), 14, Color.WHITE))
 	if String(it["unique"]) != "":
 		var u: Dictionary = GameData.EQUIPMENT_UNIQUES[it["unique"]]
-		v.add_child(UI.label("Unique: %s" % u["name"], 14, Color("ffe08a")))
+		v.add_child(UI.label(Loc.t("Unique: %s") % u["name"], 14, Color("ffe08a")))
 		v.add_child(UI.wrap_label(u["desc"], 12, Color(0.9, 0.88, 0.75)))
 	if is_instance_valid(tooltip_card):
 		tooltip_card.self_modulate = Color.WHITE

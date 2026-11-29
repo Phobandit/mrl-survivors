@@ -44,6 +44,8 @@ func _sim(w, secs: float, keep_alive: bool = true) -> void:
 	var end: float = w.time + secs
 	while w.time < end and w.running:
 		await get_tree().physics_frame
+		if w.hud.mode == "reward":  # an Event Chest was picked up: the game waits on its window
+			return
 		if keep_alive:
 			w.player.hp = w.player.max_hp
 		if w.hud.mode == "level" or w.hud.mode == "trait":
@@ -81,7 +83,10 @@ func _run() -> void:
 
 func _flow() -> void:
 	Engine.time_scale = 4.0
+	var only := args.find("--only")  # --only <event id>: just that event's flow
 	for type_id in GameData.EVENTS:
+		if only >= 0 and only + 1 < args.size() and type_id != args[only + 1]:
+			continue
 		var w = await _start("vixen")
 		w.time = 120.0
 		var site = w.events.spawn_event(type_id, w.player.position + Vector2(900, 0))
@@ -91,11 +96,11 @@ func _flow() -> void:
 		# Walk up: the summary pops up before it starts
 		w.player.position = site.position + Vector2(site.radius + GameData.EVENT_START_PAD + 60.0, 0)
 		await _frames(3)
-		_check(site.noticed and w.hud.notice != null, "%s shows its notice when close" % type_id)
+		_check(site.noticed and w.hud.event_panel != null and w.hud.event_panel.visible, "%s shows its panel when close" % type_id)
 		_check(site.state == "idle", "%s still idle at the edge" % type_id)
 		var notice_text := ""
-		if w.hud.notice != null:
-			for l in w.hud.notice.find_children("*", "Label", true, false):
+		if w.hud.event_panel != null:
+			for l in w.hud.event_panel.find_children("*", "Label", true, false):
 				notice_text += l.text + " | "
 		print("NOTICE %s: %s" % [type_id, notice_text])
 		# Step in: it starts
@@ -103,6 +108,15 @@ func _flow() -> void:
 		await _frames(3)
 		_check(site.state == "active", "%s becomes active inside" % type_id)
 		_check(w.hud.event_box.visible, "%s tracker visible" % type_id)
+		_check(w.hud.event_panel != null and w.hud.event_panel.get_meta("state") == "active", "%s panel shows it has begun" % type_id)
+		# Walk far away: the panel hides; come back: it shows again
+		var inside: Vector2 = w.player.position
+		w.player.position = site.position + Vector2(site.radius + GameData.EVENT_PANEL_DIST + 200.0, 0)
+		await _frames(2)
+		var hid: bool = w.hud.event_panel != null and not w.hud.event_panel.visible
+		w.player.position = inside
+		await _frames(2)
+		_check(hid and w.hud.event_panel.visible, "%s panel hides when far and returns" % type_id)
 		print("TRACKER %s: %s / %s" % [type_id, w.hud.event_title.text, w.hud.event_info.text])
 		match type_id:
 			"ritual":

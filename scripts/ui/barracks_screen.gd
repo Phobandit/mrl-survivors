@@ -77,7 +77,7 @@ func _hero_card(id: String) -> Button:
 	p.custom_minimum_size = Vector2(0, 76)
 	v.add_child(p)
 	v.add_child(UI.label(h["name"], 17, Color.WHITE if owned else Color(0.55, 0.55, 0.62), HORIZONTAL_ALIGNMENT_CENTER))
-	var sub := "Rank %d" % (int(Meta.heroes[id]) - 1) if owned else "Locked"
+	var sub := Loc.t("Rank %d") % (int(Meta.heroes[id]) - 1) if owned else "Locked"
 	v.add_child(UI.label("%s  -  %s" % [GameData.RARITY_NAMES[rarity], sub], 13, col if owned else col.darkened(0.5), HORIZONTAL_ALIGNMENT_CENTER))
 	if owned:
 		b.pressed.connect(func(): choose(id))  # clicking an owned hero picks them
@@ -94,16 +94,16 @@ func choose(id: String) -> void:
 
 
 func _update_active() -> void:
-	subtitle_label.text = "Active hero:  %s" % GameData.HEROES[Meta.selected_hero]["name"]
+	subtitle_label.text = Loc.t("Active hero:  %s") % GameData.HEROES[Meta.selected_hero]["name"]
 	var name_v: String = GameData.HEROES[viewing_hero]["name"]
 	if not Meta.heroes.has(viewing_hero):
 		choose_button.text = "Locked  -  summon to unlock"
 		choose_button.disabled = true
 	elif viewing_hero == Meta.selected_hero:
-		choose_button.text = "%s is your active hero" % name_v
+		choose_button.text = Loc.t("%s is your active hero") % name_v
 		choose_button.disabled = true
 	else:
-		choose_button.text = "Choose %s" % name_v
+		choose_button.text = Loc.t("Choose %s") % name_v
 		choose_button.disabled = false
 
 
@@ -136,7 +136,7 @@ func _hero_detail(id: String) -> void:
 	names.add_child(UI.label(h["name"], 36, col, HORIZONTAL_ALIGNMENT_LEFT, 4))
 	names.add_child(UI.label("%s   -   %s" % [h["title"], GameData.RARITY_NAMES[rarity]], 17, UI.MUTED))
 	if owned:
-		names.add_child(UI.label("Rank %d / %d   (%d copies)" % [copies - 1, GameData.MAX_COPIES - 1, copies], 16, UI.GOLD))
+		names.add_child(UI.label(Loc.t("Rank %d / %d   (%d copies)") % [copies - 1, GameData.MAX_COPIES - 1, copies], 16, UI.GOLD))
 	else:
 		names.add_child(UI.label("Not owned  -  summon to unlock", 16, Color("ff8a8a")))
 
@@ -150,20 +150,20 @@ func _hero_detail(id: String) -> void:
 		cell.add_child(UI.label(pair[0], 14, UI.MUTED))
 		cell.add_child(UI.label(pair[1], 22, Color.WHITE))
 	var w: Dictionary = GameData.WEAPONS[h["weapon"]]
-	detail.add_child(UI.wrap_label("Starting weapon:  %s  -  %s" % [w["name"], w["desc"]], 15, Color.WHITE))
-	detail.add_child(UI.wrap_label("Perk:  %s" % GameData.describe_mods(h["perk"]), 15, Color("9fe8a0")))
+	detail.add_child(UI.wrap_label(Loc.t("Starting weapon:  %s  -  %s") % [w["name"], w["desc"]], 15, Color.WHITE))
+	detail.add_child(UI.wrap_label(Loc.t("Perk:  %s") % GameData.describe_mods(h["perk"]), 15, Color("9fe8a0")))
 	if GameData.RELICS_ENABLED:
 		var relic_text := GameData.describe_mods(Meta.get_relic_mods())
-		detail.add_child(UI.wrap_label("Relics:  %s" % (relic_text if relic_text != "" else "none yet"), 14))
+		detail.add_child(UI.wrap_label(Loc.t("Relics:  %s") % (relic_text if relic_text != "" else Loc.t("none yet")), 14))
 	var gear_text := GameData.describe_mods(Meta.get_equipment_mods())
-	detail.add_child(UI.wrap_label("Equipment (%d / %d slots, shared by every hero; change it in the Armory):  %s" % [_filled_slots(), GameData.EQUIP_SLOTS.size(), gear_text if gear_text != "" else "none"], 14))
+	detail.add_child(UI.wrap_label(Loc.t("Equipment (%d / %d slots, shared by every hero; change it in the Armory):  %s") % [_filled_slots(), GameData.EQUIP_SLOTS.size(), gear_text if gear_text != "" else "none"], 14))
 	detail.add_child(UI.wrap_label("Stats include rank, perk, relic and equipment bonuses." if GameData.RELICS_ENABLED else "Stats include rank, perk and equipment bonuses.", 13, Color(0.5, 0.53, 0.65)))
 
 	detail.add_child(HSeparator.new())
 	detail.add_child(UI.label("Records", 20, UI.GOLD))
 	var r := Meta.get_hero_record(id)
 	if int(r["runs"]) == 0:
-		detail.add_child(UI.label("No runs yet with %s." % h["name"] if owned else "Unlock this hero to start tracking records.", 15, UI.MUTED))
+		detail.add_child(UI.label(Loc.t("No runs yet with %s.") % h["name"] if owned else "Unlock this hero to start tracking records.", 15, UI.MUTED))
 		return
 	var runs := int(r["runs"])
 	var wins := int(r["wins"])

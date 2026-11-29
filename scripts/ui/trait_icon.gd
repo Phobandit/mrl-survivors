@@ -1,23 +1,10 @@
 extends Control
 ## Icon for a generic (stat) trait: a symbol on a badge framed in the rarity tier's colour,
 ## with how many times it was taken in the top-right corner. Drawn in a 48x48 space.
-## Also used for passives (set passive_id): the same symbol as the trait for that stat, in a
-## green passive frame, with the passive's level in the corner (gold once maxed).
-## empty = an unused passive slot (dim frame, no symbol or badge).
-
-const PASSIVE_COLOR := Color("2f9e6a")
-const PASSIVE_SYMBOLS := {
-	"vitality": "toughness", "swiftness": "fleet", "power": "might", "haste": "focus",
-	"reach": "expanse", "magnetism": "attraction", "wisdom": "insight", "renewal": "vigor",
-	"plating": "bulwark",
-}
 
 var trait_id := ""
-var passive_id := ""
 var tier := 0
 var count := 1
-var maxed := false
-var empty := false
 
 
 func _ready() -> void:
@@ -32,21 +19,16 @@ func _draw() -> void:
 	var k := s / 48.0
 	var c := Vector2(s / 2.0, inset + s / 2.0)
 	var p := func(x: float, y: float) -> Vector2: return c + Vector2(x, y) * k
-	var col: Color = PASSIVE_COLOR if passive_id != "" or empty else GameData.GENERIC_TIER_COLORS[tier]
+	var col: Color = GameData.GENERIC_TIER_COLORS[tier]
 	# Rounded frame in the tier colour
 	var box := StyleBoxFlat.new()
 	box.bg_color = Color(0.06, 0.07, 0.11, 0.85).lerp(col, 0.18)
 	box.border_color = col.lightened(0.15)
 	box.set_border_width_all(maxi(1, roundi(2.0 * k)))
 	box.set_corner_radius_all(roundi(8.0 * k))
-	if empty:
-		box.bg_color = Color(0.06, 0.07, 0.11, 0.45)
-		box.border_color = Color(col, 0.35)
 	draw_style_box(box, Rect2(Vector2(c.x - s / 2.0, c.y - s / 2.0), Vector2(s, s)))
-	if empty:
-		return
 	var ink := Color(0.93, 0.95, 1.0)
-	var symbol: String = PASSIVE_SYMBOLS.get(passive_id, trait_id) if passive_id != "" else trait_id
+	var symbol: String = trait_id
 	match symbol:
 		"crit_chance":  # crosshair
 			draw_arc(p.call(0, 0), 12 * k, 0.0, TAU, 24, Color("ff6b6b"), 2.5 * k)
@@ -140,7 +122,7 @@ func _draw() -> void:
 	var br := maxf(8.0 * k, tw / 2.0 + 4.0 * k)
 	var bc := Vector2(minf(c.x + s / 2.0 - 2.0 * k, full - br - 1.5 * k), maxf(c.y - s / 2.0 + 2.0 * k, br + 1.5 * k))
 	draw_circle(bc, br + 1.5 * k, Color(0, 0, 0, 0.8))
-	var badge := Color("d4a017") if maxed else col
+	var badge := col
 	draw_circle(bc, br, badge.darkened(0.35))
 	draw_arc(bc, br, 0.0, TAU, 16, badge.lightened(0.4), 1.2 * k)
 	draw_string(font, bc + Vector2(-tw / 2.0, fs * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)

@@ -110,7 +110,7 @@ func _build_top_bar() -> void:
 	upgrades_button = UI.button("Upgrades", 17, Color("c0733a"))
 	upgrades_button.custom_minimum_size = Vector2(140, 48)
 	upgrades_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	upgrades_button.tooltip_text = "Upgrade any building with %s" % GameData.MATERIALS_NAME
+	upgrades_button.tooltip_text = Loc.t("Upgrade any building with %s") % GameData.MATERIALS_NAME
 	upgrades_button.pressed.connect(_show_upgrades)
 	row.add_child(upgrades_button)
 	wallet_panel = PanelContainer.new()
@@ -208,7 +208,7 @@ func building_header(v: VBoxContainer, id: String, blurb: bool = true) -> void:
 	var lv_row := UI.hbox(8)
 	lv_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(lv_row)
-	lv_row.add_child(UI.label("Level %d / %d" % [level, GameData.BASE_MAX_LEVEL], 17, UI.GOLD))
+	lv_row.add_child(UI.label(Loc.t("Level %d / %d") % [level, GameData.BASE_MAX_LEVEL], 17, UI.GOLD))
 	for i in GameData.BASE_MAX_LEVEL:  # level pips
 		var pip := PanelContainer.new()
 		pip.custom_minimum_size = Vector2(18, 10)
@@ -228,14 +228,14 @@ func upgrade_button(id: String) -> Button:
 	if cost < 0:
 		b = UI.button("Fully upgraded", 16, col.darkened(0.2))
 		b.disabled = true
-		b.tooltip_text = "Already at level %d, the highest." % GameData.BASE_MAX_LEVEL
+		b.tooltip_text = Loc.t("Already at level %d, the highest.") % GameData.BASE_MAX_LEVEL
 	else:
-		b = UI.button("Upgrade to Lv %d  -  %d %s" % [Meta.building_level(id) + 1, cost, GameData.MATERIALS_NAME], 16, col.darkened(0.2))
+		b = UI.button(Loc.t("Upgrade to Lv %d  -  %d %s") % [Meta.building_level(id) + 1, cost, GameData.MATERIALS_NAME], 16, col.darkened(0.2))
 		b.disabled = not Meta.can_upgrade_building(id)
 		var have := Meta.currency(GameData.MATERIALS)
-		b.tooltip_text = "Costs %d %s (you have %d)." % [cost, GameData.MATERIALS_NAME, have]
+		b.tooltip_text = Loc.t("Costs %d %s (you have %d).") % [cost, GameData.MATERIALS_NAME, have]
 		if b.disabled:
-			b.tooltip_text += " The Workshop makes %s from crystals in its hopper." % GameData.MATERIALS_NAME
+			b.tooltip_text += Loc.t(" The Workshop makes %s from crystals in its hopper.") % GameData.MATERIALS_NAME
 	b.name = "Upgrade_" + id
 	b.custom_minimum_size = Vector2(300, 46)
 	b.pressed.connect(func(): upgrade(id))
@@ -283,8 +283,8 @@ func close_button() -> Button:
 ## The Upgrades list: every building with its level, next cost and Upgrade button.
 func _build_upgrades(v: VBoxContainer) -> Control:
 	v.add_child(UI.label("UPGRADES", 36, Color("e09a5a"), HORIZONTAL_ALIGNMENT_CENTER, 4))
-	v.add_child(UI.wrap_label("Spend %s to raise a building's level (Lv %d at most). The Workshop's level sets its conversion rate and what it can craft; other buildings only change their look for now." % [GameData.MATERIALS_NAME, GameData.BASE_MAX_LEVEL], 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
-	var have := UI.currency_chip(GameData.MATERIALS, "You have %d %s" % [Meta.currency(GameData.MATERIALS), GameData.MATERIALS_NAME], 17)
+	v.add_child(UI.wrap_label(Loc.t("Spend %s to raise a building's level (Lv %d at most). The Workshop's level sets its conversion rate and what it can craft; other buildings only change their look for now.") % [GameData.MATERIALS_NAME, GameData.BASE_MAX_LEVEL], 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	var have := UI.currency_chip(GameData.MATERIALS, Loc.t("You have %d %s") % [Meta.currency(GameData.MATERIALS), GameData.MATERIALS_NAME], 17)
 	have.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(have)
 	var grid := GridContainer.new()
@@ -298,7 +298,7 @@ func _build_upgrades(v: VBoxContainer) -> Control:
 		name_l.custom_minimum_size.x = 190
 		name_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		grid.add_child(name_l)
-		var lv_l := UI.label("Lv %d / %d" % [Meta.building_level(id), GameData.BASE_MAX_LEVEL], 16, UI.GOLD)
+		var lv_l := UI.label(Loc.t("Lv %d / %d") % [Meta.building_level(id), GameData.BASE_MAX_LEVEL], 16, UI.GOLD)
 		lv_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		grid.add_child(lv_l)
 		grid.add_child(upgrade_button(id))

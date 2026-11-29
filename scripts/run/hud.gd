@@ -8,7 +8,8 @@ const DodgeMeter = preload("res://scripts/run/dodge_meter.gd")
 const WeaponIcon = preload("res://scripts/ui/weapon_icon.gd")
 const WeaponSlot = preload("res://scripts/ui/weapon_slot.gd")
 const TraitIcon = preload("res://scripts/ui/trait_icon.gd")
-const NOTICE_TIME := 5.5  # seconds the event summary popup stays up
+const HealthGlobe = preload("res://scripts/ui/health_globe.gd")
+const EVENT_PANEL_W := 250.0
 
 var world
 var root: Control
@@ -23,9 +24,7 @@ var weapon_key := ""
 const WEAPON_ICON_SIZE := 52.0
 var trait_box: VBoxContainer   # generic trait icons, grouped by rarity (left edge)
 var trait_key := ""            # what trait_box currently shows; rebuilt when it changes
-var passive_row: HBoxContainer # passive icons (bottom-left)
-var passive_key := ""
-var tooltip: PanelContainer    # details of the hovered trait / passive icon
+var tooltip: PanelContainer    # details of the hovered trait / weapon icon
 var tooltip_icon: Control      # the icon it describes
 const TOOLTIP_W := 320.0
 const TRAIT_ICON_SIZE := 44.0
@@ -40,8 +39,11 @@ var event_title: Label
 var event_bar: ProgressBar
 var event_info: Label
 var event_fill: StyleBoxFlat
-var notice: PanelContainer     # popup summarizing an event's task when you get close
-var notice_time := 0.0
+var event_panel: PanelContainer  # the nearby event's name and task (right edge)
+var event_panel_site = null      # the event it describes
+var health_globe: Control        # bottom-left
+var health_label: Label
+var shield_label: Label
 var modal: Control
 var mode := ""  # "", "level", "pause", "end"
 var option_actions: Array = []
@@ -112,18 +114,22 @@ func setup(w) -> void:
 	weapon_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wbox.add_child(weapon_row)
 
-	# Passives, bottom-left: one icon per slot (empty slots dimmed), level in the corner
-	var pbox := UI.vbox(2)
-	pbox.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	pbox.offset_left = 12
-	pbox.offset_bottom = -12
-	pbox.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	pbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(pbox)
-	pbox.add_child(UI.label("PASSIVES", 12, TraitIcon.PASSIVE_COLOR.lightened(0.45), HORIZONTAL_ALIGNMENT_LEFT, 3))
-	passive_row = UI.hbox(3)
-	passive_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pbox.add_child(passive_row)
+	# Health, bottom-left: the numbers (and any shield) centred above a globe of red liquid
+	var hcol := UI.vbox(0)
+	hcol.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	hcol.offset_left = 10
+	hcol.offset_bottom = -8
+	hcol.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	hcol.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(hcol)
+	shield_label = UI.label("", 14, Color("8fb8ff"), HORIZONTAL_ALIGNMENT_CENTER, 4)
+	shield_label.visible = false
+	hcol.add_child(shield_label)
+	health_label = UI.label("", 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 5)
+	hcol.add_child(health_label)
+	health_globe = HealthGlobe.new()
+	health_globe.custom_minimum_size = Vector2(112, 112)
+	hcol.add_child(health_globe)
 
 	# Generic traits taken this run: icons grouped by rarity, left edge, vertically centred
 	trait_box = UI.vbox(6)
@@ -133,7 +139,7 @@ func setup(w) -> void:
 	trait_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(trait_box)
 
-	# Dodge cooldown, bottom-centre (passives bottom-left, weapons bottom-right)
+	# Dodge cooldown, bottom-centre (weapons bottom-right)
 	var dodge := DodgeMeter.new()
 	dodge.world = world
 	dodge.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -192,7 +198,7 @@ func setup(w) -> void:
 	event_info = UI.label("", 14, Color(0.88, 0.9, 0.97), HORIZONTAL_ALIGNMENT_CENTER, 4)
 	event_box.add_child(event_info)
 
-	# Hover tooltip for the trait / passive icons (added last so it draws over the HUD)
+	# Hover tooltip for the trait and weapon icons (added last so it draws over the HUD)
 	tooltip = PanelContainer.new()
 	tooltip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tooltip.visible = false
@@ -211,38 +217,35 @@ func _process(delta: float) -> void:
 		return
 	var p = world.player
 	xp_bar.value = p.xp / p.xp_next * 100.0
-	level_label.text = "LV %d" % p.level
+	level_label.text = Loc.t("LV %d") % p.level
 	time_label.text = UI.fmt_time(world.time)
-	kills_label.text = "Kills  %d" % world.kills
-	crystal_label.text = "Crystals  %d" % world.crystals_found
+	kills_label.text = Loc.t("Kills  %d") % world.kills
+	crystal_label.text = Loc.t("Crystals  %d") % world.crystals_found
 	_update_weapons(p)
 	_update_traits(p)
-	_update_passives(p)
+	health_globe.ratio = clampf(p.hp / p.max_hp, 0.0, 1.0)
+	health_globe.shield_ratio = clampf(p.shield / p.max_hp, 0.0, 1.0)
+	health_label.text = "%d / %d" % [ceili(maxf(0.0, p.hp)), roundi(p.max_hp)]
+	shield_label.visible = p.shield > 0.0
+	shield_label.text = Loc.t("+%d shield") % ceili(p.shield)
 	_place_tooltip()
 	var buff_lines: PackedStringArray = []
 	for bid in p.buffs:
 		buff_lines.append("%s  %ds" % [GameData.POWERUPS[bid]["name"], ceili(p.buffs[bid])])
-	if p.shield > 0.0:
-		buff_lines.append("Shield  %d" % ceili(p.shield))
 	for tid in world.tokens_found:
 		buff_lines.append(GameData.currency_text(tid, world.tokens_found[tid]))
 	buff_label.text = "\n".join(buff_lines)
 	if boss_box.visible and world.boss != null:
 		var b = world.boss
 		boss_bar.value = clampf(b.hp / b.max_hp, 0.0, 1.0) * 100.0
-		boss_name.text = "%s%s" % [world.boss_def["name"], "  -  ENRAGED" if b.enraged else ""]
+		boss_name.text = "%s%s" % [world.boss_def["name"], Loc.t("  -  ENRAGED") if b.enraged else ""]
 		if world.boss_defeated:
 			boss_box.visible = false
 	if banner_time > 0.0:
 		banner_time -= delta
 		banner.modulate.a = clampf(banner_time, 0.0, 1.0)
 	_update_event_box()
-	if notice != null:
-		notice_time -= delta
-		notice.modulate.a = clampf(notice_time, 0.0, 1.0)
-		if notice_time <= 0.0:
-			notice.queue_free()
-			notice = null
+	_update_event_panel()
 
 
 func _update_event_box() -> void:
@@ -257,33 +260,54 @@ func _update_event_box() -> void:
 	event_info.text = s.progress_text()
 
 
-## Popup with the event's name and task, shown when you first get close to it.
+## The event's name and task in a slim panel on the right edge. It appears when you first get
+## close to the event, stays while the event runs, hides while you are more than
+## GameData.EVENT_PANEL_DIST from the event's edge (and comes back when you return), and goes
+## away when the event ends.
 func show_event_notice(site) -> void:
-	if notice != null:
-		notice.queue_free()
+	event_panel_site = site
+	_build_event_panel(site)
+	Sfx.play("trait")
+
+
+func _build_event_panel(site) -> void:
+	if event_panel != null:
+		event_panel.queue_free()
 	var col: Color = site.color
-	notice = PanelContainer.new()
-	notice.add_theme_stylebox_override("panel", UI.style(Color(0.05, 0.05, 0.09, 0.88), col, 10, 2, 14.0))
-	notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	notice.offset_left = -260
-	notice.offset_right = 260
-	notice.offset_top = 180
-	notice.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(notice)
+	event_panel = PanelContainer.new()
+	event_panel.add_theme_stylebox_override("panel", UI.style(Color(0.05, 0.05, 0.09, 0.82), col, 10, 2, 10.0))
+	event_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	event_panel.offset_right = -12
+	event_panel.offset_left = -12 - EVENT_PANEL_W
+	event_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	event_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	event_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	event_panel.set_meta("state", site.state)
+	root.add_child(event_panel)
 	var v := UI.vbox(4)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	notice.add_child(v)
-	v.add_child(UI.label("EVENT:  " + site.title().to_upper(), 24, col.lightened(0.15), HORIZONTAL_ALIGNMENT_CENTER, 4))
-	var task := UI.wrap_label(site.task_text(), 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
-	task.custom_minimum_size.x = 490
-	v.add_child(task)
-	var hint := "%s   Time limit %ds.   Reward: an Event Chest." % [site.def["start_hint"] if site.state == "idle" else "It has begun!", roundi(float(site.def["time"]))]
-	var hint_label := UI.wrap_label(hint, 14, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	hint_label.custom_minimum_size.x = 490
-	v.add_child(hint_label)
-	notice_time = NOTICE_TIME
-	Sfx.play("trait")
+	event_panel.add_child(v)
+	v.add_child(UI.label("EVENT", 11, col.lightened(0.3), HORIZONTAL_ALIGNMENT_LEFT, 3))
+	v.add_child(UI.wrap_label(site.title(), 18, col.lightened(0.15)))
+	v.add_child(UI.wrap_label(site.task_text(), 14, Color.WHITE))
+	var hint := Loc.t("%s  Time limit %ds.") % [site.def["start_hint"], roundi(float(site.def["time"]))] if site.state == "idle" else Loc.t("It has begun!")
+	v.add_child(UI.wrap_label(hint, 12, UI.MUTED))
+	v.add_child(UI.wrap_label("Reward: an Event Chest.", 12, GameData.EVENT_TRAIT_COLOR.lightened(0.3)))
+
+
+func _update_event_panel() -> void:
+	if event_panel == null:
+		return
+	var s = event_panel_site
+	if s == null or not is_instance_valid(s) or not s.is_live():
+		event_panel.queue_free()
+		event_panel = null
+		event_panel_site = null
+		return
+	if event_panel.get_meta("state") != s.state:  # the task started: refresh the hint
+		_build_event_panel(s)
+	var d: float = world.player.position.distance_to(s.position)
+	event_panel.visible = d < s.radius + GameData.EVENT_PANEL_DIST and mode == ""
 
 
 ## Rebuilds the weapon icons when a weapon is added, levels up or gains a trait: held weapons
@@ -331,7 +355,7 @@ func _weapon_tooltip(icon) -> Array:
 			"A melee weapon (Riot Shield, Great-Axe or Duelist's Rapier) can be offered on level up to fill it."]
 	if icon.empty:
 		var free: int = p.MAX_RANGED - p.weapon_count(false)
-		return [Color("8a94a8"), "Empty ranged slot", "%d of %d ranged slots free" % [free, p.MAX_RANGED], [],
+		return [Color("8a94a8"), "Empty ranged slot", Loc.t("%d of %d ranged slots free") % [free, p.MAX_RANGED], [],
 			"New ranged weapons can be offered on level up until both ranged slots are full."]
 	var wid: String = icon.weapon_id
 	var w = p.weapons[wid]
@@ -351,10 +375,10 @@ func _weapon_tooltip(icon) -> Array:
 		if GameData.is_trait_level(lv):
 			next_trait = lv
 			break
-	rows.append(["Next trait", "At level %d" % next_trait if next_trait > 0 else "All taken"])
-	rows.append(["This run", "%d kills, %s damage" % [w.run_kills, _short_num(w.run_damage)]])
+	rows.append(["Next trait", Loc.t("At level %d") % next_trait if next_trait > 0 else Loc.t("All taken")])
+	rows.append(["This run", Loc.t("%d kills, %s damage") % [w.run_kills, _short_num(w.run_damage)]])
 	rows.append(["Best hit", _short_num(w.run_best_hit)])
-	var sub := "%s weapon   -   Level %d / %d%s" % ["Melee" if GameData.is_melee(wid) else "Ranged", w.level, w.max_level(), "  (max)" if w.level >= w.max_level() else ""]
+	var sub := Loc.t("%s weapon   -   Level %d / %d%s") % ["Melee" if GameData.is_melee(wid) else "Ranged", w.level, w.max_level(), Loc.t("  (max)") if w.level >= w.max_level() else ""]
 	return [WeaponIcon.color_of(wid), wd["name"], sub, rows, wd["desc"]]
 
 
@@ -374,31 +398,6 @@ func _short_num(v: float) -> String:
 	if v >= 10000.0:
 		return "%.1fk" % (v / 1000.0)
 	return str(roundi(v))
-
-
-## Rebuilds the passive icons when passives change: held passives in the order taken, then
-## dimmed empty slots up to the passive limit.
-func _update_passives(p) -> void:
-	var key := str(p.passives)
-	if key == passive_key:
-		return
-	passive_key = key
-	for ch in passive_row.get_children():
-		ch.queue_free()
-	for pid in p.passives:
-		var icon := TraitIcon.new()
-		icon.passive_id = pid
-		icon.count = p.passives[pid]
-		icon.maxed = p.passives[pid] >= int(GameData.PASSIVES[pid]["max"])
-		icon.custom_minimum_size = Vector2(TRAIT_ICON_SIZE, TRAIT_ICON_SIZE)
-		passive_row.add_child(icon)
-		_hoverable(icon)
-	for i in maxi(0, p.MAX_PASSIVES - p.passives.size()):
-		var slot := TraitIcon.new()
-		slot.empty = true
-		slot.custom_minimum_size = Vector2(TRAIT_ICON_SIZE, TRAIT_ICON_SIZE)
-		passive_row.add_child(slot)
-		_hoverable(slot)
 
 
 # --- Icon tooltips -------------------------------------------------------------------
@@ -427,23 +426,6 @@ func _show_tooltip(icon: Control) -> void:
 		sub = info[2]
 		rows = info[3]
 		note = info[4]
-	elif icon.empty:
-		col = TraitIcon.PASSIVE_COLOR
-		title = "Empty passive slot"
-		sub = "%d of %d slots free" % [p.MAX_PASSIVES - p.passives.size(), p.MAX_PASSIVES]
-		note = "Pick a new passive on level up to fill it. Each passive levels up to %d." % GameData.PASSIVE_MAX_LEVEL
-	elif icon.passive_id != "":
-		var pid: String = icon.passive_id
-		var pd: Dictionary = GameData.PASSIVES[pid]
-		var lv: int = p.passives.get(pid, 0)
-		var mx: int = pd["max"]
-		col = TraitIcon.PASSIVE_COLOR
-		title = pd["name"]
-		sub = "Passive   -   Level %d / %d" % [lv, mx]
-		rows.append(["Per level", GameData.describe_mods(pd["mod"])])
-		rows.append(["Current bonus", _mods_text(pd["mod"], lv)])
-		rows.append(["Next level", "Maxed" if lv >= mx else GameData.describe_mods(pd["mod"])])
-		rows.append(["At level %d" % mx, _mods_text(pd["mod"], mx)])
 	else:
 		var gid: String = icon.trait_id
 		var g: Dictionary = GameData.GENERIC_TRAITS[gid]
@@ -451,7 +433,7 @@ func _show_tooltip(icon: Control) -> void:
 		var counts: Array = p.generic_tiers.get(gid, [0, 0, 0, 0])
 		col = GameData.GENERIC_TIER_COLORS[tier]
 		title = g["name"]
-		sub = "%s trait   -   Taken %d time%s" % [GameData.GENERIC_TIER_NAMES[tier], counts[tier], "" if counts[tier] == 1 else "s"]
+		sub = Loc.t("%s trait   -   Taken %d time%s") % [GameData.GENERIC_TIER_NAMES[tier], counts[tier], Loc.s(counts[tier])]
 		rows.append(["Per pick", GameData.describe_mods(g["tiers"][tier])])
 		rows.append(["From these", _mods_text(g["tiers"][tier], counts[tier])])
 		var total := {}
@@ -460,7 +442,7 @@ func _show_tooltip(icon: Control) -> void:
 			GameData.add_mods(total, g["tiers"][t], counts[t])
 			picks += counts[t]
 		if picks > counts[tier]:  # also taken at other rarities: show the combined total
-			rows.append(["All %d picks" % picks, GameData.describe_mods(total)])
+			rows.append([Loc.t("All %d picks") % picks, GameData.describe_mods(total)])
 		note = "Stackable: can be offered again at any rarity."
 	tooltip.add_theme_stylebox_override("panel", UI.style(Color(0.04, 0.05, 0.09, 0.95), col, 10, 2, 12.0))
 	tooltip.custom_minimum_size.x = TOOLTIP_W
@@ -500,7 +482,7 @@ func _hide_tooltip(icon: Control = null) -> void:
 
 
 ## Keeps the tooltip beside its icon (right of it, or left / above when there's no room).
-## Hides it if the icon went away (icons are rebuilt when traits or passives change).
+## Hides it if the icon went away (icons are rebuilt when traits or weapons change).
 func _place_tooltip() -> void:
 	if not tooltip.visible:
 		return
@@ -514,7 +496,7 @@ func _place_tooltip() -> void:
 	var pos := Vector2(r.end.x + 8, r.position.y)
 	if pos.x + sz.x > screen.x - 8:
 		pos.x = r.position.x - 8 - sz.x
-	if pos.y + sz.y > screen.y - 8:  # near the bottom (passives): sit above the icon instead
+	if pos.y + sz.y > screen.y - 8:  # near the bottom (weapons): sit above the icon instead
 		pos.y = r.position.y - 8 - sz.y
 	pos.x = clampf(pos.x, 8, maxf(8, screen.x - sz.x - 8))
 	pos.y = clampf(pos.y, 8, maxf(8, screen.y - sz.y - 8))
@@ -628,11 +610,11 @@ func show_level_up(options: Array, quiet: bool = false) -> void:
 		Sfx.play("level_up")
 	mode = "level"
 	v.add_child(UI.label("LEVEL UP!", 40, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 4))
-	var hint := "Choose an upgrade   (keys 1-%d)" % options.size()
+	var hint := Loc.t("Choose an upgrade   (keys 1-%d)") % options.size()
 	if world.consumable_left("banish") > 0:
-		hint += "      Shift+N: Banish"
+		hint += Loc.t("      Shift+N: Banish")
 	if world.consumable_left("echo") > 0:
-		hint += "      Ctrl+N: Echo"
+		hint += Loc.t("      Ctrl+N: Echo")
 	v.add_child(UI.label(hint, 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var first: Button = null
 	for i in options.size():
@@ -654,7 +636,7 @@ func show_level_up(options: Array, quiet: bool = false) -> void:
 		first.call_deferred("grab_focus")
 
 
-# --- Workshop consumables on level-up cards and Event Chests ----------------------------------
+# --- Workshop tools on level-up cards and Event Chests ----------------------------------
 # Reroll is one button for the whole offer (R). Banish and Echo sit beside each card, so each
 # card can say why it can't be banished or echoed: Shift+N banishes card N, Ctrl+N echoes it.
 
@@ -674,7 +656,7 @@ func _consumable_button(id: String, text: String, ok_reason: Array, action: Call
 	return b
 
 
-## Banish / Echo buttons for card `i`, or null when neither consumable is packed.
+## Banish / Echo buttons for card `i`, or null when neither has a charge left this run.
 func _card_tools(o: Dictionary, i: int) -> Control:
 	while card_banish.size() <= i:
 		card_banish.append(null)
@@ -690,7 +672,7 @@ func _card_tools(o: Dictionary, i: int) -> Control:
 		var act := func():
 			if mode == "level":
 				world.banish_card(i)
-		var b := _consumable_button("banish", "Banish x%d" % world.consumable_left("banish"), [check[0], "%s  (Shift+%d)" % [check[1], i + 1]], act, Vector2(118, 36))
+		var b := _consumable_button("banish", Loc.t("Banish x%d") % world.consumable_left("banish"), [check[0], Loc.t("%s  (Shift+%d)") % [check[1], i + 1]], act, Vector2(118, 36))
 		col.add_child(b)
 		card_banish[i] = act if check[0] else null
 	if has_e:
@@ -698,13 +680,13 @@ func _card_tools(o: Dictionary, i: int) -> Control:
 		var eact := func():
 			if mode == "level":
 				_choose(o, true)
-		var e := _consumable_button("echo", "Echo x%d" % world.consumable_left("echo"), [echeck[0], "%s  (Ctrl+%d)" % [echeck[1], i + 1]], eact, Vector2(118, 36))
+		var e := _consumable_button("echo", Loc.t("Echo x%d") % world.consumable_left("echo"), [echeck[0], Loc.t("%s  (Ctrl+%d)") % [echeck[1], i + 1]], eact, Vector2(118, 36))
 		col.add_child(e)
 		card_echo[i] = eact if echeck[0] else null
 	return col
 
 
-## The Reroll button row (plus what's packed), or null when nothing is packed.
+## The Reroll button row (plus the charges left), or null when no tool has a charge left.
 ## kind = "level" (level-up offer) or "reward" (Event Chest).
 func _consumable_bar(kind: String) -> Control:
 	var any := false
@@ -723,13 +705,13 @@ func _consumable_bar(kind: String) -> Control:
 					world.reroll_offer()
 				else:
 					world.reroll_reward()
-		row.add_child(_consumable_button("reroll", "Reroll x%d   (R)" % world.consumable_left("reroll"), check, act, Vector2(190, 40)))
+		row.add_child(_consumable_button("reroll", Loc.t("Reroll x%d   (R)") % world.consumable_left("reroll"), check, act, Vector2(190, 40)))
 		reroll_action = act if check[0] else null
-	var packed_text: PackedStringArray = []
+	var left_text: PackedStringArray = []
 	for id in GameData.CONSUMABLE_ORDER:
 		if world.consumable_left(id) > 0:
-			packed_text.append("%s %d" % [GameData.CONSUMABLES[id]["short"], world.consumable_left(id)])
-	row.add_child(UI.label("Packed:  " + "   ".join(packed_text), 14, UI.MUTED))
+			left_text.append("%s %d" % [GameData.CONSUMABLES[id]["short"], world.consumable_left(id)])
+	row.add_child(UI.label(Loc.t("Charges left:  ") + "   ".join(left_text), 14, UI.MUTED))
 	return row
 
 
@@ -784,22 +766,18 @@ func _describe_option(o: Dictionary) -> Array:
 			var lv: int = o["level"]
 			if lv == 1:
 				return [w["name"], "NEW MELEE WEAPON" if GameData.is_melee(o["id"]) else "NEW WEAPON", w["desc"], Color("3a6fd8")]
-			return [w["name"], "LEVEL %d" % lv, GameData.describe_step(o["id"], GameData.step_for_level(o["id"], lv)), Color("3a6fd8")]
+			return [w["name"], Loc.t("LEVEL %d") % lv, GameData.describe_step(o["id"], GameData.step_for_level(o["id"], lv)), Color("3a6fd8")]
 		"trait":
 			var tw: Dictionary = GameData.WEAPONS[o["id"]]
 			var choices: Array = GameData.trait_choices(o["id"], o["level"])
 			var names: PackedStringArray = []
 			for c in choices:
 				names.append(c["name"])
-			return [tw["name"], "WEAPON TRAIT  -  LV %d" % o["level"], "Choose:  %s" % ",  ".join(names), Color("c08a2b")]
-		"passive":
-			var pdef: Dictionary = GameData.PASSIVES[o["id"]]
-			var plv: int = o["level"]
-			return [pdef["name"], "NEW PASSIVE" if plv == 1 else "PASSIVE  -  LV %d" % plv, GameData.describe_mods(pdef["mod"]), Color("2f9e6a")]
+			return [tw["name"], Loc.t("WEAPON TRAIT  -  LV %d") % o["level"], Loc.t("Choose:  %s") % ",  ".join(names), Color("c08a2b")]
 		"generic":
 			var g: Dictionary = GameData.GENERIC_TRAITS[o["id"]]
 			var tier: int = o["tier"]
-			return [g["name"], "%s TRAIT" % GameData.GENERIC_TIER_NAMES[tier].to_upper(), GameData.describe_mods(g["tiers"][tier]), GameData.GENERIC_TIER_COLORS[tier]]
+			return [g["name"], Loc.t("%s TRAIT") % GameData.GENERIC_TIER_NAMES[tier].to_upper(), GameData.describe_mods(g["tiers"][tier]), GameData.GENERIC_TIER_COLORS[tier]]
 		"heal":
 			return ["Hearty Meal", "", "Restore 30% HP", Color("c0453b")]
 		"crystals":
@@ -823,13 +801,13 @@ func show_trait_choice(o: Dictionary, all_options: Array) -> void:
 	var w: Dictionary = GameData.WEAPONS[wid]
 	v.add_child(UI.label("WEAPON TRAIT", 40, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 4))
 	var choices: Array = GameData.trait_choices(wid, lv)
-	v.add_child(UI.label("%s reaches level %d.  Choose one  (keys 1-%d)  -  this choice is permanent." % [w["name"], lv, choices.size()], 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UI.label(Loc.t("%s reaches level %d.  Choose one  (keys 1-%d)  -  this choice is permanent.") % [w["name"], lv, choices.size()], 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var weapon_node = world.player.weapons.get(wid)
 	if weapon_node != null and not weapon_node.traits.is_empty():
 		var owned: PackedStringArray = []
 		for t in weapon_node.traits:
 			owned.append(GameData.find_trait(wid, t)["name"])
-		v.add_child(UI.label("Current traits:  %s" % ", ".join(owned), 14, Color("9fe8a0"), HORIZONTAL_ALIGNMENT_CENTER))
+		v.add_child(UI.label(Loc.t("Current traits:  %s") % ", ".join(owned), 14, Color("9fe8a0"), HORIZONTAL_ALIGNMENT_CENTER))
 	var row := UI.hbox(18)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
@@ -882,7 +860,7 @@ func show_event_reward(r: Dictionary, quiet: bool = false) -> void:
 	var wid: String = r["weapon"]
 	var t: Dictionary = r["trait"]
 	v.add_child(UI.label("EVENT CHEST", 40, col, HORIZONTAL_ALIGNMENT_CENTER, 4))
-	v.add_child(UI.label("A new event trait for your %s" % GameData.WEAPONS[wid]["name"], 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UI.label(Loc.t("A new event trait for your %s") % GameData.WEAPONS[wid]["name"], 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var card := PanelContainer.new()
 	card.add_theme_stylebox_override("panel", UI.style(col.darkened(0.8), col, 12, 2, 18.0))
 	card.custom_minimum_size.x = 520
@@ -906,7 +884,7 @@ func show_event_reward(r: Dictionary, quiet: bool = false) -> void:
 		var owned: PackedStringArray = []
 		for id in w.event_traits:
 			owned.append(GameData.find_event_trait(wid, id)["name"])
-		v.add_child(UI.label("%s event traits so far:  %s" % [GameData.WEAPONS[wid]["name"], ", ".join(owned)], 14, Color("9fe8a0"), HORIZONTAL_ALIGNMENT_CENTER))
+		v.add_child(UI.label(Loc.t("%s event traits so far:  %s") % [GameData.WEAPONS[wid]["name"], ", ".join(owned)], 14, Color("9fe8a0"), HORIZONTAL_ALIGNMENT_CENTER))
 	var claim := UI.button("Claim", 20, col.darkened(0.25))
 	claim.custom_minimum_size = Vector2(260, 46)
 	claim.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -931,10 +909,10 @@ func show_event_reward(r: Dictionary, quiet: bool = false) -> void:
 			var bact := func():
 				if mode == "reward":
 					world.banish_reward()
-			tools.add_child(_consumable_button("banish", "Banish x%d   (Shift+1)" % world.consumable_left("banish"), check, bact, Vector2(190, 40)))
+			tools.add_child(_consumable_button("banish", Loc.t("Banish x%d   (Shift+1)") % world.consumable_left("banish"), check, bact, Vector2(190, 40)))
 			card_banish[0] = bact if check[0] else null
 		if world.consumable_left("echo") > 0:
-			tools.add_child(_consumable_button("echo", "Echo x%d   (Ctrl+1)" % world.consumable_left("echo"), [false, "Event traits are one-time unlocks: they can't be applied twice."], func(): pass, Vector2(190, 40)))
+			tools.add_child(_consumable_button("echo", Loc.t("Echo x%d   (Ctrl+1)") % world.consumable_left("echo"), [false, Loc.t("Event traits are one-time unlocks: they can't be applied twice.")], func(): pass, Vector2(190, 40)))
 		if tools.get_child_count() > 0:
 			bar.add_child(tools)
 			bar.move_child(tools, 0)
@@ -947,11 +925,11 @@ func show_pause() -> void:
 	mode = "pause"
 	get_tree().paused = true
 	v.add_child(UI.label("PAUSED", 40, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 4))
-	v.add_child(UI.label("Time %s    Kills %d    Level %d" % [UI.fmt_time(world.time), world.kills, world.player.level], 17, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
-	v.add_child(UI.label("Crystals if you leave now: %d" % world.compute_reward(false), 17, Color("ff8ee6"), HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UI.label(Loc.t("Time %s    Kills %d    Level %d") % [UI.fmt_time(world.time), world.kills, world.player.level], 17, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UI.label(Loc.t("Crystals if you leave now: %d") % world.compute_reward(false), 17, Color("ff8ee6"), HORIZONTAL_ALIGNMENT_CENTER))
 	v.add_child(_stats_grid(world.player))
 	var gear := GameData.describe_mods(Meta.get_equipment_mods())  # already included in the stats above
-	var gear_label := UI.wrap_label("Equipment (included above):  %s" % (gear if gear != "" else "none worn"), 13, Color("9fe8a0"), HORIZONTAL_ALIGNMENT_CENTER)
+	var gear_label := UI.wrap_label(Loc.t("Equipment (included above):  %s") % (gear if gear != "" else Loc.t("none worn")), 13, Color("9fe8a0"), HORIZONTAL_ALIGNMENT_CENTER)
 	gear_label.custom_minimum_size.x = 620
 	v.add_child(gear_label)
 	var resume := UI.button("Resume", 20, Color("3a6fd8"))
@@ -967,7 +945,7 @@ func show_pause() -> void:
 	resume.call_deferred("grab_focus")
 
 
-## Current character stats (everything from rank, relics, passives and traits combined).
+## Current character stats (everything from rank, relics, equipment and traits combined).
 func _stats_grid(p) -> GridContainer:
 	var s: Dictionary = p.stats
 	var rows := [
@@ -994,9 +972,12 @@ func _stats_grid(p) -> GridContainer:
 		rows.append(["Fork chance", "%d%%" % roundi(s["fork_chance"] * 100.0)])
 		rows.append(["Extra pierce", "+%d" % s["proj_pierce"]])
 		rows.append(["Extra projectiles", "+%d" % s["proj_amount"]])
-	for kind in GameData.DOT_KINDS:  # chance bonus added to each trait's roll, and damage dealt
-		rows.append([kind.capitalize() + " chance", "%+d%%" % roundi(s[kind + "_chance"] * 100.0)])
-		rows.append([kind.capitalize() + " damage", "%d%%" % roundi(s[kind + "_damage"] * 100.0)])
+	# Chance bonus added to each trait's roll, and damage dealt, per kind (full phrases, so each
+	# translates as a whole)
+	var dot_names := {"burn": ["Burn chance", "Burn damage"], "poison": ["Poison chance", "Poison damage"], "bleed": ["Bleed chance", "Bleed damage"]}
+	for kind in GameData.DOT_KINDS:
+		rows.append([dot_names[kind][0], "%+d%%" % roundi(s[kind + "_chance"] * 100.0)])
+		rows.append([dot_names[kind][1], "%d%%" % roundi(s[kind + "_damage"] * 100.0)])
 	var grid := GridContainer.new()
 	grid.columns = 6  # three stat pairs per row
 	grid.add_theme_constant_override("h_separation", 16)
@@ -1019,15 +1000,15 @@ func show_end(victory: bool, reward: int) -> void:
 	v.add_child(UI.label("VICTORY!" if victory else "DEFEATED", 48, UI.GOLD if victory else Color("ff6b6b"), HORIZONTAL_ALIGNMENT_CENTER, 5))
 	var subtitle := "The horde overwhelmed you."
 	if victory:
-		subtitle = "You vanquished %s and conquered %s." % [world.boss_def["name"], world.stage["name"]]
+		subtitle = Loc.t("You vanquished %s and conquered %s.") % [world.boss_def["name"], world.stage["name"]]
 	elif world.boss_spawned:
-		subtitle = "%s claims another soul." % world.boss_def["name"]
+		subtitle = Loc.t("%s claims another soul.") % world.boss_def["name"]
 	v.add_child(UI.label(subtitle, 17, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	# First clear of a stage: announce what it unlocked.
 	if victory and int(Meta.stages_cleared.get(world.stage_id, 0)) == 1:
 		for sid in GameData.STAGE_ORDER:
 			if GameData.STAGES[sid]["unlock"] == world.stage_id:
-				v.add_child(UI.label("New stage unlocked: %s!" % GameData.STAGES[sid]["name"], 22, GameData.STAGES[sid]["accent"], HORIZONTAL_ALIGNMENT_CENTER, 4))
+				v.add_child(UI.label(Loc.t("New stage unlocked: %s!") % GameData.STAGES[sid]["name"], 22, GameData.STAGES[sid]["accent"], HORIZONTAL_ALIGNMENT_CENTER, 4))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 40)
@@ -1036,7 +1017,7 @@ func show_end(victory: bool, reward: int) -> void:
 	for row in [["Time survived", UI.fmt_time(world.time)], ["Enemies defeated", str(world.kills)], ["Level reached", str(world.player.level)], ["Crystals found", str(world.crystals_found)], ["Events cleared", "%d / %d" % [world.events.stats["completed"], world.events.stats["spawned"]]]]:
 		grid.add_child(UI.label(row[0], 18, UI.MUTED))
 		grid.add_child(UI.label(row[1], 18, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT))
-	v.add_child(UI.label("+%d crystals earned" % reward, 28, Color("ff8ee6"), HORIZONTAL_ALIGNMENT_CENTER, 4))
+	v.add_child(UI.label(Loc.t("+%d crystals earned") % reward, 28, Color("ff8ee6"), HORIZONTAL_ALIGNMENT_CENTER, 4))
 	if not world.tokens_found.is_empty():
 		var earned := UI.hbox(18)
 		earned.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1045,7 +1026,7 @@ func show_end(victory: bool, reward: int) -> void:
 		v.add_child(earned)
 	var ws: Dictionary = Meta.last_workshop
 	if not ws.is_empty() and (int(ws["materials"]) > 0 or int(ws["hopper"]) > 0):
-		var line := UI.currency_chip(GameData.MATERIALS, "Workshop: +%d %s (%s crystals left in hopper)" % [int(ws["materials"]), GameData.MATERIALS_NAME, _comma(int(ws["hopper"]))], 18)
+		var line := UI.currency_chip(GameData.MATERIALS, Loc.t("Workshop: +%d %s (%s crystals left in hopper)") % [int(ws["materials"]), GameData.MATERIALS_NAME, _comma(int(ws["hopper"]))], 18)
 		line.alignment = BoxContainer.ALIGNMENT_CENTER
 		v.add_child(line)
 	if not world.consumables_used.is_empty():
@@ -1053,7 +1034,7 @@ func show_end(victory: bool, reward: int) -> void:
 		for id in GameData.CONSUMABLE_ORDER:
 			if world.consumables_used.has(id):
 				used.append("%s x%d" % [GameData.CONSUMABLES[id]["name"], world.consumables_used[id]])
-		v.add_child(UI.label("Consumables used: " + ", ".join(used), 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+		v.add_child(UI.label(Loc.t("Workshop tools used: %s  (charges refill for the next run)") % ", ".join(used), 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var wallet := UI.wallet(15)
 	wallet.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(wallet)

@@ -1,6 +1,6 @@
 extends Control
-## Pre-run screen (main menu > Start Run): shows the active hero, lets you pick the stage and
-## pack Workshop consumables (Meta.packing), and starts the run. Heroes are chosen in the Barracks (Haven); "Change hero" goes there
+## Pre-run screen (main menu > Start Run): shows the active hero, lets you pick the stage, lists
+## the Workshop tools the run starts with (all their charges), and starts the run. Heroes are chosen in the Barracks (Haven); "Change hero" goes there
 ## and comes back here. Esc goes back to the menu.
 
 const UI = preload("res://scripts/ui/ui.gd")
@@ -10,8 +10,7 @@ const Portrait = preload("res://scripts/ui/hero_portrait.gd")
 var main
 var start_button: Button
 var stage_buttons := {}  # stage id -> Button
-var pack_row: HBoxContainer
-var pack_buttons := {}   # "<consumable id>_minus" / "_plus" -> Button (for tests)
+var tools_row: HBoxContainer
 
 
 func _ready() -> void:
@@ -52,11 +51,11 @@ func _ready() -> void:
 		stage_buttons[sid] = sb
 		stages.add_child(sb)
 	_style_stages()
-	root.add_child(UI.label("Pack consumables  (up to %d of each; only the ones you use are spent)" % GameData.CONSUMABLE_CARRY_LIMIT, 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
-	pack_row = UI.hbox(14)
-	pack_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	root.add_child(pack_row)
-	_build_packing()
+	root.add_child(UI.label("Workshop tools  (every run starts with all their charges)", 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	tools_row = UI.hbox(14)
+	tools_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	root.add_child(tools_row)
+	_build_tools()
 	start_button = UI.button("Start Run", 26, Color("3a6fd8"))
 	start_button.custom_minimum_size = Vector2(320, 56)
 	start_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -89,13 +88,13 @@ func _hero_panel() -> Control:
 	row.add_child(v)
 	v.add_child(UI.label("Your hero", 14, UI.MUTED))
 	v.add_child(UI.label(h["name"], 38, col, HORIZONTAL_ALIGNMENT_LEFT, 4))
-	v.add_child(UI.label("%s   -   %s   -   Rank %d / %d" % [h["title"], GameData.RARITY_NAMES[rarity], copies - 1, GameData.MAX_COPIES - 1], 16, UI.GOLD))
-	v.add_child(UI.label("Max HP %d     Move speed %d     Damage %+d%%" % [roundi(s["max_hp"]), roundi(s["speed"]), roundi((s["might"] - 1.0) * 100.0)], 17, Color.WHITE))
+	v.add_child(UI.label(Loc.t("%s   -   %s   -   Rank %d / %d") % [h["title"], GameData.RARITY_NAMES[rarity], copies - 1, GameData.MAX_COPIES - 1], 16, UI.GOLD))
+	v.add_child(UI.label(Loc.t("Max HP %d     Move speed %d     Damage %+d%%") % [roundi(s["max_hp"]), roundi(s["speed"]), roundi((s["might"] - 1.0) * 100.0)], 17, Color.WHITE))
 	var w: Dictionary = GameData.WEAPONS[h["weapon"]]
-	var wl := UI.wrap_label("Starting weapon:  %s  -  %s" % [w["name"], w["desc"]], 15, Color(0.88, 0.9, 0.97))
+	var wl := UI.wrap_label(Loc.t("Starting weapon:  %s  -  %s") % [w["name"], w["desc"]], 15, Color(0.88, 0.9, 0.97))
 	wl.custom_minimum_size.x = 520
 	v.add_child(wl)
-	v.add_child(UI.wrap_label("Perk:  %s" % GameData.describe_mods(h["perk"]), 15, Color("9fe8a0")))
+	v.add_child(UI.wrap_label(Loc.t("Perk:  %s") % GameData.describe_mods(h["perk"]), 15, Color("9fe8a0")))
 	var change := UI.button("Change hero  (Barracks)", 17, Color("5f9de0"))
 	change.custom_minimum_size = Vector2(260, 42)
 	change.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -118,14 +117,14 @@ func _stage_button(sid: String) -> Button:
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(v)
-	v.add_child(UI.label("Stage %d: %s" % [s["number"], s["name"]], 17, Color.WHITE if unlocked else Color(0.55, 0.55, 0.62)))
+	v.add_child(UI.label(Loc.t("Stage %d: %s") % [s["number"], s["name"]], 17, Color.WHITE if unlocked else Color(0.55, 0.55, 0.62)))
 	var boss_name: String = GameData.BOSSES[s["boss"]]["name"]
-	var sub := "Boss: %s" % boss_name
+	var sub := Loc.t("Boss: %s") % boss_name
 	if not unlocked:
 		var need: String = s["unlock"]
-		sub = "Locked: defeat %s" % GameData.BOSSES[GameData.STAGES[need]["boss"]]["name"]
+		sub = Loc.t("Locked: defeat %s") % GameData.BOSSES[GameData.STAGES[need]["boss"]]["name"]
 	elif s["number"] > 1:
-		sub += "   (harder)"
+		sub += Loc.t("   (harder)")
 	v.add_child(UI.label(sub, 12, UI.MUTED))
 	b.tooltip_text = s["desc"]
 	b.pressed.connect(func():
@@ -134,62 +133,22 @@ func _stage_button(sid: String) -> Button:
 	return b
 
 
-## One card per consumable: stock, and - / + to choose how many to take (Meta.packing).
-func _build_packing() -> void:
-	var focused := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
-	var focus_name := String(focused.name) if focused != null and pack_row.is_ancestor_of(focused) else ""
-	for c in pack_row.get_children():
-		pack_row.remove_child(c)
-		c.queue_free()
-	pack_buttons.clear()
+## One card per Workshop tool: its charges per run, or how to get it.
+func _build_tools() -> void:
 	for id in GameData.CONSUMABLE_ORDER:
 		var c: Dictionary = GameData.CONSUMABLES[id]
-		var stock := Meta.consumable_count(id)
-		var packed := Meta.packed_count(id)
+		var n := Meta.tool_charges(id)
 		var col: Color = c["color"]
 		var card := PanelContainer.new()
-		card.add_theme_stylebox_override("panel", UI.style(col.darkened(0.8) if stock > 0 else Color(0.1, 0.1, 0.13), col.darkened(0.3) if packed > 0 else Color(0.25, 0.27, 0.35), 10, 2, 8.0))
-		card.tooltip_text = "%s: %s\nCraft more in the Workshop (Haven)." % [c["name"], c["desc"]]
-		pack_row.add_child(card)
-		var row := UI.hbox(8)
-		card.add_child(row)
+		card.add_theme_stylebox_override("panel", UI.style(col.darkened(0.8) if n > 0 else Color(0.1, 0.1, 0.13), col.darkened(0.3) if n > 0 else Color(0.25, 0.27, 0.35), 10, 2, 8.0))
+		card.tooltip_text = Loc.t("%s: %s\nBuild and upgrade it in the Workshop's Craft tab (Haven).") % [c["name"], c["desc"]]
+		card.custom_minimum_size.x = 190
+		tools_row.add_child(card)
 		var text := UI.vbox(0)
-		text.custom_minimum_size.x = 140
-		row.add_child(text)
-		text.add_child(UI.label(c["name"], 15, col.lightened(0.25) if stock > 0 else Color(0.55, 0.55, 0.62)))
-		text.add_child(UI.label("Stock %d" % stock, 12, UI.MUTED))
-		var minus := UI.button("-", 18, Color("555c78"))
-		minus.name = "Pack_%s_minus" % id
-		minus.custom_minimum_size = Vector2(38, 38)
-		minus.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		minus.disabled = packed <= 0
-		minus.pressed.connect(func(): _pack(id, -1))
-		row.add_child(minus)
-		var n := UI.label(str(packed), 20, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
-		n.custom_minimum_size.x = 22
-		n.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(n)
-		var plus := UI.button("+", 18, col.darkened(0.2))
-		plus.name = "Pack_%s_plus" % id
-		plus.custom_minimum_size = Vector2(38, 38)
-		plus.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		plus.disabled = packed >= mini(stock, GameData.CONSUMABLE_CARRY_LIMIT)
-		plus.pressed.connect(func(): _pack(id, 1))
-		row.add_child(plus)
-		pack_buttons[id + "_minus"] = minus
-		pack_buttons[id + "_plus"] = plus
-	if focus_name != "":
-		var target = pack_row.find_child(focus_name, true, false)
-		if target != null and not target.disabled:
-			target.call_deferred("grab_focus")
-		elif start_button != null:
-			start_button.call_deferred("grab_focus")
-
-
-func _pack(id: String, delta: int) -> void:
-	Meta.set_packing(id, Meta.packed_count(id) + delta)
-	_build_packing()
-
+		card.add_child(text)
+		text.add_child(UI.label(c["name"], 15, col.lightened(0.25) if n > 0 else Color(0.55, 0.55, 0.62)))
+		var sub := (Loc.t("%d charge%s per run") % [n, Loc.s(n)]) if n > 0 else "Not built yet (Workshop)"
+		text.add_child(UI.label(sub, 12, UI.GOLD if n > 0 else UI.MUTED))
 
 func _style_stages() -> void:
 	for sid in stage_buttons:

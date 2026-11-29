@@ -102,6 +102,7 @@ func make_champion(hp_k: float, dmg_k: float) -> void:
 
 func _ready() -> void:
 	set_process(false)
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS  # the baked art, drawn smaller than baked
 
 
 ## All player damage lands here. Rolls the player's crit chance unless can_crit is false
@@ -473,9 +474,18 @@ func _draw() -> void:
 		draw_circle(Vector2.ZERO, r * 1.3, Color(gc, 0.18))
 		draw_arc(Vector2.ZERO, r * 1.7, 0.0, TAU, 40, Color(gc, 0.85), 2.5 / 0.36 * 0.5)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	# The creature itself, in the heroes' outlined, cel-shaded style (creature_art.gd)
-	var pal: Dictionary = CreatureArt.white() if flash > 0.0 else CreatureArt.palette(c)
-	CreatureArt.draw_creature(self, shape, r, pal, {"glow": glow, "frost": frost, "type": type_id, "flash": flash > 0.0})
+	# The creature itself, in the heroes' outlined, cel-shaded style (creature_art.gd): one baked
+	# picture when the atlas is ready (status effects tint it), else drawn shape by shape
+	var art: Array = CreatureArt.baked(type_id, flash > 0.0)
+	if not art.is_empty():
+		CreatureArt.baked_shadow(self, Vector2(0, r * 0.9), r)
+		var k := r / (float(GameData.ENEMIES[type_id]["radius"]) * CreatureArt.BAKE_SCALE)
+		var region: Rect2 = art[1]
+		var centre: Vector2 = art[2]
+		draw_texture_rect_region(art[0], Rect2(-centre * k, region.size * k), region, status_tint(Color.WHITE))
+	else:
+		var pal: Dictionary = CreatureArt.white() if flash > 0.0 else CreatureArt.palette(c)
+		CreatureArt.draw_creature(self, shape, r, pal, {"glow": glow, "frost": frost, "type": type_id, "flash": flash > 0.0})
 
 	if stun_t > 0.0:  # dizzy stars over the head
 		for i in 3:

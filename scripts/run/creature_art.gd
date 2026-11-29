@@ -146,12 +146,178 @@ static func soft_shadow(ci: CanvasItem, c: Vector2, r: float) -> void:
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+# --- Baked creatures ----------------------------------------------------------------------------
+# Drawing a creature takes ~50 shapes, and each is a draw call: hundreds of enemies made the game
+# crawl. So each enemy type is drawn once, at BAKE_SCALE x its radius, into one shared atlas
+# texture (plus an all-white copy for the hit flash), and enemies draw a single region of it.
+# The shadow stays a live shape (it is translucent, and baking would darken it). Until the bake
+# finishes, or where nothing renders (headless tests), enemies fall back to drawing shapes.
+
+const BAKE_SCALE := 2.0
+const BAKE_PAD := 3.0
+const SHADOW_R := 40.0
+static var _atlas: Texture2D = null
+static var _regions := {}  # "type_id" / "type_id:flash" -> [region Rect2, centre Vector2 in the region]
+static var _baking := false
+static var _premult: CanvasItemMaterial = null
+
+# XP gems by value (gem0 1-2, gem1 3-9, gem2 10+) and crystals: [height, color, halo strength]
+const GEM_LOOKS := {"gem0": [7.0, Color("4fc3ff"), 0.7], "gem1": [8.5, Color("4ff08a"), 0.7], "gem2": [10.5, Color("ff4f6a"), 0.7], "crystal": [13.0, Color("ff7ae0"), 0.8]}
+
+
+## Drawing into a transparent viewport stores colors premultiplied by their alpha, so baked art
+## with soft, see-through parts (the gems' glow) must be drawn with this blend or its glow comes
+## out too dark. (Enemies are nearly all solid, so they use the normal blend.)
+static func premult_material() -> CanvasItemMaterial:
+	if _premult == null:
+		_premult = CanvasItemMaterial.new()
+		_premult.blend_mode = CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA
+	return _premult
+
+
+## A cut gem (or crystal) at the origin, scaled by k: halo, dark outline, a pale rim, two-tone
+## faces and a white glint (crystals also get a sparkle). Bright and glowing, so they pop off
+## the dark ground.
+static func draw_gem(ci: CanvasItem, look: String, k: float) -> void:
+	var d: Array = GEM_LOOKS[look]
+	var h: float = d[0] * k
+	var w: float = h * (0.654 if look == "crystal" else 0.72)
+	var col: Color = d[1]
+	glow(ci, Vector2.ZERO, h * 2.8, col, d[2])
+	ci.draw_colored_polygon(_diamond(w + 2.2 * k, h + 2.8 * k), OUTLINE)
+	ci.draw_colored_polygon(_diamond(w + 0.9 * k, h + 1.2 * k), col.lightened(0.65))
+	ci.draw_colored_polygon(_diamond(w, h), col)
+	ci.draw_colored_polygon(PackedVector2Array([Vector2(0, -h), Vector2(w, 0), Vector2(0, h)]), col.darkened(0.2))  # shaded half
+	ci.draw_colored_polygon(PackedVector2Array([Vector2(0, -h), Vector2(-w * 0.45, -h * 0.1), Vector2(0, h * 0.15)]), col.lightened(0.45))  # lit facet
+	ci.draw_circle(Vector2(-w * 0.25, -h * 0.35), maxf(1.2 * k, w * 0.18), Color.WHITE)
+	if look == "crystal":  # a four-pointed sparkle
+		var p := Vector2(5.5, -9.0) * k
+		var s := 4.0 * k
+		ci.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -s), p + Vector2(s * 0.25, -s * 0.25), p + Vector2(s, 0), p + Vector2(s * 0.25, s * 0.25),
+			p + Vector2(0, s), p + Vector2(-s * 0.25, s * 0.25), p + Vector2(-s, 0), p + Vector2(-s * 0.25, -s * 0.25)]), Color.WHITE)
+
+
+static func _diamond(w: float, h: float) -> PackedVector2Array:
+	return PackedVector2Array([Vector2(0, -h), Vector2(w, 0), Vector2(0, h), Vector2(-w, 0)])
+
+
+## [atlas, region, centre] for an enemy type (flash = the white copy), or [] when not baked.
+static func baked(type_id: String, flash: bool) -> Array:
+	if _atlas == null:
+		return []
+	var key := type_id + (":flash" if flash else "")
+	if not _regions.has(key):
+		return []
+	return [_atlas, _regions[key][0], _regions[key][1]]
+
+
+## Draws the baked ground shadow for a creature of radius r centred at c ([] art = not baked).
+static func baked_shadow(ci: CanvasItem, c: Vector2, r: float) -> bool:
+	if _atlas == null or not _regions.has("shadow"):
+		return false
+	var region: Rect2 = _regions["shadow"][0]
+	var k := r / SHADOW_R / BAKE_SCALE
+	ci.draw_texture_rect_region(_atlas, Rect2(c - region.size * k / 2.0, region.size * k), region)
+	return true
+
+
+## How far a creature's art reaches from its centre, in radii (wings, horns, crowns, cloaks).
+static func _extent(kind: String) -> Rect2:
+	match kind:
+		"bat":
+			return Rect2(-2.45, -1.75, 4.9, 3.35)
+		"wraith":
+			return Rect2(-1.25, -1.6, 2.5, 3.6)
+		"brute":
+			return Rect2(-1.45, -1.7, 2.9, 2.6)
+		"skeleton":
+			return Rect2(-1.2, -1.45, 2.95, 2.65)
+	return Rect2(-1.45, -1.3, 2.9, 2.45)
+
+
+## Bakes every enemy type into the atlas, once per session. `host` keeps the render viewport
+## alive for the one frame it needs.
+static func bake(host: Node) -> void:
+	if _atlas != null or _baking or DisplayServer.get_name() == "headless":
+		return
+	_baking = true
+	var cells: Array = []  # [key, type_id, flash, Rect2 cell in the atlas, centre]
+	var x := 0.0
+	var y := 0.0
+	var row_h := 0.0
+	const WIDTH := 2048.0
+	# The shared ground shadow first (a soft dark oval, baked at radius 40 x BAKE_SCALE), so every
+	# enemy draws from this one texture and the renderer can batch them together
+	var sh_size := Vector2(SHADOW_R * 2.2, SHADOW_R * 0.75) * BAKE_SCALE + Vector2.ONE * BAKE_PAD * 2.0
+	cells.append(["shadow", "", false, Rect2(Vector2.ZERO, sh_size.ceil()), sh_size.ceil() / 2.0])
+	x = ceilf(sh_size.x)
+	row_h = ceilf(sh_size.y)
+	for look in GEM_LOOKS:  # XP gems and crystals, glow included
+		var reach: float = float(GEM_LOOKS[look][0]) * 2.8 * BAKE_SCALE + BAKE_PAD
+		var gsize := Vector2(ceilf(reach * 2.0), ceilf(reach * 2.0))
+		cells.append([look, "gem", false, Rect2(Vector2(x, 0), gsize), gsize / 2.0])
+		x += gsize.x
+		row_h = maxf(row_h, gsize.y)
+	for id in GameData.ENEMIES:
+		var d: Dictionary = GameData.ENEMIES[id]
+		var r: float = float(d["radius"]) * BAKE_SCALE
+		var ext := _extent(d.get("shape", "slime"))
+		var size := Vector2(ceilf(ext.size.x * r + BAKE_PAD * 2.0), ceilf(ext.size.y * r + BAKE_PAD * 2.0))
+		for flash in [false, true]:
+			if x + size.x > WIDTH:
+				x = 0.0
+				y += row_h
+				row_h = 0.0
+			var centre := Vector2(-ext.position.x * r + BAKE_PAD, -ext.position.y * r + BAKE_PAD)
+			cells.append([id + (":flash" if flash else ""), id, flash, Rect2(Vector2(x, y), size), centre])
+			x += size.x
+			row_h = maxf(row_h, size.y)
+	var vp := SubViewport.new()
+	vp.size = Vector2i(int(WIDTH), int(ceilf(y + row_h)))
+	vp.transparent_bg = true
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	for c in cells:  # one node per creature, placed at its cell's centre
+		var node := Node2D.new()
+		node.position = c[3].position + c[4]
+		var id: String = c[1]
+		var flash: bool = c[2]
+		if id == "":
+			node.draw.connect(func(): soft_shadow(node, Vector2.ZERO, SHADOW_R * BAKE_SCALE))
+			vp.add_child(node)
+			continue
+		if id == "gem":
+			var look: String = c[0]
+			node.draw.connect(func(): draw_gem(node, look, BAKE_SCALE))
+			vp.add_child(node)
+			continue
+		node.draw.connect(func():
+			var d: Dictionary = GameData.ENEMIES[id]
+			draw_creature(node, d.get("shape", "slime"), float(d["radius"]) * BAKE_SCALE, white() if flash else palette(d["color"]),
+				{"glow": d.get("glow", false), "frost": d.get("frost", false), "type": id, "flash": flash, "no_shadow": true}))
+		vp.add_child(node)
+	host.add_child(vp)
+	await RenderingServer.frame_post_draw
+	if not is_instance_valid(vp):
+		_baking = false
+		return
+	var img := vp.get_texture().get_image()
+	vp.queue_free()
+	_baking = false
+	if img == null or img.is_empty():
+		return
+	img.generate_mipmaps()  # smooth when drawn small (split-off mini slimes)
+	_atlas = ImageTexture.create_from_image(img)
+	for c in cells:
+		_regions[c[0]] = [c[3], c[4]]
+
+
 # --- Creatures --------------------------------------------------------------------------------
 # opts: "glow" (molten cracks), "frost" (ice crystals), "type" (enemy id for small variants),
 # "flash" (hit flash: no glowing details).
 
 static func draw_creature(ci: CanvasItem, kind: String, r: float, pal: Dictionary, opts: Dictionary) -> void:
-	soft_shadow(ci, Vector2(0, r * 0.9), r)
+	if not opts.get("no_shadow", false):
+		soft_shadow(ci, Vector2(0, r * 0.9), r)
 	match kind:
 		"bat":
 			_bat(ci, r, pal, opts)

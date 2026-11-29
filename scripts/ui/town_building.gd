@@ -170,7 +170,7 @@ func _draw() -> void:
 func _draw_plate() -> void:
 	var font := ThemeDB.fallback_font
 	var name_text: String = def["name"]
-	var lv_text := "Lv %d" % level
+	var lv_text := Loc.t("Lv %d") % level
 	var fs := 17
 	var w := font.get_string_size(name_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + font.get_string_size(lv_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 34.0
 	var top := SIZE.y - PLATE_H + 5.0

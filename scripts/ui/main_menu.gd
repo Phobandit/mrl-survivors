@@ -43,8 +43,8 @@ func _ready() -> void:
 	v.add_child(card)
 	var cv := UI.vbox(4)
 	card.add_child(cv)
-	cv.add_child(UI.label("Hero:  %s  [%s]" % [hero["name"], GameData.RARITY_NAMES[rarity]], 22, GameData.RARITY_COLORS[rarity], HORIZONTAL_ALIGNMENT_CENTER))
-	cv.add_child(UI.label("%s   -   Rank %d / %d" % [hero["title"], copies - 1, GameData.MAX_COPIES - 1], 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	cv.add_child(UI.label(Loc.t("Hero:  %s  [%s]") % [hero["name"], GameData.RARITY_NAMES[rarity]], 22, GameData.RARITY_COLORS[rarity], HORIZONTAL_ALIGNMENT_CENTER))
+	cv.add_child(UI.label(Loc.t("%s   -   Rank %d / %d") % [hero["title"], copies - 1, GameData.MAX_COPIES - 1], 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var wallet := UI.wallet(17)
 	wallet.alignment = BoxContainer.ALIGNMENT_CENTER
 	cv.add_child(wallet)
@@ -54,7 +54,7 @@ func _ready() -> void:
 	start.pressed.connect(func(): main.show_run_setup())
 	v.add_child(start)
 	var town := UI.button(GameData.BASE_NAME, 22, Color("c0733a"))
-	town.tooltip_text = "Your home base: summon in The Royal Parlor, heroes in the Barracks, %s in the Armory" % ("relics, weapons and equipment" if GameData.RELICS_ENABLED else "weapons and equipment")
+	town.tooltip_text = Loc.t("Your home base: summon in The Royal Parlor, heroes in the Barracks, %s in the Armory") % (Loc.t("relics, weapons and equipment") if GameData.RELICS_ENABLED else Loc.t("weapons and equipment"))
 	town.pressed.connect(func(): main.show_town())
 	v.add_child(town)
 	var row := UI.hbox(12)
@@ -73,12 +73,12 @@ func _ready() -> void:
 	reset_button.pressed.connect(_on_reset)
 	row.add_child(reset_button)
 
-	var stats := "Runs %d    Best time %s    Best kills %d" % [Meta.runs, UI.fmt_time(Meta.best_time), Meta.best_kills]
+	var stats := Loc.t("Runs %d    Best time %s    Best kills %d") % [Meta.runs, UI.fmt_time(Meta.best_time), Meta.best_kills]
 	v.add_child(UI.label(stats, 14, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 
-	var hint := "Move: WASD / arrows / left stick     Dodge: Space     Pause: Esc"
+	var hint := Loc.t("Move: WASD / arrows / left stick     Dodge: Space     Pause: Esc")
 	if OS.is_debug_build():
-		hint += "     Debug: F12"
+		hint += Loc.t("     Debug: F12")
 	v.add_child(UI.label(hint, 13, Color(0.5, 0.53, 0.65), HORIZONTAL_ALIGNMENT_CENTER))
 	start.call_deferred("grab_focus")
 

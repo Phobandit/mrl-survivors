@@ -15,7 +15,14 @@ const HudScript = preload("res://scripts/run/hud.gd")
 
 const CELL := 64.0
 const MAX_ENEMIES := 320
-const MAX_XP_GEMS := 250
+const MAX_XP_GEMS := 2000
+# Gems left far behind are slowly folded into gems near the hero, so their XP isn't stranded:
+# every GEM_MERGE_EVERY seconds, up to GEM_MERGE_COUNT gems further than GEM_FAR_DIST (well
+# off screen) give their XP to a gem within GEM_NEAR_DIST of the hero, if there is one.
+const GEM_MERGE_EVERY := 0.25
+const GEM_MERGE_COUNT := 4
+const GEM_FAR_DIST := 1500.0
+const GEM_NEAR_DIST := 550.0
 const MAX_DAMAGE_NUMBERS := 40
 const DESPAWN_MARGIN := 350.0
 const HazardScript = preload("res://scripts/run/hazard.gd")
@@ -48,6 +55,9 @@ var pending_levelups := 0
 var running := true
 var dmg_numbers := 0
 var xp_gems := 0
+var gem_merge_t := 0.0
+var pickup_phase := 0  # which quarter of the resting pickups is checked this step
+var gems_merged := 0  # far gems folded into near ones this run (tests)
 var prop_count := 0
 var prop_t := 0.0
 var props_broken := 0
@@ -70,9 +80,9 @@ var events                         # EventDirector: map events (see event_site.g
 var pending_rewards: Array = []    # Event Chest traits waiting to be shown: {"weapon", "trait"}
 var reward_open := false
 var event_traits_taken: Array = []  # event trait ids claimed this run
-# Workshop consumables packed for this run: id -> uses left. Each use spends one from the
-# player's stock right away (Meta.spend_consumable), so unused ones simply stay in stock.
-var packed := {}
+# Workshop tools: id -> charges left this run. Every run starts full (Meta.tool_charges); uses
+# only spend this run's copy, so the tools refill for the next run by themselves.
+var charges := {}
 var consumables_used := {}       # id -> times used this run
 var offer: Array = []            # the level-up cards on screen now
 
@@ -83,8 +93,8 @@ func _ready() -> void:
 	boss_def = GameData.BOSSES[stage["boss"]]
 	next_elite = float(stage["elite_interval"])
 	for cid in GameData.CONSUMABLE_ORDER:
-		if Meta.packed_count(cid) > 0:
-			packed[cid] = Meta.packed_count(cid)
+		if Meta.tool_charges(cid) > 0:
+			charges[cid] = Meta.tool_charges(cid)
 	var bg = BackgroundScript.new()
 	bg.stage = stage
 	add_child(bg)
@@ -104,6 +114,7 @@ func _ready() -> void:
 	player.add_child(camera)
 	camera.make_current()
 
+	_bake_art()
 	# Soft dark edges over the world, under the HUD
 	var vignette := CanvasLayer.new()
 	vignette.layer = 5
@@ -122,10 +133,22 @@ func _ready() -> void:
 	events = EventDirector.new()
 	events.world = self
 	add_child(events)
-	hud.show_banner("%s: survive until %s, then defeat %s!" % [stage["name"], _fmt(GameData.RUN_LENGTH), boss_def["name"]])
+	hud.show_banner(Loc.t("%s: survive until %s, then defeat %s!") % [stage["name"], _fmt(GameData.RUN_LENGTH), boss_def["name"]])
 	# Start with some props nearby, a few already in view.
 	for i in 9:
 		spawn_prop(_pick_prop(), player.position + Vector2.from_angle(randf() * TAU) * randf_range(220.0, 1100.0))
+
+
+## Each enemy type is drawn once into a shared texture (first run of the session only); enemies
+## that spawned meanwhile were drawn shape by shape, so they redraw from the texture now.
+func _bake_art() -> void:
+	await CreatureArt.bake(self)
+	for e in enemies:
+		if is_instance_valid(e):
+			e.queue_redraw()
+	for p in pickups:  # XP gems and crystals use the baked art too
+		if is_instance_valid(p):
+			p.queue_redraw()
 
 
 func _layer(z: int) -> Node2D:
@@ -316,7 +339,7 @@ func _spawn_boss() -> void:
 	boss.position = _spawn_pos()
 	enemy_layer.add_child(boss)
 	enemies.append(boss)
-	hud.show_banner("%s has arrived!" % boss_def["name"], "boss")
+	hud.show_banner(Loc.t("%s has arrived!") % boss_def["name"], "boss")
 	hud.show_boss_bar(boss_def["name"])
 
 
@@ -336,14 +359,14 @@ func spawn_hazard(pos: Vector2, r: float, delay: float, damage: float, dps: floa
 
 
 func on_boss_enraged() -> void:
-	hud.show_banner("%s is enraged!" % boss_def["name"], "boss_roar")
+	hud.show_banner(Loc.t("%s is enraged!") % boss_def["name"], "boss_roar")
 	spawn_effect("ring", boss.position, Color("ff3b3b"), 220.0, 0.6)
 
 
 func _on_boss_defeated(b) -> void:
 	boss_defeated = true
 	victory_timer = 3.0
-	hud.show_banner("%s is vanquished!" % boss_def["name"], "explosion")
+	hud.show_banner(Loc.t("%s is vanquished!") % boss_def["name"], "explosion")
 	for i in 4:
 		spawn_effect("ring", b.position, Color("ffd36b"), 120.0 + i * 90.0, 0.5 + i * 0.25)
 	for i in 12:
@@ -729,12 +752,21 @@ func _spread_dot(e) -> void:
 
 func spawn_pickup(kind: String, pos: Vector2, value: int, powerup_id: String = "") -> void:
 	if kind == "xp" and xp_gems >= MAX_XP_GEMS:
-		# Too many gems on the floor: fold this one into an existing gem.
-		for attempt in 6:
-			var other = pickups.pick_random()
+		# Too many gems on the floor: fold this one into the gem nearest to where it dropped
+		# (any gem within 64 px will do, so the search usually stops at once mid-fight).
+		var nearest = null
+		var best := INF
+		for other in pickups:
 			if other.kind == "xp":
-				other.add_value(value)
-				return
+				var d: float = other.position.distance_squared_to(pos)
+				if d < best:
+					best = d
+					nearest = other
+					if d < 64.0 * 64.0:
+						break
+		if nearest != null:
+			nearest.add_value(value)
+			return
 	var p = PickupScript.new()
 	p.setup(kind, value)
 	p.pid = powerup_id
@@ -746,11 +778,21 @@ func spawn_pickup(kind: String, pos: Vector2, value: int, powerup_id: String = "
 
 
 func _update_pickups(delta: float) -> void:
+	gem_merge_t -= delta
+	if gem_merge_t <= 0.0:
+		gem_merge_t = GEM_MERGE_EVERY
+		_merge_far_gems()
 	var ppos: Vector2 = player.position
 	var mag: float = player.stats["magnet"]
 	var grab: float = player.radius + 6.0
+	# With up to MAX_XP_GEMS on the ground, resting XP gems are checked a quarter at a time (each
+	# one every 4th physics step, ~1/15 s). Everything else (chests, power-ups, crystals, tokens)
+	# and gems already flying to you are checked every step.
+	pickup_phase = (pickup_phase + 1) % 4
 	for i in range(pickups.size() - 1, -1, -1):
 		var p = pickups[i]
+		if not p.attracted and i % 4 != pickup_phase and p.kind == "xp":
+			continue
 		var d: float = p.position.distance_to(ppos)
 		if not p.attracted and d < mag:
 			p.attracted = true
@@ -764,6 +806,35 @@ func _update_pickups(delta: float) -> void:
 			p.queue_free()
 			if not running:
 				return
+
+
+## Folds up to GEM_MERGE_COUNT of the farthest gems (beyond GEM_FAR_DIST, far off screen) into
+## the gem nearest the hero within GEM_NEAR_DIST, which grows (and changes color) with their XP.
+## Nothing happens when no gem is near the hero: the far ones simply wait.
+func _merge_far_gems() -> void:
+	var ppos: Vector2 = player.position
+	var target = null
+	var target_d := GEM_NEAR_DIST * GEM_NEAR_DIST
+	var far: Array = []  # [distance squared, gem]
+	for p in pickups:
+		if p.kind != "xp":
+			continue
+		var d: float = p.position.distance_squared_to(ppos)
+		if d < target_d:
+			target_d = d
+			target = p
+		elif d > GEM_FAR_DIST * GEM_FAR_DIST:
+			far.append([d, p])
+	if target == null or far.is_empty():
+		return
+	far.sort_custom(func(a, b): return a[0] > b[0])  # the farthest first
+	for i in mini(GEM_MERGE_COUNT, far.size()):
+		var g = far[i][1]
+		target.add_value(g.value)
+		pickups.erase(g)
+		g.queue_free()
+		xp_gems -= 1
+		gems_merged += 1
 
 
 ## Magnet power-up: every item on the map flies to the player.
@@ -782,7 +853,7 @@ func _collect(p) -> void:
 		"crystal":
 			Sfx.play("sparkle")
 			crystals_found += p.value
-			spawn_effect("text", player.position + Vector2(0, -30), Color("ff8ee6"), 0.0, 0.8, "+%d crystals" % p.value, 15)
+			spawn_effect("text", player.position + Vector2(0, -30), Color("ff8ee6"), 0.0, 0.8, Loc.t("+%d crystals") % p.value, 15)
 		"heal":
 			Sfx.play("heal")
 			player.heal(30.0)
@@ -896,7 +967,7 @@ func spawn_effect(kind: String, pos: Vector2, color: Color, radius: float = 0.0,
 	fx.color = color
 	fx.radius = radius
 	fx.duration = duration
-	fx.text = text
+	fx.text = Loc.t(text) if kind == "text" else text  # pop-up words are translated; damage numbers aren't
 	fx.font_size = font_size
 	fx.position = pos
 	fx_layer.add_child(fx)
@@ -940,16 +1011,18 @@ func choose_upgrade(o: Dictionary, echo: bool = false) -> void:
 	_next_modal()
 
 
-# --- Workshop consumables -----------------------------------------------------------------
+# --- Workshop tools -----------------------------------------------------------------------
 
+## Charges of a Workshop tool left in this run.
 func consumable_left(id: String) -> int:
-	return int(packed.get(id, 0))
+	return int(charges.get(id, 0))
 
 
+## Spends one of this run's charges (the tool itself is kept: the next run starts full again).
 func _use_consumable(id: String) -> bool:
-	if consumable_left(id) <= 0 or not Meta.spend_consumable(id):
+	if consumable_left(id) <= 0:
 		return false
-	packed[id] = consumable_left(id) - 1
+	charges[id] = consumable_left(id) - 1
 	consumables_used[id] = int(consumables_used.get(id, 0)) + 1
 	Sfx.play("sparkle")
 	return true
@@ -958,10 +1031,10 @@ func _use_consumable(id: String) -> bool:
 ## [usable, reason when not] for the Reroll Token on the current level-up offer.
 func reroll_check() -> Array:
 	if consumable_left("reroll") <= 0:
-		return [false, "No Reroll Tokens packed."]
+		return [false, Loc.t("No Reroll charges left this run.")]
 	if not player.has_any_option():
-		return [false, "Nothing else can be offered."]
-	return [true, "Replace every card with a new roll."]
+		return [false, Loc.t("Nothing else can be offered.")]
+	return [true, Loc.t("Replace every card with a new roll.")]
 
 
 func _offer_sig(cards: Array) -> String:
@@ -987,7 +1060,7 @@ func reroll_offer() -> bool:
 
 func use_banish_check(o: Dictionary) -> Array:
 	if consumable_left("banish") <= 0:
-		return [false, "No Banish Seals packed."]
+		return [false, Loc.t("No Banish charges left this run.")]
 	var check: Array = player.banish_check(o)
 	if not check[0]:
 		return check
@@ -997,7 +1070,7 @@ func use_banish_check(o: Dictionary) -> Array:
 		var refill: Array = player.get_upgrade_options(1, offer.map(func(c): return player.option_key(c)))
 		player.banished.erase(player.option_key(o))
 		if refill.is_empty():
-			return [false, "Banishing this would leave nothing to choose."]
+			return [false, Loc.t("Banishing this would leave nothing to choose.")]
 	return check
 
 
@@ -1021,25 +1094,25 @@ func banish_card(index: int) -> bool:
 
 func use_echo_check(o: Dictionary) -> Array:
 	if consumable_left("echo") <= 0:
-		return [false, "No Echo Charms packed."]
+		return [false, Loc.t("No Echo charges left this run.")]
 	return player.echo_check(o)
 
 
 ## Event Chest: [usable, reason] for rerolling or banishing the event trait it holds.
 func reward_reroll_check() -> Array:
 	if consumable_left("reroll") <= 0:
-		return [false, "No Reroll Tokens packed."]
+		return [false, Loc.t("No Reroll charges left this run.")]
 	if event_trait_pool().is_empty():
-		return [false, "No other event trait is left to roll."]
-	return [true, "Roll a different event trait."]
+		return [false, Loc.t("No other event trait is left to roll.")]
+	return [true, Loc.t("Roll a different event trait.")]
 
 
 func reward_banish_check() -> Array:
 	if consumable_left("banish") <= 0:
-		return [false, "No Banish Seals packed."]
+		return [false, Loc.t("No Banish charges left this run.")]
 	if event_trait_pool().is_empty():
-		return [false, "Banishing this would leave the chest empty: no other event trait is left."]
-	return [true, "Banish this event trait for the rest of the run and roll another."]
+		return [false, Loc.t("Banishing this would leave the chest empty: no other event trait is left.")]
+	return [true, Loc.t("Banish this event trait for the rest of the run and roll another.")]
 
 
 func reroll_reward() -> bool:

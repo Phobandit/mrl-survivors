@@ -18,14 +18,14 @@ var runs := 0
 var best_time := 0.0
 var best_kills := 0
 var volume := 0.8  # master volume 0..1. A setting, not progress: kept across save resets
+var language := "en"  # Loc.LANGUAGES code. A setting too: kept across save resets
 var hero_stats: Dictionary = {}  # hero id -> lifetime records (see HERO_RECORD_KEYS)
 var selected_stage := "meadow"
 var stages_cleared: Dictionary = {}  # stage id -> victories there
 var base_levels: Dictionary = {}  # Haven building id -> level (1..BASE_MAX_LEVEL); missing = 1
 # Workshop: crystals waiting in the hopper, plus lifetime totals of what it has converted.
 var workshop: Dictionary = {"hopper": 0, "converted": 0, "made": 0}
-var consumables: Dictionary = {}  # consumable id -> crafted stock
-var packing: Dictionary = {}      # consumable id -> how many to take on the next run (see packed_count)
+var tools: Dictionary = {}  # Workshop tool id -> charges per run (absent = not built yet)
 var gear: Array = []              # owned equipment items (records with rolled affixes)
 var equipped: Dictionary = {}      # slot -> uid of the item worn there (any hero)
 var next_item_uid := 1
@@ -104,8 +104,7 @@ func reset() -> void:
 	stages_cleared = {}
 	base_levels = {}
 	workshop = {"hopper": 0, "converted": 0, "made": 0}
-	consumables = {}
-	packing = {}
+	tools = {}
 	gear = []
 	equipped = {}
 	next_item_uid = 1
@@ -166,6 +165,7 @@ func load_game() -> void:
 	# Older saves stored an on/off "sound_on" flag instead of a volume.
 	var default_volume := 0.8 if bool(data.get("sound_on", true)) else 0.0
 	volume = clampf(float(data.get("volume", default_volume)), 0.0, 1.0)
+	language = String(data.get("language", "en"))
 	hero_stats = {}
 	var raw_stats = data.get("hero_stats", {})
 	if raw_stats is Dictionary:
@@ -199,8 +199,13 @@ func load_game() -> void:
 	if raw_ws is Dictionary:
 		for k in workshop:
 			workshop[k] = maxi(0, int(raw_ws.get(k, 0)))
-	consumables = _clean_counts(data.get("consumables", {}))
-	packing = _clean_counts(data.get("packing", {}))
+	tools = _clean_tools(data.get("tools", {}))
+	# Older saves had crafted stock ("consumables"): any tool you had some of is built, at 1 charge
+	var old_stock = data.get("consumables", {})
+	if old_stock is Dictionary:
+		for id in old_stock:
+			if GameData.CONSUMABLES.has(id) and int(old_stock[id]) > 0 and not tools.has(id):
+				tools[id] = 1
 	# Equipment (older saves, including the old per-hero test items, start with none)
 	gear = _clean_gear(data.get("gear", []))
 	next_item_uid = maxi(1, int(data.get("next_item_uid", 1)))
@@ -240,14 +245,14 @@ func save_game() -> void:
 		"best_time": best_time,
 		"best_kills": best_kills,
 		"volume": volume,
+		"language": language,
 		"hero_stats": hero_stats,
 		"weapon_stats": weapon_stats,
 		"selected_stage": selected_stage,
 		"stages_cleared": stages_cleared,
 		"base_levels": base_levels,
 		"workshop": workshop,
-		"consumables": consumables,
-		"packing": packing,
+		"tools": tools,
 		"gear": gear,
 		"equipped": equipped,
 		"next_item_uid": next_item_uid,
@@ -271,13 +276,13 @@ func _clean_collection(raw, defs: Dictionary, max_copies: int) -> Dictionary:
 	return out
 
 
-## Consumable counts from the save: known ids only, whole and never negative.
-func _clean_counts(raw) -> Dictionary:
+## Tool charges from the save: known tools only, 1..TOOL_MAX_CHARGES.
+func _clean_tools(raw) -> Dictionary:
 	var out := {}
 	if raw is Dictionary:
 		for id in raw:
 			if GameData.CONSUMABLES.has(id) and int(raw[id]) > 0:
-				out[id] = int(raw[id])
+				out[id] = mini(int(raw[id]), GameData.TOOL_MAX_CHARGES)
 	return out
 
 
@@ -409,63 +414,57 @@ func process_workshop() -> Dictionary:
 	return last_workshop
 
 
-# --- Workshop: consumables -------------------------------------------------------------------
+# --- Workshop: tools --------------------------------------------------------------------------
+# Built once, kept for good. tool_charges() is how many uses every run starts with; a run spends
+# its own copy (World.consumable_left), so they refill by themselves when the next run starts.
 
-func consumable_count(id: String) -> int:
-	return int(consumables.get(id, 0))
+func tool_charges(id: String) -> int:
+	return int(tools.get(id, 0))
+
+
+func is_tool_built(id: String) -> bool:
+	return tool_charges(id) > 0
 
 
 func is_consumable_unlocked(id: String) -> bool:
 	return building_level("workshop") >= int(GameData.CONSUMABLES[id]["unlock"])
 
 
+## What the next step costs: building it (at 0 charges) or its next upgrade. {} when maxed.
+func tool_next_cost(id: String) -> Dictionary:
+	var c := tool_charges(id)
+	if c <= 0:
+		return GameData.CONSUMABLES[id]["cost"]
+	var ups: Array = GameData.CONSUMABLES[id]["upgrades"]
+	if c >= GameData.TOOL_MAX_CHARGES or c - 1 >= ups.size():
+		return {}
+	return ups[c - 1]
+
+
+## True if the tool can be built or upgraded now: unlocked, not maxed, and affordable.
 func can_craft(id: String) -> bool:
 	if not GameData.CONSUMABLES.has(id) or not is_consumable_unlocked(id):
 		return false
-	var cost: Dictionary = GameData.CONSUMABLES[id]["cost"]
+	var cost := tool_next_cost(id)
+	if cost.is_empty():
+		return false
 	for cur in cost:
 		if currency(cur) < int(cost[cur]):
 			return false
 	return true
 
 
+## Builds the tool (1 charge) or upgrades it (+1 charge). False if it can't.
 func craft(id: String) -> bool:
 	if not can_craft(id):
 		return false
-	var cost: Dictionary = GameData.CONSUMABLES[id]["cost"]
+	var cost := tool_next_cost(id)
 	for cur in cost:
 		add_currency(cur, -int(cost[cur]))
-	consumables[id] = consumable_count(id) + 1
+	tools[id] = tool_charges(id) + 1
 	save_game()
 	changed.emit()
 	return true
-
-
-## How many of a consumable the next run takes: the chosen amount, limited by stock and the
-## carry limit. Packing doesn't remove anything from stock: a consumable is only spent from
-## stock when it is used in a run (spend_consumable), so unused ones are never lost.
-func packed_count(id: String) -> int:
-	return clampi(int(packing.get(id, 0)), 0, mini(consumable_count(id), GameData.CONSUMABLE_CARRY_LIMIT))
-
-
-func set_packing(id: String, n: int) -> void:
-	if not GameData.CONSUMABLES.has(id):
-		return
-	packing[id] = clampi(n, 0, GameData.CONSUMABLE_CARRY_LIMIT)
-	save_game()
-	changed.emit()
-
-
-## Uses one consumable from stock during a run (saved at once). False if there is none.
-func spend_consumable(id: String) -> bool:
-	if consumable_count(id) <= 0:
-		return false
-	consumables[id] = consumable_count(id) - 1
-	if consumables[id] <= 0:
-		consumables.erase(id)  # the save keeps only items you have (as load_game does)
-	save_game()
-	return true
-
 
 # --- Currencies ----------------------------------------------------------------
 

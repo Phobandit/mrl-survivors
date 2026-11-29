@@ -1,5 +1,5 @@
 extends Node
-## Static game definitions: gacha tuning, heroes, relics, weapons, passives and enemies.
+## Static game definitions: gacha tuning, heroes, relics, weapons, traits and enemies.
 ## Everything here is plain data so balance can be tweaked in one place.
 
 const RUN_LENGTH := 600.0  # seconds until the boss appears; defeating it wins the run
@@ -45,7 +45,7 @@ var RARITY_COLORS := [Color("8fb3d9"), Color("c08cff"), Color("ffc94d")]
 const CURRENCY_ORDER := ["crystals", "silver_sigil", "gold_sigil", "silver_key", "gold_key", "silver_ingot", "gold_ingot"]
 # Materials: the town-upgrade resource, made by the Workshop. Rename it here (the id stays).
 const MATERIALS := "materials"
-const MATERIALS_NAME := "Materials"
+var MATERIALS_NAME := "Materials"  # var: translated (Loc)
 const TOWN_CURRENCIES := [MATERIALS]  # shown in Haven's wallet, not in the banner wallets
 const STARTER_TOKENS := {"silver_sigil": 3, "gold_sigil": 1, "silver_key": 3, "gold_key": 1, "silver_ingot": 3, "gold_ingot": 1}
 var CURRENCIES := {
@@ -128,7 +128,7 @@ var STARLIGHT := {
 }
 var STARLIGHT_COLOR := Color("ffd36b")
 var BANNER_TIER_COLORS := [Color("5a7bb5"), Color("8e44c9"), Color("d4a017")]
-const BANNER_TIER_NAMES := ["Common", "Rare", "Legendary"]
+var BANNER_TIER_NAMES := ["Common", "Rare", "Legendary"]
 
 
 ## "1 Gold Sigil", "9 Gold Sigils", "900 Crystals"
@@ -151,7 +151,7 @@ const MAX_POISON_CLOUDS := 8
 const BLEED_BURST_PCT := 0.10       # Crimson Chalice: a bleeding enemy's death blast, x its max HP
 const BLEED_BURST_RADIUS := 70.0    # x area, plus the enemy's radius
 
-# Modifier keys shared by hero perks, relics and in-run passives.
+# Modifier keys shared by hero perks, relics, equipment and in-run traits.
 # [label, is_percent] or [label, false, true] for an on/off effect (shown as the label alone)
 var MOD_LABELS := {
 	"max_hp_pct": ["Max HP", true],
@@ -266,8 +266,8 @@ var HEROES := {
 # An item record: {"uid": int, "slot", "rarity" (0 R, 1 SR, 2 SSR), "affixes": {affix id: value},
 # "unique": EQUIPMENT_UNIQUES id or "", "locked": bool}. Names are generated (equipment_name).
 const EQUIP_SLOTS := ["helmet", "necklace", "body", "gloves", "boots", "ring"]
-const EQUIP_SLOT_NAMES := {"helmet": "Helmet", "necklace": "Necklace", "body": "Body Armor", "gloves": "Gloves", "boots": "Boots", "ring": "Ring"}
-const EQUIP_SLOT_NOUNS := {"helmet": "Helm", "necklace": "Necklace", "body": "Armor", "gloves": "Gloves", "boots": "Boots", "ring": "Ring"}
+var EQUIP_SLOT_NAMES := {"helmet": "Helmet", "necklace": "Necklace", "body": "Body Armor", "gloves": "Gloves", "boots": "Boots", "ring": "Ring"}
+var EQUIP_SLOT_NOUNS := {"helmet": "Helm", "necklace": "Necklace", "body": "Armor", "gloves": "Gloves", "boots": "Boots", "ring": "Ring"}
 const EQUIP_AFFIX_COUNT := [2, 3, 4]        # affixes per item, by rarity (R, SR, SSR)
 const EQUIP_UNIQUE_SLOTS := ["ring", "necklace"]  # an SSR in these slots also gets a unique effect
 const EQUIP_INVENTORY_CAP := 200            # summoning is blocked when the inventory is full
@@ -398,20 +398,22 @@ func affixes_by_strength(item: Dictionary) -> Array:
 ## "Fleetstep Boots" (R), "Boots of Swiftness" (SR), "Fleetstep Boots of Evasion" (SSR) or,
 ## with a unique effect, "Stormcaller Ring".
 func equipment_name(item: Dictionary) -> String:
+	# Chinese puts every word before the noun, with no spaces: "<suffix>之<prefix><noun>"
+	var cjk: bool = Loc.is_cjk()
 	var noun: String = EQUIP_SLOT_NOUNS[item["slot"]]
 	if String(item.get("unique", "")) != "":
-		return "%s %s" % [EQUIPMENT_UNIQUES[item["unique"]]["title"], noun]
+		return ("%s%s" if cjk else "%s %s") % [EQUIPMENT_UNIQUES[item["unique"]]["title"], noun]
 	var ids := affixes_by_strength(item)
 	if ids.is_empty():
 		return noun
 	var top: Dictionary = EQUIPMENT_AFFIXES[ids[0]]
 	match int(item["rarity"]):
 		0:
-			return "%s %s" % [top["prefix"], noun]
+			return ("%s%s" if cjk else "%s %s") % [top["prefix"], noun]
 		1:
-			return "%s of %s" % [noun, top["suffix"]]
+			return "%s之%s" % [top["suffix"], noun] if cjk else "%s of %s" % [noun, top["suffix"]]
 	var second: String = EQUIPMENT_AFFIXES[ids[1]]["suffix"] if ids.size() > 1 else top["suffix"]
-	return "%s %s of %s" % [top["prefix"], noun, second]
+	return "%s之%s%s" % [second, top["prefix"], noun] if cjk else "%s %s of %s" % [top["prefix"], noun, second]
 
 
 ## The stat mods an item gives (its affixes, plus its unique effect's on/off key).
@@ -739,7 +741,7 @@ const DODGE_GRACE := 0.1       # extra invulnerability after the dash ends
 # "x" is where it stands across the town (0..1 of the screen width), "row" 0 = back, 1 = front.
 # "upgrade_cost"[i] = Materials to go from level i+1 to i+2 (so [Lv1->2, Lv2->3]). What a level
 # does is up to the building: see Meta.building_upgraded and Meta.building_effect().
-const BASE_NAME := "Haven"
+var BASE_NAME := "Haven"  # var: translated (Loc)
 const BASE_MAX_LEVEL := 3
 const BASE_UPGRADE_COST := [120, 300]
 var BASE_BUILDINGS := {
@@ -754,7 +756,7 @@ var BASE_BUILDINGS := {
 		"future": "Summoning heroes, relics and equipment." if RELICS_ENABLED else "Summoning heroes and equipment.", "upgrade_cost": BASE_UPGRADE_COST},
 	"workshop": {"name": "Workshop", "color": Color("e3a845"), "x": 0.69, "row": 0, "screen": "",
 		"blurb": "Gears, smoke and half-built contraptions.",
-		"future": "Turns crystals into Materials between runs, and crafts consumables for runs.", "upgrade_cost": BASE_UPGRADE_COST},
+		"future": "Turns crystals into Materials between runs, and builds tools you can use during runs.", "upgrade_cost": BASE_UPGRADE_COST},
 	"watchtower": {"name": "Watchtower", "color": Color("6cc48a"), "x": 0.88, "row": 1, "screen": "",
 		"blurb": "A lookout over the dark beyond the walls.",
 		"future": "Stage intel, scouting and run modifiers.", "upgrade_cost": BASE_UPGRADE_COST},
@@ -768,16 +770,22 @@ const WORKSHOP_THROUGHPUT := [200, 350, 500]
 const WORKSHOP_RATIO := [5, 4, 3]
 const HOPPER_STEPS := [100, 500]  # deposit buttons (plus "All")
 
-# Consumables, crafted in the Workshop and packed before a run (run_setup). Used on level-up
-# cards and Event Chests. "unlock" = Workshop level needed to craft it.
-const CONSUMABLE_CARRY_LIMIT := 3
+# Workshop tools: built once in the Workshop's Craft tab, then yours for good. Each has charges:
+# every run starts with all of them, uses spend them (on level-up cards and Event Chests), and
+# they refill when the run ends. Building gives 1 charge; each upgrade adds one more, up to
+# TOOL_MAX_CHARGES. "unlock" = Workshop level needed to build it, "cost" = to build it,
+# "upgrades"[i] = to go from i + 1 charges to i + 2.
+const TOOL_MAX_CHARGES := 3
 const CONSUMABLE_ORDER := ["reroll", "banish", "echo"]
 var CONSUMABLES := {
-	"reroll": {"name": "Reroll Token", "short": "Reroll", "unlock": 1, "cost": {"crystals": 150, MATERIALS: 5}, "color": Color("4fa8ff"),
+	"reroll": {"name": "Reroll Token", "short": "Reroll", "unlock": 1, "color": Color("4fa8ff"),
+		"cost": {"crystals": 150, MATERIALS: 5}, "upgrades": [{"crystals": 300, MATERIALS: 15}, {"crystals": 600, MATERIALS: 30}],
 		"desc": "Replaces all the offered cards with a new roll."},
-	"banish": {"name": "Banish Seal", "short": "Banish", "unlock": 2, "cost": {"crystals": 250, MATERIALS: 10}, "color": Color("e0605a"),
-		"desc": "Removes a card's trait, passive or new weapon from the pool for the rest of the run. The offer refills that slot."},
-	"echo": {"name": "Echo Charm", "short": "Echo", "unlock": 3, "cost": {"crystals": 400, MATERIALS: 20}, "color": Color("c08cff"),
+	"banish": {"name": "Banish Seal", "short": "Banish", "unlock": 2, "color": Color("e0605a"),
+		"cost": {"crystals": 250, MATERIALS: 10}, "upgrades": [{"crystals": 500, MATERIALS: 25}, {"crystals": 1000, MATERIALS: 50}],
+		"desc": "Removes a card's trait or new weapon from the pool for the rest of the run. The offer refills that slot."},
+	"echo": {"name": "Echo Charm", "short": "Echo", "unlock": 3, "color": Color("c08cff"),
+		"cost": {"crystals": 400, MATERIALS: 20}, "upgrades": [{"crystals": 800, MATERIALS: 40}, {"crystals": 1600, MATERIALS: 80}],
 		"desc": "Applies the chosen card twice."},
 }
 
@@ -790,8 +798,9 @@ var CONSUMABLES := {
 const EVENT_FIRST := 60.0         # seconds into a run before the first event appears
 const EVENT_GAP := 30.0           # seconds after one event ends before the next appears
 const EVENT_LAST_CALL := 60.0     # no new events in the last minute before the boss
-const EVENT_SPAWN_DIST := [950.0, 1350.0]  # how far from you a new event appears
-const EVENT_NOTICE_DIST := 430.0  # the task summary pops up when you get this close
+const EVENT_SPAWN_DIST := [2850.0, 4050.0]  # how far from you a new event appears
+const EVENT_NOTICE_DIST := 430.0  # the task panel (right edge) appears when you get this close
+const EVENT_PANEL_DIST := 1100.0  # ...and hides while you're further than this from the event's edge
 const EVENT_START_PAD := 40.0     # the event starts when you're this close to its area
 const EVENT_IDLE_TIME := 150.0    # an event nobody visits fades away after this long
 var EVENT_TRAIT_COLOR := Color("e07bff")
@@ -878,30 +887,13 @@ func find_event_trait(weapon_id: String, trait_id: String) -> Dictionary:
 			return t
 	return {}
 
-# --- Passives (in-run upgrades) -------------------------------------------------
-# "mod" is applied once per level. Values are tuned for PASSIVE_MAX_LEVEL so a maxed passive
-# lands around 1.5x what the old level-5 cap gave (e.g. Power: +75% damage at 15).
-const PASSIVE_MAX_LEVEL := 15
-
-var PASSIVES := {
-	"vitality": {"name": "Vitality", "mod": {"max_hp_pct": 0.07}, "max": PASSIVE_MAX_LEVEL},
-	"swiftness": {"name": "Swiftness", "mod": {"speed_pct": 0.03}, "max": PASSIVE_MAX_LEVEL},
-	"power": {"name": "Power", "mod": {"might_pct": 0.05}, "max": PASSIVE_MAX_LEVEL},
-	"haste": {"name": "Haste", "mod": {"attack_speed": 0.055}, "max": PASSIVE_MAX_LEVEL},
-	"reach": {"name": "Reach", "mod": {"area_pct": 0.05}, "max": PASSIVE_MAX_LEVEL},
-	"magnetism": {"name": "Magnetism", "mod": {"magnet_pct": 0.12}, "max": PASSIVE_MAX_LEVEL},
-	"wisdom": {"name": "Wisdom", "mod": {"xp_pct": 0.04}, "max": PASSIVE_MAX_LEVEL},
-	"renewal": {"name": "Renewal", "mod": {"regen": 0.2}, "max": PASSIVE_MAX_LEVEL},
-	"plating": {"name": "Plating", "mod": {"armor": 0.5}, "max": PASSIVE_MAX_LEVEL},
-}
-
 # --- Generic traits (in-run stat boons) ------------------------------------------------
 # Unlimited, stackable stat boosts mixed into level-up choices. Each roll picks a rarity tier:
 # low tiers give small flat bonuses, high tiers give percentage bonuses or much larger flats.
-# They don't use passive slots and never max out, so they also keep late-game menus fresh.
+# They have no slots and never max out, so they also keep late-game menus fresh.
 const GENERIC_TRAIT_CHANCE := 0.35        # chance each level-up slot is a generic trait
 const GENERIC_TIER_WEIGHTS := [60, 28, 10, 2]
-const GENERIC_TIER_NAMES := ["Common", "Rare", "Epic", "Legendary"]
+var GENERIC_TIER_NAMES := ["Common", "Rare", "Epic", "Legendary"]
 var GENERIC_TIER_COLORS := [Color("7d8597"), Color("3a7bd5"), Color("8e44c9"), Color("d4a017")]
 
 const BASE_CRIT_CHANCE := 0.05
@@ -1179,26 +1171,26 @@ func describe_step(weapon_id: String, step: Dictionary) -> String:
 		var v = step[key]
 		match key:
 			"count":
-				parts.append("+%d %s%s" % [v, unit, "s" if v > 1 else ""])
+				parts.append(Loc.t("+%d %s%s") % [v, unit, Loc.s(v)])
 			"damage":
-				parts.append("+%d damage" % roundi(v))
+				parts.append(Loc.t("+%d damage") % roundi(v))
 			"pierce":
-				parts.append("+%d pierce" % v)
+				parts.append(Loc.t("+%d pierce") % v)
 			"interval":
-				parts.append("+%d%% attack speed" % roundi((1.0 / v - 1.0) * 100.0))
+				parts.append(Loc.t("+%d%% attack speed") % roundi((1.0 / v - 1.0) * 100.0))
 			"radius":
-				parts.append("+%d radius" % roundi(v))
+				parts.append(Loc.t("+%d radius") % roundi(v))
 			"speed":
-				parts.append("Faster %ss" % unit)
+				parts.append(Loc.t("Faster %ss") % unit)
 			"length":
-				parts.append("+%d range" % roundi(v))
+				parts.append(Loc.t("+%d range") % roundi(v))
 			"width":
-				parts.append("Wider %ss" % unit)
+				parts.append(Loc.t("Wider %ss") % unit)
 			"duration":
-				parts.append("+%.1fs duration" % v)
+				parts.append(Loc.t("+%.1fs duration") % v)
 			"stun":
-				parts.append("+%.1fs stun" % v)
-	return ", ".join(parts)
+				parts.append(Loc.t("+%.1fs stun") % v)
+	return Loc.t(", ").join(parts)  # "，" in Chinese
 
 
 ## Attack speed: a weapon attacks every base_interval / (1 + attack speed) seconds, but never
@@ -1227,7 +1219,7 @@ func describe_mods(mods: Dictionary) -> String:
 			parts.append("%s%s%% %s" % [prefix, _num(snappedf(v * 100.0, 0.1)), info[0]])
 		else:
 			parts.append("%s%s %s" % [prefix, _num(v), info[0]])
-	return ", ".join(parts)
+	return Loc.t(", ").join(parts)  # "，" in Chinese
 
 
 func _num(v: float) -> String:

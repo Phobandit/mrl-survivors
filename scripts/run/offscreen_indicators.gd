@@ -54,6 +54,8 @@ func _draw() -> void:
 			draw_string_outline(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color(0, 0, 0, 0.85))
 			draw_string(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col.lightened(0.3))
 	for p in world.pickups:
+		if p.kind == "xp" or p.kind == "crystal":
+			continue  # never pointed at (and there can be thousands of gems)
 		var col: Color = p.indicator_color()
 		if col.a <= 0.0:
 			continue

@@ -20,6 +20,7 @@ func setup(k: String, v: int) -> void:
 
 func _ready() -> void:
 	set_process(kind == "powerup" or kind == "token" or kind == "event_chest")  # these animate (bob + pulse)
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS  # baked gems are drawn at half their baked size
 
 
 func _process(delta: float) -> void:
@@ -75,6 +76,20 @@ func _draw_powerup() -> void:
 			draw_line(c + Vector2(5.5, -1), c + Vector2(5.5, -6), Color("ff5a4f"), 3.0)
 
 
+## An XP gem or crystal (CreatureArt.GEM_LOOKS): one region of the shared baked texture once it
+## is ready (thousands of gems then cost almost nothing to draw), else drawn shape by shape.
+func _draw_gem_look(look: String) -> void:
+	var art: Array = CreatureArt.baked(look, false)
+	if art.is_empty():
+		CreatureArt.draw_gem(self, look, 1.0)
+		return
+	if material == null:  # the baked texture holds premultiplied colors (see CreatureArt.premult_material)
+		material = CreatureArt.premult_material()
+	var region: Rect2 = art[1]
+	var k := 1.0 / CreatureArt.BAKE_SCALE
+	draw_texture_rect_region(art[0], Rect2(-art[2] * k, region.size * k), region)
+
+
 func _diamond(w: float, h: float) -> PackedVector2Array:
 	return PackedVector2Array([Vector2(0, -h), Vector2(w, 0), Vector2(0, h), Vector2(-w, 0)])
 
@@ -82,25 +97,9 @@ func _diamond(w: float, h: float) -> PackedVector2Array:
 func _draw() -> void:
 	match kind:
 		"xp":
-			var col := Color("5ab4ff")
-			var s := 5.0
-			if value >= 10:
-				col = Color("ff5f6d")
-				s = 8.0
-			elif value >= 3:
-				col = Color("5fe08a")
-				s = 6.5
-			CreatureArt.glow(self, Vector2.ZERO, s * 2.6, col, 0.35)
-			draw_colored_polygon(_diamond(s * 0.75 + 1.6, s + 2.0), CreatureArt.OUTLINE)
-			draw_colored_polygon(_diamond(s * 0.75, s), col)
-			draw_colored_polygon(PackedVector2Array([Vector2(0, -s), Vector2(s * 0.75, 0), Vector2(0, s)]), col.darkened(0.25))  # shaded half
-			draw_colored_polygon(_diamond(s * 0.3, s * 0.45), col.lightened(0.6))
+			_draw_gem_look("gem2" if value >= 10 else ("gem1" if value >= 3 else "gem0"))
 		"crystal":
-			CreatureArt.glow(self, Vector2.ZERO, 20.0, Color("ff8ee6"), 0.4)
-			draw_colored_polygon(_diamond(7.6, 12.2), CreatureArt.OUTLINE)
-			draw_colored_polygon(_diamond(6.0, 10.0), Color("ff8ee6"))
-			draw_colored_polygon(PackedVector2Array([Vector2(0, -10), Vector2(6, 0), Vector2(0, 10)]), Color("d65cc0"))
-			draw_colored_polygon(_diamond(2.5, 5.0), Color.WHITE)
+			_draw_gem_look("crystal")
 		"heal":
 			draw_circle(Vector2.ZERO, 9.0, Color("e2443b"))
 			draw_rect(Rect2(-5, -1.5, 10, 3), Color.WHITE)

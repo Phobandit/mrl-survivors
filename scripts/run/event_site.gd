@@ -69,13 +69,13 @@ func progress_ratio() -> float:
 func progress_text() -> String:
 	match type_id:
 		"ritual":
-			return "%d / %d kills in the circle" % [int(progress), goal]
+			return Loc.t("%d / %d kills in the circle") % [int(progress), goal]
 		"champions":
-			return "%d / %d champions slain" % [int(progress), goal]
+			return Loc.t("%d / %d champions slain") % [int(progress), goal]
 		"beacon":
-			return "%d / %d seconds in the light%s" % [int(progress), goal, "" if player_inside else "  -  get back in!"]
+			return Loc.t("%d / %d seconds in the light%s") % [int(progress), goal, "" if player_inside else Loc.t("  -  get back in!")]
 		"nests":
-			return "%d / %d nests destroyed" % [int(progress), goal]
+			return Loc.t("%d / %d nests destroyed") % [int(progress), goal]
 	return ""
 
 
@@ -143,7 +143,7 @@ func _start() -> void:
 	if not noticed:
 		noticed = true
 		world.hud.show_event_notice(self)
-	world.hud.show_banner("%s has begun!" % title(), "enemy_charge")
+	world.hud.show_banner(Loc.t("%s has begun!") % title(), "enemy_charge")
 	world.spawn_effect("ring", position, color, radius, 0.5)
 	if type_id == "champions":
 		_spawn_champions()
@@ -195,7 +195,7 @@ func _complete() -> void:
 	state = "done"
 	progress = goal
 	world.spawn_pickup("event_chest", chest_pos, 1)
-	world.hud.show_banner("%s complete!  An Event Chest appeared." % title(), "trait")
+	world.hud.show_banner(Loc.t("%s complete!  An Event Chest appeared.") % title(), "trait")
 	for i in 3:
 		world.spawn_effect("ring", chest_pos, GameData.EVENT_TRAIT_COLOR, 60.0 + i * 50.0, 0.4 + i * 0.2)
 	director.on_site_finished(self)
@@ -215,7 +215,7 @@ func finish(reason: String) -> void:
 			world.spawn_effect("ring", m.position, color, m.radius * 2.0, 0.35)
 	world.enemies_dirty = true
 	if reason == "failed" or was_active:
-		world.hud.show_banner("%s failed." % title(), "")
+		world.hud.show_banner(Loc.t("%s failed.") % title(), "")
 	director.on_site_finished(self)
 
 

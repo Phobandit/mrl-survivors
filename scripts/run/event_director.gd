@@ -58,7 +58,7 @@ func spawn_event(type_id: String = "", pos = null):
 	world.pickup_layer.add_child(s)  # on the ground, under enemies
 	sites.append(s)
 	stats["spawned"] += 1
-	world.hud.show_banner("Event nearby: %s!  Follow the arrow." % s.title(), "powerup")
+	world.hud.show_banner(Loc.t("Event nearby: %s!  Follow the arrow.") % s.title(), "powerup")
 	return s
 
 

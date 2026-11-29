@@ -68,7 +68,7 @@ func _draw() -> void:
 		draw_arc(c, r + 4.0 + 10.0 * (1.0 - flash / 0.35), 0.0, TAU, 48, Color(READY, flash / 0.35), 3.0)
 
 	# Key label underneath
-	var label := "SPACE" if is_ready else "DODGE"
+	var label := Loc.t("SPACE") if is_ready else Loc.t("DODGE")
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var ly := SIZE + 16.0
 	draw_string_outline(font, Vector2(size.x / 2.0 - lw / 2.0, ly), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.85))

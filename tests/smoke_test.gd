@@ -22,6 +22,7 @@ var dot_specials_pending := false
 var traits_granted := false
 var hero_mode := false
 var powerups_dropped := false
+var gems_checked := false
 var dodge_timer := 1.0
 var dodge_check := ""
 
@@ -96,6 +97,9 @@ func _drive_run(delta: float) -> void:
 		_drive_traits(w)
 	if trait_pick < 0 and not hero_mode and not "--boss" in OS.get_cmdline_user_args() and not "--stress" in OS.get_cmdline_user_args():
 		_drive_gear(w)  # boss / stress modes jump the clock ahead
+	if not gems_checked and w.time > 3.0:
+		gems_checked = true
+		_check_gem_merge(w)
 	if not powerups_dropped and w.time > 2.0:
 		powerups_dropped = true  # collect one of each power-up right away
 		for id in GameData.POWERUPS:
@@ -145,9 +149,9 @@ func _drive_run(delta: float) -> void:
 		print("ENEMY ABILITIES: %s  shots in flight=%d" % [str(w.ability_uses), w.enemy_bullets.size()])
 		var live: Array = w.enemies.filter(func(e): return not e.dead and not e.is_prop)
 		print("STATUS: alive=%d stunned=%d slowed=%d burning=%d vulnerable=%d" % [live.size(), live.filter(func(e): return e.stun_t > 0.0).size(), live.filter(func(e): return e.slow_t > 0.0).size(), live.filter(func(e): return e.dot_t > 0.0).size(), live.filter(func(e): return e.vuln_t > 0.0).size()])
-		print("RUN:time=%.1f kills=%d level=%d picks=%d max_enemies=%d hp=%.0f/%.0f weapons=%s passives=%s reward=%d worst_frame_ms=%.1f" % [
+		print("RUN:time=%.1f kills=%d level=%d picks=%d max_enemies=%d hp=%.0f/%.0f weapons=%s reward=%d worst_frame_ms=%.1f" % [
 			w.time, w.kills, w.player.level, picks, max_enemies, w.player.hp, w.player.max_hp,
-			str(w.player.weapons.keys()), str(w.player.passives), w.compute_reward(false), frame_ms_max])
+			str(w.player.weapons.keys()), w.compute_reward(false), frame_ms_max])
 		print("PROPS: alive=%d broken=%d powerups=%s active_buffs=%s shield=%.0f" % [w.prop_count, w.props_broken, str(w.powerups_taken), str(w.player.buffs), w.player.shield])
 		print("PLAYER STATS: crit=%.0f%% x%.2f proj_speed=%.2f flat=%.1f area=%.2f armor=%.1f amount=%d" % [w.player.stats["crit_chance"] * 100.0, w.player.stats["crit_damage"], w.player.stats["proj_speed"], w.player.stats["flat_damage"], w.player.stats["area"], w.player.stats["armor"], w.player.stats["amount"]])
 		print("GENERIC: taken=%s crit=%.0f%% x%.2f proj_speed=%.2f flat_dmg=%.0f" % [str(w.player.generic_taken), w.player.stats["crit_chance"] * 100.0, w.player.stats["crit_damage"], w.player.stats["proj_speed"], w.player.stats["flat_damage"]])
@@ -586,6 +590,13 @@ func _drive_gear(w) -> void:
 					break
 			var dps_ratio := -1.0
 			var t_ratio := -1.0
+			if e != null and c[2]:
+				# Chain: a pellet that runs out of pierce beside an enemy always chains (chance 1).
+				# Checked on a probe too, since high-pierce traits can keep real ones from ever
+				# running out within the test window.
+				var cp = wpn.spawn_projectile(e.position + Vector2(40, 0), Vector2.RIGHT, 1.0, 1, 0.01, 1.0, Color.WHITE, 0)
+				wpn.try_chain(cp)
+				cp.queue_free()
 			if e != null:
 				e.dot_t = 0.0
 				e.dot_dps = 0.0
@@ -630,7 +641,6 @@ func _check_attack_speed() -> void:
 		["Focus Epic", float(GameData.GENERIC_TRAITS["focus"]["tiers"][2]["attack_speed"]), 0.94, 1],
 		["Focus Legendary", float(GameData.GENERIC_TRAITS["focus"]["tiers"][3]["attack_speed"]), 0.90, 1],
 		["Overclock", float(GameData.POWERUPS["overclock"]["mods"]["attack_speed"]), 0.60, 1],
-		["Haste x15", float(GameData.PASSIVES["haste"]["mod"]["attack_speed"]), 0.55, 15],
 		["Hourglass x31", float(GameData.RELICS["hourglass"]["per"]["attack_speed"]), GameData.MIN_INTERVAL, 31],
 	]
 	var bad: PackedStringArray = []
@@ -642,11 +652,38 @@ func _check_attack_speed() -> void:
 		if absf(total - want) > 0.012 + 0.005 * r[3]:  # rounded to whole (or half) percents
 			bad.append(r[0])
 	var no_old := true
-	for src in [GameData.HEROES, GameData.RELICS, GameData.PASSIVES, GameData.POWERUPS, GameData.GENERIC_TRAITS]:
+	for src in [GameData.HEROES, GameData.RELICS, GameData.POWERUPS, GameData.GENERIC_TRAITS]:
 		if str(src).contains("cooldown_pct"):
 			no_old = false
 	_report("ATTACK SPEED", math_ok and bad.is_empty() and no_old, "math %s, floor at +%.0f%%, no cooldown_pct left %s, %s%s" % [math_ok, floor_at * 100.0, no_old, ", ".join(rows), (", off: " + ", ".join(bad)) if not bad.is_empty() else ""])
 
+
+## Far gems fold into a gem near the hero, a few at a time, farthest first, without losing XP;
+## nothing folds while no gem is near the hero.
+func _check_gem_merge(w) -> void:
+	var pp: Vector2 = w.player.position
+	for p in w.pickups.duplicate():  # gems already dropped by early kills would skew the check
+		if p.kind == "xp":
+			w.pickups.erase(p)
+			p.queue_free()
+			w.xp_gems -= 1
+	var far: Array = []
+	for i in 10:
+		w.spawn_pickup("xp", pp + Vector2.from_angle(i * 0.6) * (w.GEM_FAR_DIST + 600.0 + i * 50.0), 2)
+		far.append(w.pickups.back())
+	var merged_before: int = w.gems_merged
+	w._merge_far_gems()  # no gem near the hero yet: nothing may move
+	var waited: bool = w.gems_merged == merged_before
+	w.spawn_pickup("xp", pp + Vector2(w.GEM_NEAR_DIST * 0.8, 0), 1)
+	var near = w.pickups.back()
+	w._merge_far_gems()
+	var first_batch: int = w.gems_merged - merged_before
+	var farthest_gone: bool = not is_instance_valid(far[9]) or far[9].is_queued_for_deletion()
+	for k in 5:
+		w._merge_far_gems()
+	var all_gone: bool = far.all(func(g): return not is_instance_valid(g) or g.is_queued_for_deletion() or not g in w.pickups)
+	var ok: bool = waited and first_batch == w.GEM_MERGE_COUNT and farthest_gone and all_gone and near.value == 1 + 10 * 2
+	_report("GEM MERGE", ok, "cap %d, waited with no near gem=%s, first batch %d (limit %d), farthest first=%s, all 10 folded=%s, near gem value %d (want 21)" % [w.MAX_XP_GEMS, waited, first_batch, w.GEM_MERGE_COUNT, farthest_gone, all_gone, near.value])
 
 func _report(tag: String, ok: bool, detail: String) -> void:
 	print("%s: %s%s" % [tag, detail, "" if ok else "  FAIL"])
@@ -703,7 +740,7 @@ func _check_workshop() -> void:
 	Meta.set_building_level("workshop", 1)
 	Meta.crystals = 2000
 	Meta.tokens[M] = 500
-	Meta.consumables = {}
+	Meta.tools = {}
 	main.show_town()
 	await get_tree().process_frame
 	var town = main.current
@@ -724,7 +761,7 @@ func _check_workshop() -> void:
 	if craft_r != null:
 		craft_r.pressed.emit()
 	await get_tree().process_frame
-	var crafted := Meta.consumable_count("reroll")
+	var crafted := Meta.tool_charges("reroll")
 	var wup: Button = town.modal.find_child("Upgrade_workshop", true, false)
 	if wup != null:
 		wup.pressed.emit()  # 120 Materials: Workshop to level 2
@@ -740,32 +777,31 @@ func _check_workshop() -> void:
 	var armory_lv := Meta.building_level("armory")
 	town._close_placeholder()
 	_report("HAVEN UI", hop_ui == 100 and crafted == 1 and echo_locked and ws_lv == 2 and armory_lv == 2 and Meta.crystals == 2000 - 100 - 150,
-		"deposit button -> hopper %d, craft Reroll -> %d owned, Echo locked at Lv1=%s, Workshop upgrade -> Lv%d, Upgrades panel Armory -> Lv%d, crystals %d" % [hop_ui, crafted, echo_locked, ws_lv, armory_lv, Meta.crystals])
-	# Crafting rules: locked below the unlock level, costs both currencies.
+		"deposit button -> hopper %d, build Reroll -> %d charge, Echo locked at Lv1=%s, Workshop upgrade -> Lv%d, Upgrades panel Armory -> Lv%d, crystals %d" % [hop_ui, crafted, echo_locked, ws_lv, armory_lv, Meta.crystals])
+	# Tool rules: locked below the unlock level; building gives 1 charge, each upgrade +1 (at its
+	# own price) up to the max; both currencies are spent.
 	Meta.set_building_level("workshop", 2)
 	var echo_refused := not Meta.craft("echo")
 	Meta.set_building_level("workshop", 3)
 	Meta.crystals = 400
 	Meta.tokens[M] = 20
-	var echo_made := Meta.craft("echo")
-	_report("CRAFT", echo_refused and echo_made and Meta.crystals == 0 and Meta.currency(M) == 0 and not Meta.craft("echo"),
-		"Echo at Lv2 refused=%s, at Lv3 crafted=%s, crystals %d, %s %d" % [echo_refused, echo_made, Meta.crystals, GameData.MATERIALS_NAME, Meta.currency(M)])
+	var echo_made := Meta.craft("echo") and Meta.tool_charges("echo") == 1
+	var poor_refused := not Meta.craft("echo")  # the first upgrade costs more than is left
+	var echo_ups: Array = GameData.CONSUMABLES["echo"]["upgrades"]
+	Meta.crystals = int(echo_ups[0]["crystals"]) + int(echo_ups[1]["crystals"])
+	Meta.tokens[M] = int(echo_ups[0][M]) + int(echo_ups[1][M])
+	var upgraded := Meta.craft("echo") and Meta.craft("echo") and Meta.tool_charges("echo") == GameData.TOOL_MAX_CHARGES
+	var max_refused := not Meta.craft("echo") and Meta.tool_next_cost("echo").is_empty()
+	_report("CRAFT", echo_refused and echo_made and poor_refused and upgraded and max_refused and Meta.crystals == 0 and Meta.currency(M) == 0,
+		"Echo at Lv2 refused=%s, at Lv3 built (1 charge)=%s, upgrade unaffordable refused=%s, upgraded to %d=%s, past max refused=%s, crystals %d, %s %d" % [echo_refused, echo_made, poor_refused, GameData.TOOL_MAX_CHARGES, upgraded, max_refused, Meta.crystals, GameData.MATERIALS_NAME, Meta.currency(M)])
 
-	# --- Packing on the pre-run screen: limited by stock and the carry limit ---------------
-	Meta.consumables = {"reroll": 5, "banish": 5, "echo": 2}
-	Meta.packing = {}
+	# --- The pre-run screen lists every tool with its charges ------------------------------
+	Meta.tools = {"reroll": 3, "banish": 3, "echo": 2}
 	main.show_run_setup()
 	await get_tree().process_frame
 	var rs = main.current
-	for i in 6:
-		rs.pack_buttons["reroll_plus"].pressed.emit()
-		rs.pack_buttons["echo_plus"].pressed.emit()
-		await get_tree().process_frame
-	for i in 3:
-		rs.pack_buttons["banish_plus"].pressed.emit()
-		await get_tree().process_frame
-	_report("PACKING", Meta.packed_count("reroll") == GameData.CONSUMABLE_CARRY_LIMIT and Meta.packed_count("echo") == 2 and Meta.packed_count("banish") == 3,
-		"reroll %d (limit %d), echo %d (stock 2), banish %d" % [Meta.packed_count("reroll"), GameData.CONSUMABLE_CARRY_LIMIT, Meta.packed_count("echo"), Meta.packed_count("banish")])
+	var tool_texts: Array = rs.tools_row.find_children("*", "Label", true, false).map(func(l): return l.text)
+	_report("RUN TOOLS", rs.tools_row.get_child_count() == GameData.CONSUMABLE_ORDER.size() and "2 charges per run" in tool_texts and "3 charges per run" in tool_texts, str(tool_texts))
 
 	# --- In a run: Reroll, Banish and Echo on a level-up offer, then the Event Chest --------
 	Meta.workshop["hopper"] = 1000
@@ -775,21 +811,21 @@ func _check_workshop() -> void:
 	for i in 5:
 		await get_tree().process_frame
 	var w = main.current
-	var packed_ok: bool = w.packed == {"reroll": 3, "banish": 3, "echo": 2}
+	var packed_ok: bool = w.charges == {"reroll": 3, "banish": 3, "echo": 2}  # every run starts full
 	w.request_level_up()
 	await get_tree().process_frame
-	# Reroll through its R shortcut: the cards change, one token is spent from stock.
+	# Reroll through its R shortcut: the cards change, one of this run's charges is spent (the tool stays).
 	var sig_before: String = w._offer_sig(w.offer)
 	var key_r := InputEventKey.new()
 	key_r.keycode = KEY_R
 	key_r.pressed = true
 	w.hud._unhandled_input(key_r)
 	await get_tree().process_frame
-	var reroll_ok: bool = w._offer_sig(w.offer) != sig_before and Meta.consumable_count("reroll") == 4 and w.consumable_left("reroll") == 2
-	# Banish (Shift+N) a generic or passive card: it never appears again this run.
+	var reroll_ok: bool = w._offer_sig(w.offer) != sig_before and Meta.tool_charges("reroll") == 3 and w.consumable_left("reroll") == 2
+	# Banish (Shift+N) a generic trait card: it never appears again this run.
 	var bi := -1
 	for i in w.offer.size():
-		if w.offer[i]["kind"] in ["generic", "passive"]:
+		if w.offer[i]["kind"] == "generic":
 			bi = i
 			break
 	if bi < 0:  # make sure there is one to banish
@@ -811,13 +847,12 @@ func _check_workshop() -> void:
 			if w.player.option_key(o) == banned_key:
 				reappeared += 1
 	var banish_ok: bool = w.player.banished.has(banned_key) and w.offer.size() == size_before and reappeared == 0 \
-		and not banned_key in w.offer.map(func(o): return w.player.option_key(o)) and Meta.consumable_count("banish") == 4
+		and not banned_key in w.offer.map(func(o): return w.player.option_key(o)) and w.consumable_left("banish") == 2 and Meta.tool_charges("banish") == 3
 	# Banish refuses what the game requires, and Echo refuses what can't be applied twice.
 	var refuse_ok: bool = not w.player.banish_check({"kind": "trait", "id": w.player.weapons.keys()[0], "level": 3})[0] \
 		and not w.player.banish_check({"kind": "weapon", "id": w.player.weapons.keys()[0], "level": 2})[0] \
 		and not w.player.echo_check({"kind": "trait", "id": w.player.weapons.keys()[0], "level": 3})[0] \
 		and not w.player.echo_check({"kind": "weapon", "id": "rapier", "level": 1})[0] \
-		and not w.player.echo_check({"kind": "passive", "id": "power", "level": GameData.PASSIVE_MAX_LEVEL})[0] \
 		and not w.player.echo_check({"kind": "weapon", "id": w.player.weapons.keys()[0], "level": 2})[0]  # level 3 is a fork
 	# Echo (Ctrl+N) on a generic trait: applied twice.
 	var gid: String = "insight" if banned_key != "generic:insight" else "focus"
@@ -831,18 +866,18 @@ func _check_workshop() -> void:
 	key_e.pressed = true
 	w.hud._unhandled_input(key_e)
 	await get_tree().process_frame
-	var echo_ok: bool = int(w.player.generic_taken.get(gid, 0)) == taken_before + 2 and Meta.consumable_count("echo") == 1 and w.hud.mode != "level"
-	# Echo on a passive: two levels.
+	var echo_ok: bool = int(w.player.generic_taken.get(gid, 0)) == taken_before + 2 and w.consumable_left("echo") == 1 and w.hud.mode != "level"
+	# Echo on a weapon level: two levels (4 -> 5, no trait fork in between).
 	w.request_level_up()
 	await get_tree().process_frame
-	var pid := "vitality"
-	var plv: int = int(w.player.passives.get(pid, 0))
-	w.offer[0] = {"kind": "passive", "id": pid, "level": plv + 1}
+	var ewid: String = w.player.weapons.keys()[0]
+	w.player.weapons[ewid].level = 3
+	w.offer[0] = {"kind": "weapon", "id": ewid, "level": 4}
 	w.hud.show_level_up(w.offer, true)
 	await get_tree().process_frame
 	w.hud._unhandled_input(key_e)
 	await get_tree().process_frame
-	var echo_p_ok: bool = int(w.player.passives.get(pid, 0)) == plv + 2 and Meta.consumable_count("echo") == 0
+	var echo_p_ok: bool = int(w.player.weapons[ewid].level) == 5 and w.consumable_left("echo") == 0
 	# Event Chest: Banish swaps in a different event trait and bans the first for the run.
 	w.open_event_chest()
 	await get_tree().process_frame
@@ -857,9 +892,8 @@ func _check_workshop() -> void:
 	var used: Dictionary = w.consumables_used.duplicate()
 	w.abandon_run()
 	await get_tree().process_frame
-	# Unused packed consumables stay in stock: stock = start - used.
-	var return_ok: bool = Meta.consumable_count("reroll") == 5 - int(used.get("reroll", 0)) and Meta.consumable_count("banish") == 5 - int(used.get("banish", 0)) \
-		and Meta.consumable_count("echo") == 2 - int(used.get("echo", 0)) and used == {"reroll": 1, "banish": 2, "echo": 2}
+	# Using charges never touches the tools themselves: the next run starts full again.
+	var return_ok: bool = Meta.tools == {"reroll": 3, "banish": 3, "echo": 2} and used == {"reroll": 1, "banish": 2, "echo": 2}
 	var end_texts: Array = w.hud.modal.find_children("*", "Label", true, false).map(func(l): return l.text) if w.hud.modal != null else []
 	var ws_line := ""
 	for t in end_texts:
@@ -867,34 +901,35 @@ func _check_workshop() -> void:
 			ws_line = t
 	var run_ws_ok: bool = Meta.currency(M) == 40 and Meta.hopper() == 800 and ws_line == "Workshop: +40 %s (800 crystals left in hopper)" % GameData.MATERIALS_NAME
 	_report("CONSUMABLES", packed_ok and reroll_ok and banish_ok and refuse_ok and echo_ok and echo_p_ok and ev_ok and return_ok,
-		"packed=%s reroll=%s banish=%s (%s, reappeared %d) refusals=%s echo generic=%s echo passive=%s event chest=%s used=%s stock after=%s" % [packed_ok, reroll_ok, banish_ok, banned_key, reappeared, refuse_ok, echo_ok, echo_p_ok, ev_ok, str(used), str(Meta.consumables)])
+		"started full=%s reroll=%s banish=%s (%s, reappeared %d) refusals=%s echo generic=%s echo weapon=%s event chest=%s used=%s tools after=%s" % [packed_ok, reroll_ok, banish_ok, banned_key, reappeared, refuse_ok, echo_ok, echo_p_ok, ev_ok, str(used), str(Meta.tools)])
 	_report("RUN END WORKSHOP", run_ws_ok, "%s, now %d %s, hopper %d" % [ws_line, Meta.currency(M), GameData.MATERIALS_NAME, Meta.hopper()])
 
 	# --- Save and reload; older saves load with zero defaults; Reset clears it all -------
 	Meta.set_building_level("workshop", 2)
 	Meta.workshop["hopper"] = 777
-	var before := [Meta.currency(M), Meta.hopper(), Meta.consumables.duplicate(), Meta.packing.duplicate(), int(Meta.workshop["made"]), Meta.building_level("workshop"), Meta.building_level("barracks")]
+	var before := [Meta.currency(M), Meta.hopper(), Meta.tools.duplicate(), int(Meta.workshop["made"]), Meta.building_level("workshop"), Meta.building_level("barracks")]
 	Meta.save_game()
 	Meta.load_game()
-	var after := [Meta.currency(M), Meta.hopper(), Meta.consumables, Meta.packing, int(Meta.workshop["made"]), Meta.building_level("workshop"), Meta.building_level("barracks")]
+	var after := [Meta.currency(M), Meta.hopper(), Meta.tools, int(Meta.workshop["made"]), Meta.building_level("workshop"), Meta.building_level("barracks")]
 	var reload_ok: bool = _sorted_str(before) == _sorted_str(after)  # the save writes keys sorted
 	# An older save without any of the new fields
 	var f := FileAccess.open(Meta.SAVE_PATH, FileAccess.READ)
 	var data: Dictionary = JSON.parse_string(f.get_as_text())
 	f.close()
-	for k in ["workshop", "consumables", "packing"]:
+	for k in ["workshop", "tools"]:
 		data.erase(k)
+	data["consumables"] = {"banish": 2}  # the old crafted stock: becomes a built tool at 1 charge
 	data["tokens"].erase(M)
 	f = FileAccess.open(Meta.SAVE_PATH, FileAccess.WRITE)
 	f.store_string(JSON.stringify(data))
 	f.close()
 	Meta.load_game()
-	var old_ok: bool = Meta.currency(M) == 0 and Meta.hopper() == 0 and Meta.consumables.is_empty() and Meta.packing.is_empty() and int(Meta.workshop["made"]) == 0
+	var old_ok: bool = Meta.currency(M) == 0 and Meta.hopper() == 0 and Meta.tools == {"banish": 1} and int(Meta.workshop["made"]) == 0
 	Meta.workshop["hopper"] = 50
-	Meta.consumables = {"reroll": 1}
+	Meta.tools = {"reroll": 1}
 	Meta.tokens[M] = 9
 	Meta.reset()
-	var reset_ok: bool = Meta.currency(M) == 0 and Meta.hopper() == 0 and Meta.consumables.is_empty() and Meta.packing.is_empty() and Meta.building_level("workshop") == 1
+	var reset_ok: bool = Meta.currency(M) == 0 and Meta.hopper() == 0 and Meta.tools.is_empty() and Meta.building_level("workshop") == 1
 	_report("WORKSHOP SAVE", reload_ok and old_ok and reset_ok, "reload same=%s (%s), old save defaults=%s, reset clears=%s" % [reload_ok, str(after), old_ok, reset_ok])
 	main.show_menu()
 	await get_tree().process_frame

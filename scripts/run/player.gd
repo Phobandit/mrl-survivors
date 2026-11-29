@@ -1,6 +1,7 @@
 extends Node2D
-## The player's hero: movement, computed stats, health, XP, weapons and passives.
-## Stats combine hero base + hero rank (gacha copies) + relics + hero perk + in-run passives.
+## The player's hero: movement, computed stats, health, XP and weapons.
+## Stats combine hero base + hero rank (gacha copies) + relics + hero perk + equipment + the
+## weapon traits and generic traits taken this run.
 
 const WEAPON_SCRIPTS := {
 	"pistol": preload("res://scripts/run/weapons/pistol.gd"),
@@ -19,7 +20,6 @@ const CreatureArt = preload("res://scripts/run/creature_art.gd")
 const MAX_RANGED := 2
 const MAX_MELEE := 1
 const MAX_WEAPONS := MAX_RANGED + MAX_MELEE
-const MAX_PASSIVES := 5
 const BASE_MAGNET := 90.0
 const HIT_INVULN := 0.4
 
@@ -40,7 +40,6 @@ var level := 1
 var xp := 0.0
 var xp_next := 5.0
 var weapons: Dictionary = {}   # weapon id -> weapon node
-var passives: Dictionary = {}  # passive id -> level
 var generic_mods: Dictionary = {}   # summed mods from every generic trait taken
 var generic_taken: Dictionary = {}  # generic trait id -> times taken
 var generic_tiers: Dictionary = {}  # generic trait id -> [times taken at each rarity tier]
@@ -77,8 +76,6 @@ func setup(w, id: String) -> void:
 
 func _recalc(initial: bool = false) -> void:
 	var m: Dictionary = meta_mods.duplicate()
-	for pid in passives:
-		GameData.add_mods(m, GameData.PASSIVES[pid]["mod"], passives[pid])
 	for w in weapons.values():
 		GameData.add_mods(m, w.trait_mods())
 	GameData.add_mods(m, generic_mods)
@@ -318,7 +315,7 @@ func get_upgrade_options(n: int = 3, exclude: Array = []) -> Array:
 	for o in _candidate_options():
 		if not option_key(o) in exclude:
 			opts.append(o)
-	# Each slot is either a weapon/passive upgrade or (by chance, or when nothing else is
+	# Each slot is either a weapon upgrade or (by chance, or when nothing else is
 	# left) a generic stat trait with a rolled rarity tier. No repeated generic stat per menu.
 	opts.shuffle()
 	var result: Array = []
@@ -336,7 +333,7 @@ func get_upgrade_options(n: int = 3, exclude: Array = []) -> Array:
 	return result
 
 
-## Every weapon / passive card that could be offered now (no generic traits), banishes removed.
+## Every weapon card that could be offered now (no generic traits), banishes removed.
 func _candidate_options() -> Array:
 	var opts: Array = []
 	for wid in weapons:
@@ -348,13 +345,6 @@ func _candidate_options() -> Array:
 	for wid in GameData.WEAPONS:
 		if not weapons.has(wid) and has_slot_for(wid) and not banished.has("weapon:" + wid):
 			opts.append({"kind": "weapon", "id": wid, "level": 1})
-	for pid in passives:
-		if passives[pid] < GameData.PASSIVES[pid]["max"] and not banished.has("passive:" + pid):
-			opts.append({"kind": "passive", "id": pid, "level": passives[pid] + 1})
-	if passives.size() < MAX_PASSIVES:
-		for pid in GameData.PASSIVES:
-			if not passives.has(pid) and not banished.has("passive:" + pid):
-				opts.append({"kind": "passive", "id": pid, "level": 1})
 	return opts
 
 
@@ -395,15 +385,15 @@ func has_dot_trait() -> bool:
 	return false
 
 
-## What a card is, for banishing and de-duplication: "generic:might", "passive:power",
+## What a card is, for banishing and de-duplication: "generic:might",
 ## "weapon:rapier" (a new weapon or a level of one), "trait:rifle" (a weapon trait fork).
 static func option_key(o: Dictionary) -> String:
 	return "%s:%s" % [o["kind"], o["id"]]
 
 
-# --- Workshop consumables (Banish Seal, Echo Charm) ------------------------------------
+# --- Workshop tools (Banish Seal, Echo Charm) ------------------------------------
 # Banishing removes the natural unit behind a card for the rest of the run: a generic trait
-# with all its tiers, a passive with all its levels, or a weapon you don't hold. Levels and
+# with all its tiers, or a weapon you don't hold. Levels and
 # trait forks of weapons you hold are the game's required progression: never banishable.
 
 var banished := {}  # option_key -> true, for this run only (never saved)
@@ -413,16 +403,14 @@ var banished := {}  # option_key -> true, for this run only (never saved)
 func banish_check(o: Dictionary) -> Array:
 	match o["kind"]:
 		"trait":
-			return [false, "Weapon trait forks are part of the weapon's progression and can't be banished."]
+			return [false, Loc.t("Weapon trait forks are part of the weapon's progression and can't be banished.")]
 		"weapon":
 			if weapons.has(o["id"]):
-				return [false, "Levels of a weapon you carry can't be banished."]
-			return [true, "Banish %s: it won't be offered again this run." % GameData.WEAPONS[o["id"]]["name"]]
-		"passive":
-			return [true, "Banish %s and all its levels for the rest of this run." % GameData.PASSIVES[o["id"]]["name"]]
+				return [false, Loc.t("Levels of a weapon you carry can't be banished.")]
+			return [true, Loc.t("Banish %s: it won't be offered again this run.") % GameData.WEAPONS[o["id"]]["name"]]
 		"generic":
-			return [true, "Banish %s and all its tiers for the rest of this run." % GameData.GENERIC_TRAITS[o["id"]]["name"]]
-	return [false, "This card can't be banished."]
+			return [true, Loc.t("Banish %s and all its tiers for the rest of this run.") % GameData.GENERIC_TRAITS[o["id"]]["name"]]
+	return [false, Loc.t("This card can't be banished.")]
 
 
 func banish(o: Dictionary) -> void:
@@ -433,24 +421,19 @@ func banish(o: Dictionary) -> void:
 func echo_check(o: Dictionary) -> Array:
 	match o["kind"]:
 		"trait":
-			return [false, "A weapon trait fork is a single permanent choice: it can't be taken twice."]
+			return [false, Loc.t("A weapon trait fork is a single permanent choice: it can't be taken twice.")]
 		"weapon":
 			if int(o["level"]) == 1:
-				return [false, "A new weapon is a one-time unlock: it can't be taken twice."]
+				return [false, Loc.t("A new weapon is a one-time unlock: it can't be taken twice.")]
 			var after := int(o["level"]) + 1
 			if after > GameData.WEAPON_MAX_LEVEL:
-				return [false, "This weapon reaches its level cap (%d) with this pick." % GameData.WEAPON_MAX_LEVEL]
+				return [false, Loc.t("This weapon reaches its level cap (%d) with this pick.") % GameData.WEAPON_MAX_LEVEL]
 			if GameData.is_trait_level(after):
-				return [false, "The level after this one is a trait fork, which needs its own choice."]
-			return [true, "Echo: %s gains two levels (to %d)." % [GameData.WEAPONS[o["id"]]["name"], after]]
-		"passive":
-			var after_p := int(o["level"]) + 1
-			if after_p > int(GameData.PASSIVES[o["id"]]["max"]):
-				return [false, "%s reaches its cap (level %d) with this pick." % [GameData.PASSIVES[o["id"]]["name"], int(GameData.PASSIVES[o["id"]]["max"])]]
-			return [true, "Echo: %s gains two levels (to %d)." % [GameData.PASSIVES[o["id"]]["name"], after_p]]
+				return [false, Loc.t("The level after this one is a trait fork, which needs its own choice.")]
+			return [true, Loc.t("Echo: %s gains two levels (to %d).") % [GameData.WEAPONS[o["id"]]["name"], after]]
 		"generic":
-			return [true, "Echo: take %s twice." % GameData.GENERIC_TRAITS[o["id"]]["name"]]
-	return [false, "This card can't be echoed."]
+			return [true, Loc.t("Echo: take %s twice.") % GameData.GENERIC_TRAITS[o["id"]]["name"]]
+	return [false, Loc.t("This card can't be echoed.")]
 
 
 func apply_upgrade(o: Dictionary) -> void:
@@ -463,9 +446,6 @@ func apply_upgrade(o: Dictionary) -> void:
 			if o.has("trait"):
 				weapons[o["id"]].add_trait(o["trait"])
 			_recalc()  # some weapons grant stats (Riot Shield armor)
-		"passive":
-			passives[o["id"]] = int(passives.get(o["id"], 0)) + 1
-			_recalc()
 		"generic":
 			GameData.add_mods(generic_mods, GameData.GENERIC_TRAITS[o["id"]]["tiers"][o["tier"]])
 			generic_taken[o["id"]] = int(generic_taken.get(o["id"], 0)) + 1

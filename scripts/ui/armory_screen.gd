@@ -33,10 +33,10 @@ func _tabs() -> Array:
 
 func _tab_text(t: String) -> String:
 	if t == "relics":
-		return "Relics   %d / %d" % [Meta.relics.size(), GameData.RELICS.size()]
+		return Loc.t("Relics   %d / %d") % [Meta.relics.size(), GameData.RELICS.size()]
 	if t == "equipment":
-		return "Equipment   %d" % Meta.gear.size()
-	return "Weapons   %d" % GameData.WEAPONS.size()
+		return Loc.t("Equipment   %d") % Meta.gear.size()
+	return Loc.t("Weapons   %d") % GameData.WEAPONS.size()
 
 
 func _fill_grid(t: String) -> void:
@@ -144,7 +144,7 @@ func _weapon_card(id: String) -> Button:
 	name_label.custom_minimum_size.x = 120
 	v.add_child(name_label)
 	var n := _starter_heroes(id).size()
-	v.add_child(UI.label("%d starter hero%s" % [n, "" if n == 1 else "es"] if n > 0 else "Level-up only", 13, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UI.label(Loc.t("%d starter hero%s") % [n, "" if Loc.is_cjk() or n == 1 else "es"] if n > 0 else Loc.t("Level-up only"), 13, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	return b
 
 
@@ -168,9 +168,9 @@ func _relic_detail(id: String) -> void:
 	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(names)
 	names.add_child(UI.label(rd["name"], 34, col, HORIZONTAL_ALIGNMENT_LEFT, 4))
-	names.add_child(UI.label("%s relic" % GameData.RARITY_NAMES[rarity], 17, UI.MUTED))
+	names.add_child(UI.label(Loc.t("%s relic") % GameData.RARITY_NAMES[rarity], 17, UI.MUTED))
 	if copies > 0:
-		names.add_child(UI.label("Owned  %d / %d copies" % [copies, GameData.MAX_RELIC_COPIES], 16, UI.GOLD))
+		names.add_child(UI.label(Loc.t("Owned  %d / %d copies") % [copies, GameData.MAX_RELIC_COPIES], 16, UI.GOLD))
 	else:
 		names.add_child(UI.label("Not owned  -  summon to unlock", 16, Color("ff8a8a")))
 	detail.add_child(UI.wrap_label(rd["desc"], 15, Color(0.85, 0.87, 0.95)))
@@ -188,13 +188,13 @@ func _relic_detail(id: String) -> void:
 	elif copies < GameData.MAX_RELIC_COPIES:
 		rows.append(["Next copy", GameData.describe_mods(per)])
 	else:
-		rows.append(["Next copy", "Maxed: refunds %d crystals" % GameData.OVERFLOW_REFUND[rarity]])
-	rows.append(["At %d copies" % GameData.MAX_RELIC_COPIES, _relic_total(id, GameData.MAX_RELIC_COPIES)])
+		rows.append(["Next copy", Loc.t("Maxed: refunds %d crystals") % GameData.OVERFLOW_REFUND[rarity]])
+	rows.append([Loc.t("At %d copies") % GameData.MAX_RELIC_COPIES, _relic_total(id, GameData.MAX_RELIC_COPIES)])
 	var odds: PackedStringArray = []
 	for bid in GameData.BANNER_ORDER["relic"]:
 		var bd: Dictionary = GameData.BANNERS[bid]
 		odds.append("%s %d%%" % [GameData.BANNER_TIER_NAMES[bd["tier"]], roundi(float(bd["rates"][rarity]) * 100.0)])
-	rows.append(["%s odds by banner" % GameData.RARITY_NAMES[rarity], "  ".join(odds)])
+	rows.append([Loc.t("%s odds by banner") % GameData.RARITY_NAMES[rarity], "  ".join(odds)])
 	var g := GridContainer.new()
 	g.columns = 2
 	g.add_theme_constant_override("h_separation", 22)
@@ -231,14 +231,14 @@ func _weapon_detail(id: String) -> void:
 	head.add_child(names)
 	names.add_child(UI.label(w["name"], 32, col, HORIZONTAL_ALIGNMENT_LEFT, 4))
 	var starters := _starter_heroes(id)
-	names.add_child(UI.label("Starting weapon of " + ", ".join(starters) if not starters.is_empty() else "No hero starts with it", 15, UI.MUTED))
+	names.add_child(UI.label(Loc.t("Starting weapon of ") + ", ".join(starters) if not starters.is_empty() else Loc.t("No hero starts with it"), 15, UI.MUTED))
 	names.add_child(UI.label("Melee weapon: fits the melee slot (one per run)" if GameData.is_melee(id) else "Ranged weapon: fits either of the two ranged slots", 15, Color("9fe8a0")))
 	detail.add_child(UI.wrap_label(w["desc"], 16, Color(0.88, 0.9, 0.97)))
 
 	for lv in [1, GameData.WEAPON_MAX_LEVEL]:
 		var row := UI.hbox(12)
 		detail.add_child(row)
-		var lvl := UI.label("Level %d" % lv, 15, UI.MUTED)
+		var lvl := UI.label(Loc.t("Level %d") % lv, 15, UI.MUTED)
 		lvl.custom_minimum_size.x = 70
 		row.add_child(lvl)
 		var stats_label := UI.wrap_label(_describe_stats(id, GameData.weapon_stats(id, lv)), 15, Color.WHITE)
@@ -256,7 +256,7 @@ func _weapon_detail(id: String) -> void:
 			detail.add_child(_trait_fork(id, lv, col))
 		else:
 			var row := UI.hbox(12)
-			var lvl := UI.label("Lv %d" % lv, 14, UI.MUTED)
+			var lvl := UI.label(Loc.t("Lv %d") % lv, 14, UI.MUTED)
 			lvl.custom_minimum_size.x = 52
 			row.add_child(lvl)
 			row.add_child(UI.label(GameData.describe_step(id, GameData.step_for_level(id, lv)), 14, Color.WHITE))
@@ -295,14 +295,14 @@ func _weapon_records(id: String, col: Color) -> void:
 		return
 	var time: float = r["play_time"]
 	var rows := [
-		["Runs", "%d  (%d won)" % [r["runs"], r["wins"]]],
+		["Runs", Loc.t("%d  (%d won)") % [r["runs"], r["wins"]]],
 		["Time used", _duration(time)],
-		["Kills", "%s  (%d elite, %d boss)" % [_big(r["kills"]), r["elite_kills"], r["boss_kills"]]],
+		["Kills", Loc.t("%s  (%d elite, %d boss)") % [_big(r["kills"]), r["elite_kills"], r["boss_kills"]]],
 		["Damage", _big(r["damage"])],
 		["Average DPS", _big(float(r["damage"]) / time) if time > 0.0 else "-"],
 		["Highest hit", _big(r["best_hit"])],
-		["Best run", "%s kills, %s damage" % [_big(r["best_run_kills"]), _big(r["best_run_damage"])]],
-		["Max level", "Reached %d time%s" % [r["maxed"], "" if int(r["maxed"]) == 1 else "s"]],
+		["Best run", Loc.t("%s kills, %s damage") % [_big(r["best_run_kills"]), _big(r["best_run_damage"])]],
+		["Max level", Loc.t("Reached %d time%s") % [r["maxed"], Loc.s(r["maxed"])]],
 	]
 	var g := GridContainer.new()
 	g.columns = 4
@@ -375,7 +375,7 @@ func _duration(t: float) -> String:
 ## One trait level: its options side by side.
 func _trait_fork(id: String, lv: int, col: Color) -> Control:
 	var row := UI.hbox(6)
-	var lvl := UI.label("Lv %d" % lv, 14, UI.GOLD)
+	var lvl := UI.label(Loc.t("Lv %d") % lv, 14, UI.GOLD)
 	lvl.custom_minimum_size.x = 44
 	lvl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(lvl)
@@ -402,13 +402,13 @@ func _describe_stats(id: String, s: Dictionary) -> String:
 		var v = s[key]
 		match key:
 			"count":
-				parts.append("%d %s%s" % [v, unit, "s" if int(v) != 1 else ""])
+				parts.append(Loc.t("%d %s%s") % [v, unit, Loc.s(v)])
 			"interval":
-				parts.append("%.2fs between attacks" % v)
+				parts.append(Loc.t("%.2fs between attacks") % v)
 			"duration", "stun":
-				parts.append("%.1fs %s" % [v, key])
+				parts.append(Loc.t("%.1fs " + key) % v)
 			_:
-				parts.append("%s %s" % [GameData._num(float(v)), STAT_NAMES.get(key, key).to_lower()])
+				parts.append("%s %s" % [GameData._num(float(v)), Loc.t(STAT_NAMES.get(key, key)) if Loc.is_cjk() else STAT_NAMES.get(key, key).to_lower()])
 	return ", ".join(parts)
 
 
@@ -489,7 +489,7 @@ func _fill_grid_header(t: String) -> void:
 	grid_header.add_child(f2)
 	for r in [-1, 0, 1, 2]:
 		f2.add_child(_filter_chip("All rarities" if r < 0 else GameData.RARITY_NAMES[r], r == rarity_filter, func(): set_filter(["all_rarities", "R", "SR", "SSR"][r + 1])))
-	f2.add_child(UI.label("   %d / %d items" % [Meta.gear.size(), GameData.EQUIP_INVENTORY_CAP], 13, Color("ff8a8a") if Meta.inventory_full() else UI.MUTED))
+	f2.add_child(UI.label(Loc.t("   %d / %d items") % [Meta.gear.size(), GameData.EQUIP_INVENTORY_CAP], 13, Color("ff8a8a") if Meta.inventory_full() else UI.MUTED))
 
 
 func _doll_slot(slot: String) -> Button:
@@ -510,7 +510,7 @@ func _doll_slot(slot: String) -> Button:
 	icon.show_item(it, slot)
 	icon.custom_minimum_size = Vector2(32, 32)
 	row.add_child(icon)
-	var nm := GameData.equipment_name(it) if not it.is_empty() else "Empty %s" % GameData.EQUIP_SLOT_NAMES[slot].to_lower()
+	var nm := GameData.equipment_name(it) if not it.is_empty() else Loc.t("Empty %s") % GameData.EQUIP_SLOT_NAMES[slot].to_lower()
 	var lab := UI.label(nm, 12, GameData.RARITY_COLORS[int(it["rarity"])].lightened(0.2) if not it.is_empty() else UI.MUTED)
 	lab.clip_text = true
 	lab.custom_minimum_size.x = 150
@@ -562,7 +562,7 @@ func _item_card(uid: String) -> Button:
 	v.add_child(nm)
 	var tags: PackedStringArray = ["%s %s" % [GameData.RARITY_NAMES[rarity], GameData.EQUIP_SLOT_NAMES[it["slot"]]]]
 	if Meta.is_equipped(int(uid)):
-		tags.append("Worn")
+		tags.append(Loc.t("Worn"))
 	if bool(it["locked"]):
 		tags.append("Locked")
 	v.add_child(UI.label("  ".join(tags), 11, col, HORIZONTAL_ALIGNMENT_CENTER))
@@ -621,18 +621,18 @@ func _item_detail() -> void:
 		detail.add_child(UI.wrap_label("Ring stats only affect weapons that fire projectiles (pistol, shotgun, SMG, rifle).", 12, UI.MUTED))
 	if String(it["unique"]) != "":
 		var u: Dictionary = GameData.EQUIPMENT_UNIQUES[it["unique"]]
-		detail.add_child(UI.label("Unique:  %s" % u["name"], 17, Color("ffe08a")))
+		detail.add_child(UI.label(Loc.t("Unique:  %s") % u["name"], 17, Color("ffe08a")))
 		detail.add_child(UI.wrap_label(u["desc"], 14, Color(0.9, 0.88, 0.75)))
 
 	# Comparison with what is worn in that slot
 	detail.add_child(HSeparator.new())
 	var worn := Meta.equipped_item(it["slot"])
 	if not worn.is_empty() and int(worn["uid"]) == uid:
-		detail.add_child(UI.wrap_label("This is the %s you are wearing." % GameData.EQUIP_SLOT_NAMES[it["slot"]].to_lower(), 14, UI.MUTED))
+		detail.add_child(UI.wrap_label(Loc.t("This is the %s you are wearing.") % GameData.EQUIP_SLOT_NAMES[it["slot"]].to_lower(), 14, UI.MUTED))
 	else:
 		var other := GameData.equipment_mods(worn) if not worn.is_empty() else {}
 		var mine := GameData.equipment_mods(it)
-		detail.add_child(UI.label("Compared with %s" % (GameData.equipment_name(worn) if not worn.is_empty() else "an empty slot"), 17, Color(0.85, 0.87, 0.95)))
+		detail.add_child(UI.label(Loc.t("Compared with %s") % (GameData.equipment_name(worn) if not worn.is_empty() else Loc.t("an empty slot")), 17, Color(0.85, 0.87, 0.95)))
 		var keys: Array = mine.keys()
 		for k in other:
 			if not k in keys:
@@ -647,7 +647,7 @@ func _item_detail() -> void:
 			var info: Array = GameData.MOD_LABELS.get(k, [k, false])
 			var on_off: bool = info.size() > 2 and info[2]
 			if on_off:
-				label = ("Gain: " if d > 0.0 else "Lose: ") + str(info[0])
+				label = (Loc.t("Gain: ") if d > 0.0 else Loc.t("Lose: ")) + str(info[0])
 			var good := d > 0.0
 			if k == "dodge_cd_pct":
 				good = d < 0.0  # less dodge cooldown is better
@@ -664,11 +664,11 @@ func _empty_slot_detail(slot: String) -> void:
 		detail.add_child(UI.wrap_label("Summon equipment on the Equipment Banners in The Royal Parlor. Items are shared by every hero: whatever you wear here applies to whichever hero you take into a run.", 15, UI.MUTED))
 	else:
 		var n := Meta.gear.filter(func(i): return i["slot"] == slot).size()
-		detail.add_child(UI.label("Empty %s slot" % GameData.EQUIP_SLOT_NAMES[slot].to_lower(), 24, UI.GOLD))
-		detail.add_child(UI.wrap_label("You own %d %s item%s. Pick one in the inventory and press Equip." % [n, GameData.EQUIP_SLOT_NAMES[slot].to_lower(), "" if n == 1 else "s"], 15, UI.MUTED))
+		detail.add_child(UI.label(Loc.t("Empty %s slot") % GameData.EQUIP_SLOT_NAMES[slot].to_lower(), 24, UI.GOLD))
+		detail.add_child(UI.wrap_label(Loc.t("You own %d %s item%s. Pick one in the inventory and press Equip.") % [n, GameData.EQUIP_SLOT_NAMES[slot].to_lower(), Loc.s(n)], 15, UI.MUTED))
 	var bonus := GameData.describe_mods(Meta.get_equipment_mods())
 	detail.add_child(HSeparator.new())
-	detail.add_child(UI.wrap_label("Equipment bonuses:  %s" % (bonus if bonus != "" else "none"), 15, Color("9fe8a0")))
+	detail.add_child(UI.wrap_label(Loc.t("Equipment bonuses:  %s") % (bonus if bonus != "" else "none"), 15, Color("9fe8a0")))
 	if last_message != "":
 		detail.add_child(UI.label(last_message, 14, Color("ff8ee6")))
 
@@ -696,7 +696,7 @@ func _build_footer(box: VBoxContainer) -> void:
 
 
 func _after_show() -> void:
-	subtitle_label.text = "%s   -   %d crystals" % ["Relics, weapons and equipment" if GameData.RELICS_ENABLED else "Weapons and equipment", Meta.crystals]
+	subtitle_label.text = Loc.t("%s   -   %d crystals") % [Loc.t("Relics, weapons and equipment") if GameData.RELICS_ENABLED else Loc.t("Weapons and equipment"), Meta.crystals]
 	if tab_buttons.has("equipment"):
 		tab_buttons["equipment"].text = _tab_text("equipment")
 	gear_footer.visible = tab == "equipment"
@@ -721,9 +721,9 @@ func _after_show() -> void:
 	elif have and Meta.is_equipped(uid):
 		salvage_button.text = "Salvage (worn)"
 	else:
-		salvage_button.text = "Salvage  +%d crystals" % (GameData.EQUIP_SALVAGE[int(it["rarity"])] if have else 0)
+		salvage_button.text = Loc.t("Salvage  +%d crystals") % (GameData.EQUIP_SALVAGE[int(it["rarity"])] if have else 0)
 	var rs := Meta.gear.filter(func(i): return int(i["rarity"]) == 0 and Meta.can_salvage(int(i["uid"])))
-	salvage_r_button.text = "Salvage all unlocked R  (%d items, +%d crystals)" % [rs.size(), rs.size() * GameData.EQUIP_SALVAGE[0]]
+	salvage_r_button.text = Loc.t("Salvage all unlocked R  (%d items, +%d crystals)") % [rs.size(), rs.size() * GameData.EQUIP_SALVAGE[0]]
 	salvage_r_button.disabled = rs.is_empty()
 
 
@@ -761,7 +761,7 @@ func salvage_viewed() -> int:
 	var refund := Meta.salvage_item(int(it["uid"]))
 	if refund > 0:
 		Sfx.play("chest")
-		last_message = "Salvaged for %d crystals." % refund
+		last_message = Loc.t("Salvaged for %d crystals.") % refund
 		var ids := _item_uids()
 		viewing_item = ids[0] if not ids.is_empty() else ""
 	_refresh_equipment()
@@ -772,7 +772,7 @@ func salvage_all_r() -> Array:
 	var res := Meta.salvage_all_unlocked_r()
 	if res[0] > 0:
 		Sfx.play("chest")
-		last_message = "Salvaged %d R items for %d crystals." % res
+		last_message = Loc.t("Salvaged %d R items for %d crystals.") % res
 		if viewed_item().is_empty() and not viewing_item.begins_with("slot:"):
 			var ids := _item_uids()
 			viewing_item = ids[0] if not ids.is_empty() else ""

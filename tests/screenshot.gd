@@ -17,12 +17,14 @@ func _ready() -> void:
 
 	var main = MainScript.new()
 	add_child(main)
-	if "stocked" in args:  # Workshop demo: Materials, a hopper, crafted and packed consumables
+	if "stocked" in args:  # Workshop demo: Materials, a hopper, and tools at various charges
 		Meta.crystals = 2400
 		Meta.tokens[GameData.MATERIALS] = 260
 		Meta.workshop["hopper"] = 1200
-		Meta.consumables = {"reroll": 4, "banish": 2, "echo": 1}
-		Meta.packing = {"reroll": 3, "banish": 2, "echo": 1}
+		Meta.tools = {"reroll": 2, "banish": 1}
+	var lang_arg := args.find("lang")  # lang <code>: show the screen in that language (not saved)
+	if lang_arg >= 0 and lang_arg + 1 < args.size():
+		Loc.set_language(args[lang_arg + 1], false)
 	var hero_arg := args.find("hero")  # hero <id>: play as this hero (run modes; sandboxed)
 	if hero_arg >= 0 and hero_arg + 1 < args.size() and GameData.HEROES.has(args[hero_arg + 1]):
 		Meta.heroes[args[hero_arg + 1]] = maxi(1, int(Meta.heroes.get(args[hero_arg + 1], 0)))
@@ -433,7 +435,7 @@ func _ready() -> void:
 				for i in ids.size():
 					for n in counts[tier][i]:
 						w.player.apply_upgrade({"kind": "generic", "id": ids[i], "tier": tier})
-			# Full weapon slots (with a few traits) and 4 of 5 passives, one maxed
+			# Full weapon slots (with a few traits)
 			for wid in ["rifle", "launcher"]:
 				if not w.player.weapons.has(wid) and w.player.weapons.size() < w.player.MAX_WEAPONS:
 					w.player.add_weapon(wid)
@@ -441,11 +443,9 @@ func _ready() -> void:
 				wn.level = 6
 				wn.add_trait(GameData.trait_choices(wn.id, 3)[0]["id"])
 				wn.add_trait(GameData.trait_choices(wn.id, 6)[1]["id"])
-			for pa in [["power", 15], ["wisdom", 3], ["haste", 7], ["vitality", 1]]:
-				w.player.passives[pa[0]] = pa[1]
 			w.player._recalc()
 			await get_tree().create_timer(0.6).timeout
-			# tip <legend|rare|passive|empty>: open that icon's hover tooltip
+			# tip <legend|rare|weapon>: open that icon's hover tooltip
 			var ti := args.find("tip")
 			if ti >= 0 and ti + 1 < args.size():
 				var hud = w.hud
@@ -455,10 +455,6 @@ func _ready() -> void:
 						icon = hud.trait_box.get_child(0).get_child(1).get_child(0)
 					"rare":  # Rare Toughness (Toughness was also taken at other rarities)
 						icon = hud.trait_box.get_child(2).get_child(1).get_child(2)
-					"passive":
-						icon = hud.passive_row.get_child(0)
-					"empty":
-						icon = hud.passive_row.get_child(hud.passive_row.get_child_count() - 1)
 					"weapon":  # the second held weapon
 						icon = hud.weapon_row.get_child(1)
 				if "hover" in args:  # a real mouse move over the icon (checks hover is wired up)
@@ -486,7 +482,7 @@ func _ready() -> void:
 			w.player.weapons[demo].level = 5
 			var opts := [{"kind": "trait", "id": demo, "level": 6}, {"kind": "generic", "id": "crit_chance", "tier": 1}, {"kind": "generic", "id": "toughness", "tier": 3}]
 			if "commons" in args:
-				opts = [{"kind": "generic", "id": "might", "tier": 0}, {"kind": "generic", "id": "proj_speed", "tier": 2}, {"kind": "passive", "id": "power", "level": 1}]
+				opts = [{"kind": "generic", "id": "might", "tier": 0}, {"kind": "generic", "id": "proj_speed", "tier": 2}, {"kind": "generic", "id": "insight", "tier": 1}]
 			if "dot" in args:  # the burn / poison / bleed boons (Virulence, Agony)
 				opts = [{"kind": "generic", "id": "virulence", "tier": 1}, {"kind": "generic", "id": "agony", "tier": 3}, {"kind": "generic", "id": "might", "tier": 0}]
 			if "longdesc" in args:  # the longest descriptions: new guns, and Riot Shield's last trait fork
@@ -543,6 +539,15 @@ func _ready() -> void:
 		main.current._select_category(b["pool"])
 		main.current._select_banner(bid)
 		main.current._do_pull(10)
+	var hpi := args.find("hp")  # hp <fraction> [shield]: run modes, the hero's health (health globe)
+	if hpi >= 0 and hpi + 1 < args.size() and main.current != null and "player" in main.current:
+		var pl = main.current.player
+		pl.hp = pl.max_hp * float(args[hpi + 1])
+		if "shield" in args:
+			pl.shield = pl.max_hp * 0.2
+		get_tree().paused = false
+		await get_tree().create_timer(1.2).timeout  # the globe eases to the new level
+		get_tree().paused = true
 	await get_tree().create_timer(1.5).timeout  # let reveal animations finish
 	var ti := args.find("tip")  # gacha: focus result card N so its relic tooltip shows
 	if screen == "gacha" and ti >= 0:
