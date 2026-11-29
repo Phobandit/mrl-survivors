@@ -146,3 +146,75 @@ func _draw() -> void:
 			draw_circle(p.call(0, 2), 7 * k, Color("ff9a3d"))
 			draw_circle(p.call(0, 2), 3.5 * k, Color("ffe08a"))
 			draw_circle(p.call(-7, -5), 2.5 * k, Color(1, 1, 1, 0.5))
+		"tinderbox":  # a small wooden box with its lid up and a flame leaping out
+			draw_colored_polygon(PackedVector2Array([p.call(-16, -2), p.call(-10, -14), p.call(14, -14), p.call(16, -2)]), Color("6b4a2e"))  # open lid
+			draw_colored_polygon(PackedVector2Array([p.call(0, -24), p.call(6, -12), p.call(5, -4), p.call(0, 0), p.call(-5, -4), p.call(-6, -12)]), Color("ff7a3d"))
+			draw_circle(p.call(0, -6), 3 * k, Color("ffe08a"))
+			draw_rect(Rect2(p.call(-18, -2), Vector2(36, 20) * k), Color("8a5a2e"))
+			draw_rect(Rect2(p.call(-18, -2), Vector2(36, 20) * k), Color("c9a15a"), false, 1.8 * k)
+			draw_line(p.call(-18, 6), p.call(18, 6), Color("5a3a22"), 1.5 * k)
+			draw_circle(p.call(0, 10), 2.2 * k, Color("e0b04a"))
+		"ember_coal":  # a glowing lump of coal with hot cracks
+			var coal := PackedVector2Array([p.call(-18, 4), p.call(-12, -12), p.call(2, -16), p.call(16, -8), p.call(18, 6), p.call(8, 16), p.call(-10, 15)])
+			draw_colored_polygon(coal, Color("2a2224"))
+			draw_polyline(coal + PackedVector2Array([coal[0]]), Color("ff7a3d"), 1.8 * k)
+			for crack in [[p.call(-10, -4), p.call(-2, 2), p.call(-4, 10)], [p.call(4, -10), p.call(6, 0), p.call(14, 4)], [p.call(-2, 2), p.call(6, 0)]]:
+				draw_polyline(PackedVector2Array(crack), Color("ffb347"), 2.2 * k)
+			draw_circle(p.call(1, 1), 3 * k, Color("ffe08a"))
+		"ember_brazier":  # a gold brazier bowl on a stand, full of tall flames
+			draw_colored_polygon(PackedVector2Array([p.call(0, -26), p.call(8, -12), p.call(12, -4), p.call(-12, -4), p.call(-8, -12)]), Color("ff6a2e"))
+			draw_colored_polygon(PackedVector2Array([p.call(-12, -20), p.call(-6, -8), p.call(-14, -4)]), Color("ff9a3d"))
+			draw_colored_polygon(PackedVector2Array([p.call(12, -20), p.call(14, -4), p.call(6, -8)]), Color("ff9a3d"))
+			draw_colored_polygon(PackedVector2Array([p.call(0, -14), p.call(4, -6), p.call(-4, -6)]), Color("ffe08a"))
+			draw_colored_polygon(PackedVector2Array([p.call(-18, -4), p.call(18, -4), p.call(12, 8), p.call(-12, 8)]), Color("d4a017"))
+			draw_line(p.call(-18, -4), p.call(18, -4), Color("ffe08a"), 2 * k)
+			draw_line(p.call(0, 8), p.call(0, 18), Color("b8862e"), 3 * k)
+			draw_line(p.call(-10, 20), p.call(10, 20), Color("b8862e"), 3 * k)
+		"viper_gland":  # a coiled green viper with a dripping fang
+			draw_arc(p.call(0, 6), 12 * k, -0.3, PI * 1.6, 20, Color("4fd17a"), 6 * k)
+			draw_circle(p.call(10, -10), 7 * k, Color("4fd17a"))
+			draw_circle(p.call(12, -12), 1.6 * k, Color("ffe066"))
+			draw_colored_polygon(PackedVector2Array([p.call(12, -4), p.call(15, -4), p.call(13, 3)]), Color("f2ead8"))
+			draw_circle(p.call(13, 8), 2.5 * k, Color("b6ff5a"))
+		"barbed_hook":  # a steel hook with a barb and a drop of blood
+			draw_line(p.call(6, -22), p.call(6, 4), Color("c8d0dc"), 3.5 * k)
+			draw_circle(p.call(6, -22), 3 * k, Color("8a97ad"))
+			draw_arc(p.call(-4, 4), 10 * k, 0.0, PI, 16, Color("c8d0dc"), 3.5 * k)
+			draw_colored_polygon(PackedVector2Array([p.call(-14, 4), p.call(-18, -6), p.call(-10, 0)]), Color("c8d0dc"))
+			draw_circle(p.call(-2, 18), 3 * k, Color("d8434e"))
+			draw_colored_polygon(PackedVector2Array([p.call(-2, 12), p.call(1, 17), p.call(-5, 17)]), Color("d8434e"))
+		"bloodstone":  # a dark green stone flecked with red
+			var stone := PackedVector2Array([p.call(0, -20), p.call(16, -8), p.call(14, 12), p.call(0, 20), p.call(-14, 12), p.call(-16, -8)])
+			draw_colored_polygon(stone, Color("1f4a36"))
+			draw_polyline(stone + PackedVector2Array([stone[0]]), Color("5a8f74"), 2 * k)
+			draw_line(p.call(0, -20), p.call(0, 20), Color(0, 0, 0, 0.25), 1.2 * k)
+			for fleck in [[-6.0, -6.0, 3.0], [6.0, 2.0, 2.5], [-3.0, 9.0, 2.0], [8.0, -9.0, 1.6]]:
+				draw_circle(p.call(fleck[0], fleck[1]), fleck[2] * k, Color("d8434e"))
+		"crimson_chalice":  # a gold chalice brimming over with blood
+			draw_colored_polygon(PackedVector2Array([p.call(-16, -16), p.call(16, -16), p.call(12, -2), p.call(0, 4), p.call(-12, -2)]), Color("d4a017"))
+			draw_colored_polygon(PackedVector2Array([p.call(-14, -16), p.call(14, -16), p.call(12, -11), p.call(-12, -11)]), Color("b8242e"))
+			draw_circle(p.call(14, -9), 2.2 * k, Color("b8242e"))  # a drip over the rim
+			draw_line(p.call(0, 4), p.call(0, 14), Color("b8862e"), 3.5 * k)
+			draw_colored_polygon(PackedVector2Array([p.call(-10, 20), p.call(10, 20), p.call(6, 14), p.call(-6, 14)]), Color("d4a017"))
+			draw_line(p.call(-16, -16), p.call(16, -16), Color("ffe08a"), 2 * k)
+		"witch_vial":  # a stoppered round flask of bubbling green poison
+			draw_rect(Rect2(p.call(-4, -22), Vector2(8, 6) * k), Color("8a5a2e"))  # cork
+			draw_rect(Rect2(p.call(-5, -16), Vector2(10, 9) * k), Color("cfe6f0"))  # neck
+			draw_circle(p.call(0, 6), 15 * k, Color("cfe6f0"))
+			draw_circle(p.call(0, 7), 12.5 * k, Color("6fd14f"))
+			draw_rect(Rect2(p.call(-13, -6), Vector2(26, 7) * k), Color("cfe6f0"))  # glass above the liquid line
+			for b in [[-4.0, 4.0, 2.5], [5.0, 9.0, 2.0], [0.0, 13.0, 1.6]]:
+				draw_circle(p.call(b[0], b[1]), b[2] * k, Color("c6ff9a"))
+			draw_arc(p.call(0, 6), 15 * k, 0.0, TAU, 28, Color("7f97a3"), 1.6 * k)
+			draw_circle(p.call(-7, -1), 2.5 * k, Color(1, 1, 1, 0.6))
+		"plague_censer":  # a brass censer on chains, trailing sickly smoke
+			for sx in [-1.0, 1.0]:
+				draw_line(p.call(sx * 10, -2), p.call(0, -22), Color("b8bec9"), 1.5 * k)
+			draw_circle(p.call(0, -22), 2.5 * k, Color("b8bec9"))
+			for puff in [[-14.0, -14.0, 5.0], [-20.0, -6.0, 4.0], [14.0, -16.0, 4.5], [20.0, -8.0, 3.5]]:
+				draw_circle(p.call(puff[0], puff[1]), puff[2] * k, Color("9fd06b", 0.55))
+			draw_colored_polygon(PackedVector2Array([p.call(-14, -2), p.call(14, -2), p.call(10, 12), p.call(-10, 12)]), Color("c9a15a"))
+			draw_arc(p.call(0, -2), 14 * k, PI, TAU, 16, Color("e0c47a"), 3 * k)
+			for hx in [-6.0, 0.0, 6.0]:
+				draw_circle(p.call(hx, 4), 2 * k, Color("6fd14f"))
+			draw_rect(Rect2(p.call(-6, 12), Vector2(12, 5) * k), Color("8a6a2e"))

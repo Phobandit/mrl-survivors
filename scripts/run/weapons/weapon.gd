@@ -19,6 +19,7 @@ var player
 var world
 var cd_timer := 0.3
 var priority := false  # a "priority" trait: aim at elites, champions and bosses first
+var dot_chances := {}  # trait id -> chance to burn / poison / bleed (see dot_roll)
 # Run stats (saved per weapon at the end of the run, see Meta.weapon_stats)
 var run_time := 0.0
 var run_damage := 0.0
@@ -144,6 +145,27 @@ static func is_big(e) -> bool:
 func target_near(pos: Vector2, r: float, include_props: bool = true):
 	var t := enemies_near(pos, r, include_props)
 	return null if t.is_empty() else t[0]
+
+
+## Burn / poison / bleed traits only take hold some of the time: rolls the trait's
+## "dot_chance" (GameData.WEAPONS traits; 1.0 when it has none) plus the player's chance
+## bonus for its kind (Virulence for all; Tinderbox, Viper Gland, Barbed Hook... per kind).
+func dot_roll(trait_id: String) -> bool:
+	if not dot_chances.has(trait_id):
+		dot_chances[trait_id] = float(GameData.find_trait(id, trait_id).get("dot_chance", 1.0))
+	return randf() < float(dot_chances[trait_id]) + float(player.stats[dot_kind_of(trait_id) + "_chance"])
+
+
+## "burn", "poison" or "bleed": the kind of damage over time a trait causes.
+func dot_kind_of(trait_id: String) -> String:
+	return String(GameData.find_trait(id, trait_id).get("dot_kind", "burn"))
+
+
+## Burns, poisons or bleeds an enemy (the kind trait_id causes) for dps over duration,
+## boosted by the player's damage bonus for that kind (Agony for all; Ember Coal... per kind).
+func afflict(e, dps: float, duration: float, trait_id: String) -> void:
+	var kind := dot_kind_of(trait_id)
+	e.apply_dot(dps * float(player.stats[kind + "_damage"]), duration, kind)
 
 
 ## Marks e so that if it dies while still burning / poisoned, the effect bursts onto every

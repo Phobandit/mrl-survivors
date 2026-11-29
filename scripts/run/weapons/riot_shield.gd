@@ -1,8 +1,8 @@
 extends "res://scripts/run/weapons/weapon.gd"
 ## Riot Shield: held toward the nearest enemy, it blocks enemy shots from the front and
 ## grants armor. Every cooldown it bashes a cone in front, dealing damage, knocking enemies
-## back and stunning them. Traits: charge/wall, spikes/reinforced, concuss/shockwave,
-## deflect/riot, aegis/quake.
+## back and stunning them. Traits: charge/wall/tower, spikes/reinforced/second_wind,
+## concuss/shockwave/rebound, deflect/riot/intimidate, aegis/quake/phalanx.
 
 const COLOR := Color("8fb0d8")
 const RIM := Color("e6f0ff")
@@ -25,6 +25,21 @@ const BATTERY_COLOR := Color("8ff7ff")
 var battery := 0.0       # Kinetic Battery charge
 var throw_t := 4.0       # Shield Throw
 var retaliate_cd := 0.0  # Retaliation
+const PHALANX_ORBIT := 74.0
+const PHALANX_HIT := 22.0
+var rebounds: Array = []  # Rebound: seconds until each pending pulse
+var intimidate_t := 0.0
+var phalanx_t := 9.0
+var phalanx_left := 0.0
+var phalanx_angle := 0.0
+
+
+func cooldown() -> float:
+	return super() * (1.15 if has("tower") else 1.0)
+
+
+func _arc() -> float:
+	return BASH_ARC * (1.4 if has("tower") else 1.0)
 
 
 func trait_mods() -> Dictionary:
@@ -40,7 +55,7 @@ func _stun_time() -> float:
 
 
 func _radius() -> float:
-	return float(stats["radius"]) * area()
+	return float(stats["radius"]) * area() * (1.3 if has("tower") else 1.0)
 
 
 func fire() -> bool:
@@ -58,7 +73,9 @@ func fire() -> bool:
 	else:
 		if has("charge"):
 			charge_left = CHARGE_TIME
-		_bash(r, TAU if has("wall") else BASH_ARC * 2.0, dmg() * (1.5 if has("charge") else 1.0), _stun_time(), false)
+		_bash(r, TAU if has("wall") else _arc() * 2.0, dmg() * (1.5 if has("charge") else 1.0), _stun_time(), false)
+	if has("rebound"):
+		rebounds.append(0.4)
 	if has("shockwave"):
 		for a in [-0.4, 0.0, 0.4]:
 			var d := aim.rotated(a)
@@ -74,6 +91,7 @@ func _bash(r: float, arc: float, damage: float, stun: float, quake: bool) -> voi
 		world.spawn_effect("ring", player.position, COLOR, r, 0.4)
 	else:
 		world.spawn_slash(player.position, aim.angle(), r, arc, COLOR)
+	var struck := 0
 	for e in world.query_enemies(player.position, r):
 		var diff: Vector2 = e.position - player.position
 		if e.dead or diff.length() > r + e.radius:
@@ -82,6 +100,8 @@ func _bash(r: float, arc: float, damage: float, stun: float, quake: bool) -> voi
 			continue
 		var was_stunned: bool = e.is_stunned()
 		deal(e, damage * (3.0 if has("ev_stunlock") and was_stunned else 1.0), diff.normalized() * (520.0 if quake else 380.0))
+		if not e.is_prop:
+			struck += 1
 		if has("ev_battery") and not e.is_prop:
 			battery = minf(BATTERY_MAX, battery + 1.0)
 		if not e.dead:
@@ -92,6 +112,8 @@ func _bash(r: float, arc: float, damage: float, stun: float, quake: bool) -> voi
 				for o in world.query_enemies(e.position, e.radius + 40.0):
 					if o != e and not o.dead and not o.is_prop and o.position.distance_to(e.position) <= e.radius + o.radius + 18.0:
 						_stun(o, maxf(0.5, stun * 0.6))
+	if has("second_wind") and struck > 0:
+		player.heal(minf(3.0, 0.5 * struck))
 
 
 func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
@@ -124,6 +146,32 @@ func _tick(delta: float) -> void:
 	bash_anim = maxf(0.0, bash_anim - delta)
 	retaliate_cd = maxf(0.0, retaliate_cd - delta)
 	_block()
+	for i in range(rebounds.size() - 1, -1, -1):
+		rebounds[i] -= delta
+		if rebounds[i] <= 0.0:
+			rebounds.remove_at(i)
+			var r := _radius()
+			world.spawn_effect("ring", player.position, RIM, r, 0.25)
+			Sfx.play("bash", -4.0, 1.3)
+			aoe(player.position, r, dmg() * 0.5, 220.0)
+	if has("intimidate"):
+		intimidate_t -= delta
+		if intimidate_t <= 0.0:
+			intimidate_t = 0.5
+			var r := _radius()
+			for e in world.query_enemies(player.position, r):
+				if not e.dead and not e.is_prop and e.position.distance_to(player.position) <= r + e.radius:
+					e.apply_weaken(0.3, 0.7)
+	if has("phalanx"):
+		phalanx_t -= delta
+		if phalanx_t <= 0.0:
+			phalanx_t = 9.0
+			phalanx_left = 4.0
+			Sfx.play("shield")
+		if phalanx_left > 0.0:
+			phalanx_left -= delta
+			phalanx_angle += 3.5 * delta
+			_phalanx()
 	if has("ev_throw"):
 		throw_t -= delta
 		if throw_t <= 0.0:
@@ -162,7 +210,7 @@ func _block() -> void:
 		var diff: Vector2 = b.position - player.position
 		if diff.length() > player.radius + BLOCK_REACH + b.radius:
 			continue
-		if not has("wall") and absf(wrapf(diff.angle() - aim.angle(), -PI, PI)) > BLOCK_ARC:
+		if not has("wall") and absf(wrapf(diff.angle() - aim.angle(), -PI, PI)) > BLOCK_ARC * (1.4 if has("tower") else 1.0):
 			continue
 		Sfx.play("block")
 		world.spawn_effect("ring", b.position, RIM, 12.0, 0.18)
@@ -174,6 +222,24 @@ func _block() -> void:
 			var p = spawn_projectile(b.position, back * 600.0, dmg(), 2, 1.2, b.radius, RIM, 0)
 			p.homing = 4.0
 		b.destroy()
+
+
+## Phalanx: three orbiting shields block shots and bash what they touch (each enemy at most
+## every 0.5s).
+func _phalanx() -> void:
+	for k in 3:
+		var at: Vector2 = player.position + Vector2.from_angle(phalanx_angle + TAU * k / 3.0) * PHALANX_ORBIT
+		for b in world.enemy_bullets.duplicate():
+			if b.position.distance_to(at) <= PHALANX_HIT + b.radius:
+				world.spawn_effect("ring", b.position, RIM, 10.0, 0.15)
+				b.destroy()
+		for e in world.query_enemies(at, PHALANX_HIT + 30.0):
+			if e.dead or e.position.distance_to(at) > PHALANX_HIT + e.radius:
+				continue
+			if world.time < float(e.get_meta("phalanx_next", 0.0)):
+				continue
+			e.set_meta("phalanx_next", world.time + 0.5)
+			deal(e, dmg() * 0.8, (e.position - player.position).normalized() * 260.0)
 
 
 func on_projectile_hit(p, e) -> void:
@@ -215,3 +281,13 @@ func _draw() -> void:
 			var base := Vector2.from_angle(a) * (d + 3.0) - Vector2(6.0, 0)
 			draw_colored_polygon(PackedVector2Array([base + Vector2.from_angle(a + 1.57) * 3.0, base + Vector2.from_angle(a) * 9.0, base - Vector2.from_angle(a + 1.57) * 3.0]), RIM)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if phalanx_left > 0.0:
+		var fade := clampf(phalanx_left / 0.4, 0.0, 1.0)
+		for k in 3:
+			var a := phalanx_angle + TAU * k / 3.0
+			var at := Vector2.from_angle(a) * PHALANX_ORBIT
+			draw_set_transform(at, a, Vector2.ONE)
+			draw_arc(Vector2(-14.0, 0), 18.0, -0.7, 0.7, 12, Color(0.15, 0.2, 0.3, 0.85 * fade), 9.0)
+			draw_arc(Vector2(-14.0, 0), 18.0, -0.68, 0.68, 12, Color(COLOR, fade), 6.0)
+			draw_arc(Vector2(-14.0, 0), 21.0, -0.65, 0.65, 12, Color(RIM, fade), 1.5)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

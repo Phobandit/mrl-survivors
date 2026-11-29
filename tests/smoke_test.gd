@@ -16,7 +16,9 @@ var slow_frames := 0
 var last_ticks := 0
 
 
-var trait_pick := -1  # --traits 0|1: max every weapon, always taking trait option 0 or 1
+var trait_pick := -1  # --traits 0|1|2: max every weapon, always taking trait option 0, 1 or 2
+var dot_damage_pending := false
+var dot_specials_pending := false
 var traits_granted := false
 var hero_mode := false
 var powerups_dropped := false
@@ -184,10 +186,16 @@ func _drive_boss(w) -> void:
 ## Guardian vs boss bullets) runs under late-game load.
 func _drive_traits(w) -> void:
 	w.player.hp = w.player.max_hp
+	if dot_damage_pending:
+		_check_dot_damage(w)
+	elif dot_specials_pending:
+		_check_dot_specials(w)
 	if traits_granted or w.time < 0.5:
 		return
 	traits_granted = true
 	var p = w.player
+	# Virulence / Agony only appear once a weapon burns, poisons or bleeds.
+	var gate_before: bool = p.has_dot_trait() or p.generic_available("virulence") or p.generic_available("agony")
 	var only: Array = []  # --only a,b,c: just these weapons
 	var oi := OS.get_cmdline_user_args().find("--only")
 	if oi >= 0:
@@ -207,14 +215,134 @@ func _drive_traits(w) -> void:
 		if "--events" in OS.get_cmdline_user_args():  # every event trait too
 			for t in GameData.EVENT_TRAITS.get(wid, []):
 				wp.add_event_trait(t["id"])
+	var gate_after: bool = p.generic_available("virulence") and p.generic_available("agony")
+	_report("DOT GATE", not gate_before and gate_after, "offered before any burn/poison/bleed trait=%s, after=%s" % [gate_before, gate_after])
 	# Also stack every generic trait's legendary tier so their stats are exercised.
 	for gid in GameData.GENERIC_TRAITS:
 		p.apply_upgrade({"kind": "generic", "id": gid, "tier": 3})
 	for wid in p.weapons:
 		print("TRAITS %s Lv%d: %s  stats=%s" % [wid, p.weapons[wid].level, str(p.weapons[wid].traits), str(p.weapons[wid].stats)])
+	# Burn / poison / bleed traits are a chance: dot_roll should land close to each dot_chance.
+	var dot_parts: PackedStringArray = []
+	var dot_ok := true
+	for wid in p.weapons:
+		for tier in GameData.WEAPONS[wid]["traits"]:
+			for t in tier:
+				if not t.has("dot_chance"):
+					continue
+				var hits := 0
+				for i in 4000:
+					if p.weapons[wid].dot_roll(t["id"]):
+						hits += 1
+				var rate := hits / 4000.0
+				var want := minf(1.0, float(t["dot_chance"]) + float(p.stats[String(t["dot_kind"]) + "_chance"]))  # + Virulence, relics
+				dot_ok = dot_ok and absf(rate - want) < 0.04
+				dot_parts.append("%s/%s %.0f%%~%.0f%%" % [wid, t["id"], rate * 100.0, want * 100.0])
+	_report("DOT CHANCE", dot_ok and dot_parts.size() == 9, "bonus +%.0f%%, damage x%.2f, %d traits: %s" % [float(p.stats["dot_chance"]) * 100.0, float(p.stats["dot_damage"]), dot_parts.size(), ", ".join(dot_parts)])
+	dot_damage_pending = true  # checked once an enemy is around (_check_dot_damage)
 	w.time = GameData.RUN_LENGTH - 15.0
 	w.next_elite = GameData.RUN_LENGTH - 10.0
 	w.next_swarm = GameData.RUN_LENGTH - 12.0
+
+
+## Agony / Witch's Vial / Plague Censer: afflict() multiplies the damage per second it applies.
+func _check_dot_damage(w) -> void:
+	var probe = world_enemy_probe(w)
+	if probe == null:
+		return
+	dot_damage_pending = false
+	var p = w.player
+	var parts: PackedStringArray = []
+	var ok := true
+	for wp in p.weapons.values():  # every burn / poison / bleed trait, whether taken or not
+		for tier in GameData.WEAPONS[wp.id]["traits"]:
+			for t in tier:
+				if not t.has("dot_kind"):
+					continue
+				var kind: String = t["dot_kind"]
+				var mult := float(p.stats[kind + "_damage"])
+				probe.dot_t = 0.0  # a fresh application, not merged with a burn it already had
+				probe.dot_dps = 0.0
+				wp.afflict(probe, 10.0, 1.0, t["id"])
+				ok = ok and is_equal_approx(probe.dot_dps, 10.0 * mult) and probe.dot_kind == kind
+				parts.append("%s %s %.1f/s" % [t["id"], kind, probe.dot_dps])
+	probe.dot_t = 0.0
+	probe.dot_dps = 0.0
+	probe.dot_kind = ""
+	_report("DOT DAMAGE", ok and not parts.is_empty(), "afflict 10/s with burn x%.2f poison x%.2f bleed x%.2f: %s" % [p.stats["burn_damage"], p.stats["poison_damage"], p.stats["bleed_damage"], ", ".join(parts)])
+	dot_specials_pending = true
+
+
+## The burn / poison / bleed SSR relics' once-owned effects (Ember Brazier, Plague Censer,
+## Crimson Chalice), tried on two enemies standing close together. Their mods are switched on
+## for this check only, then the player's stats go back to what the run had.
+func _check_dot_specials(w) -> void:
+	var a = null
+	var b = null
+	for e in w.enemies:
+		if e.dead or e.is_prop or e.is_boss:
+			continue
+		var near: Array = w.query_enemies(e.position, 50.0)
+		if not e in near:
+			continue  # spawned after this frame's grid rebuild: the grid can't see it yet
+		for o in near:
+			if o != e and not o.dead and not o.is_prop and not o.is_boss and o.position.distance_to(e.position) <= 50.0:
+				a = e
+				b = o
+				break
+		if a != null:
+			break
+	if a == null:
+		return
+	dot_specials_pending = false
+	var p = w.player
+	var saved: Dictionary = p.meta_mods.duplicate()
+	p.meta_mods["burn_spread"] = 1.0
+	p.meta_mods["poison_cloud"] = 1.0
+	p.meta_mods["bleed_burst"] = 1.0
+	p._recalc()
+	var prev = w.dmg_source
+	w.dmg_source = p.weapons.values()[0]
+	for e in [a, b]:
+		e.hp = e.max_hp
+		e.dot_t = 0.0
+		e.dot_dps = 0.0
+		e.vuln_t = 0.0  # exact damage numbers below
+	# Ember Brazier: a burn tick leaps to the neighbour
+	a.apply_dot(20.0, 3.0, "burn")
+	var caught = w.burn_spread_tick(a)  # the nearest enemy not already burning harder
+	var spread_ok: bool = caught != null and caught != a and caught.dot_t > 0.0 and caught.dot_kind == "burn"
+	# Plague Censer: a poisoned enemy dropping under 20% HP releases one wandering cloud
+	a.dot_t = 0.0
+	a.apply_dot(20.0, 3.0, "poison")
+	var clouds_before: int = w.poison_clouds.filter(func(z): return is_instance_valid(z)).size()
+	a.take_damage(a.max_hp * 0.85, Vector2.ZERO, false)
+	a.take_damage(1.0, Vector2.ZERO, false)  # once per enemy: no second cloud
+	var clouds_after: int = w.poison_clouds.filter(func(z): return is_instance_valid(z)).size()
+	var cloud = w.poison_clouds.back() if not w.poison_clouds.is_empty() else null
+	var cloud_ok: bool = clouds_after == clouds_before + 1 and cloud != null and cloud.wander > 0.0
+	# Crimson Chalice: a bleeding enemy bursts on death for 10% of its max HP
+	b.dot_t = 0.0
+	b.apply_dot(20.0, 3.0, "bleed")
+	a.dot_t = 0.0
+	a.hp = a.max_hp
+	var a_before: float = a.hp
+	var burst_want: float = b.max_hp * GameData.BLEED_BURST_PCT
+	b.take_damage(b.hp + 1.0, Vector2.ZERO, false)
+	var burst_dealt: float = a_before - a.hp if not a.dead else a_before
+	var burst_ok: bool = a.dead or burst_dealt >= burst_want * 0.99
+	w.dmg_source = prev
+	p.meta_mods = saved
+	p._recalc()
+	_report("DOT SPECIALS", spread_ok and cloud_ok and burst_ok, "burn spread=%s, poison cloud=%s (%d -> %d, wandering), bleed burst=%s (%.0f of %.0f)" % [spread_ok, cloud_ok, clouds_before, clouds_after, burst_ok, burst_dealt, burst_want])
+
+
+## Any living enemy (not a prop) to try status effects on, or null.
+func world_enemy_probe(w):
+	for e in w.enemies:
+		if not e.dead and not e.is_prop:
+			return e
+	return null
 
 
 ## str() of a value with every dictionary's keys sorted, so key order doesn't matter.
@@ -585,11 +713,16 @@ func _drive_menus() -> void:
 			ar._view(id)
 			ar_viewed += 1
 			await get_tree().process_frame
+		ar._set_tab("equipment")
+		for id in GameData.EQUIPMENT:
+			ar._view(id)
+			ar_viewed += 1
+			await get_tree().process_frame
 		ar._back()
 		await get_tree().process_frame
 	var ar_back_ok: bool = main.current.get_script() == main.TownScreen
-	var bad_a: bool = not is_armory or ar_tabs != ["relics", "weapons"] or ar_viewed != GameData.RELICS.size() + GameData.WEAPONS.size() or not ar_back_ok
-	print("ARMORY: opened=%s, tabs %s, viewed %d relics+weapons, back to Haven %s%s" % [is_armory, str(ar_tabs), ar_viewed, ar_back_ok, "  FAIL" if bad_a else ""])
+	var bad_a: bool = not is_armory or ar_tabs != ["relics", "weapons", "equipment"] or ar_viewed != GameData.RELICS.size() + GameData.WEAPONS.size() + GameData.EQUIPMENT.size() or not ar_back_ok
+	print("ARMORY: opened=%s, tabs %s, viewed %d relics+weapons+items, back to Haven %s%s" % [is_armory, str(ar_tabs), ar_viewed, ar_back_ok, "  FAIL" if bad_a else ""])
 	# The Royal Parlor: opens the summon screen; Esc returns to Haven
 	town = main.current
 	town.buildings["parlor"]._activate()
@@ -633,8 +766,72 @@ func _drive_menus() -> void:
 	if is_barracks and locked_id != "":
 		br.choose(locked_id)  # locked heroes can't be chosen
 	var picked := Meta.selected_hero
-	var bad_b: bool = not is_barracks or viewed != GameData.HEROES.size() or picked != target or tabs_seen != ["heroes"] or br.tab_buttons.size() != 0
+	var bad_b: bool = not is_barracks or viewed != GameData.HEROES.size() or picked != target or tabs_seen != ["heroes", "equipment"] or br.tab_buttons.size() != 2
 	print("BARRACKS: opened=%s, tabs %s, viewed %d heroes, chose %s (was %s)%s" % [is_barracks, str(tabs_seen), viewed, picked, before_hero, "  FAIL" if bad_b else ""])
+	# Equipment: the hero page's Equipment button opens the viewed hero's 7 slots; viewing each
+	# slot works; the button returns to the hero; equip rejects bad input; saves round-trip.
+	var eq_ok := false
+	var eq_note := ""
+	if is_barracks:
+		br._view(target)
+		br.equip_button.pressed.emit()
+		await get_tree().process_frame
+		var slot_cards: Array = br.cards.keys()
+		for slot in GameData.EQUIP_SLOTS:
+			br._view(slot)
+			await get_tree().process_frame
+		var on_equip: bool = br.tab == "equipment" and br.viewing_hero == target
+		br.equip_button.pressed.emit()
+		await get_tree().process_frame
+		var back_hero: bool = br.tab == "heroes" and br.cards.has(target)
+		# Test items: all owned at level 1; equip rules, the picker, moving between heroes, saves.
+		var tests_owned := true
+		for iid in GameData.EQUIPMENT:
+			if GameData.EQUIPMENT[iid].get("test", false) and Meta.item_level(iid) != 1:
+				tests_owned = false
+		var bad1 := not Meta.equip(target, "helmet", "test_ring_a")   # wrong slot type
+		var bad2 := not Meta.equip(target, "ring1", "__nothing")       # unknown item
+		var bad3 := locked_id == "" or not Meta.equip(locked_id, "ring1", "test_ring_a")  # locked hero
+		var hp_before := float(Meta.get_start_mods(target).get("max_hp_flat", 0.0))
+		br._set_tab("equipment")
+		br._view("body")
+		var picked_ui: bool = br.equip("test_body")  # the Barracks picker
+		var hp_after := float(Meta.get_start_mods(target).get("max_hp_flat", 0.0))
+		var mods_ok := is_equal_approx(hp_after - hp_before, 8.0)  # Toughness Common tier x level 1
+		var both_rings := Meta.equip(target, "ring1", "test_ring_a") and Meta.equip(target, "ring2", "test_ring_b")
+		var other := "solenne" if target != "solenne" else "wren"
+		Meta.heroes[other] = maxi(1, int(Meta.heroes.get(other, 0)))
+		var moved := Meta.equip(other, "ring1", "test_ring_a") and Meta.equipped(target, "ring1") == "" and Meta.item_holder("test_ring_a") == [other, "ring1"]
+		Meta.load_game()
+		var loaded := Meta.equipped(target, "body") == "test_body" and Meta.equipped(target, "ring2") == "test_ring_b" and Meta.equipped(other, "ring1") == "test_ring_a"
+		for hid in [target, other]:
+			for slot in GameData.EQUIP_SLOTS:
+				Meta.unequip(hid, slot)
+		var cleared := Meta.equipment.is_empty()
+		eq_ok = slot_cards == GameData.EQUIP_SLOTS and on_equip and back_hero and tests_owned and bad1 and bad2 and bad3 and picked_ui and mods_ok and both_rings and moved and loaded and cleared
+		eq_note = "slots %s, opened %s, back %s, test items %s, rejects %s/%s/%s, picker %s, mods %s, rings %s, moved %s, saved %s, cleared %s" % [str(slot_cards), on_equip, back_hero, tests_owned, bad1, bad2, bad3, picked_ui, mods_ok, both_rings, moved, loaded, cleared]
+	print("EQUIPMENT: %s%s" % [eq_note, "" if eq_ok else "  FAIL"])
+	# Armory upgrades: crystals per level, refused when poor or maxed, level 5 = 5x the bonus.
+	main.show_armory()
+	await get_tree().process_frame
+	var arm = main.current
+	arm._set_tab("equipment")
+	arm._view("test_gloves")
+	Meta.crystals = 99
+	var poor: bool = not arm.upgrade_viewed()
+	Meta.crystals = 100 + 200 + 350 + 500 + 7
+	var ups := 0
+	for i in 5:
+		if arm.upgrade_viewed():
+			ups += 1
+	var up_lv := Meta.item_level("test_gloves")
+	var gm := GameData.item_mods("test_gloves", up_lv)
+	var up_ok: bool = poor and ups == 4 and up_lv == 5 and Meta.crystals == 7 and is_equal_approx(float(gm.get("flat_damage", 0.0)), 5.0) and is_equal_approx(float(gm.get("crit_chance", 0.0)), 0.15) and arm.upgrade_button.disabled and arm.upgrade_button.text == "Max level"
+	Meta.load_game()
+	var up_saved := Meta.item_level("test_gloves") == 5
+	print("EQUIP UPGRADE: poor refused %s, %d upgrades to Lv %d, crystals left %d, Lv5 bonus %s, saved %s%s" % [poor, ups, up_lv, Meta.crystals, GameData.describe_mods(gm), up_saved, "" if up_ok and up_saved else "  FAIL"])
+	main.show_town()
+	await get_tree().process_frame
 	# Run setup: shows the active hero; Change hero goes to the Barracks and Back returns here
 	main.show_run_setup()
 	await get_tree().process_frame

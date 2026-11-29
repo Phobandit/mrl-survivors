@@ -1,7 +1,8 @@
 extends "res://scripts/run/weapons/weapon.gd"
 ## Duelist's Rapier (melee): quick thrusts that pierce everything along a narrow line.
 ## "count" = thrusts per attack, each at the next nearest enemy; "length" = reach.
-## Traits: riposte/longblade, pin/opening, fan/flurry, chain/vital, dance/phantom.
+## Traits: riposte/longblade/lunge, pin/opening/bleed, fan/flurry/gale, chain/vital/weakpoint,
+## dance/phantom/needles.
 
 const COLOR := Color("7fd6e8")
 const TIP := Color("f4fbff")
@@ -24,6 +25,15 @@ var tempo := 0.0               # Tempo bonus attack speed (0..0.5)
 var tempo_t := 0.0
 var attack_killed := false
 var cuts_busy := false         # a Thousand Cuts burst is resolving
+const LUNGE_DIST := 50.0
+const LUNGE_TIME := 0.1
+var lunge_left := 0.0
+var lunge_dir := Vector2.RIGHT
+var needles_t := 7.0
+
+
+func dmg() -> float:
+	return super() * (1.3 if has("lunge") else 1.0)
 
 
 func _length() -> float:
@@ -44,6 +54,11 @@ func fire() -> bool:
 		return false
 	attacks += 1
 	attack_killed = false
+	if has("lunge"):
+		lunge_dir = (targets[0].position - player.position).normalized()
+		# don't lunge into the target: only close the gap beyond touching range
+		var gap: float = player.position.distance_to(targets[0].position) - player.radius - targets[0].radius - 10.0
+		lunge_left = LUNGE_TIME * clampf(gap / LUNGE_DIST, 0.0, 1.0)
 	var n := count() + (2 if has("flurry") else 0)
 	var mult := 0.75 if has("flurry") else 1.0
 	for i in n:
@@ -77,6 +92,10 @@ func _thrust(dir: Vector2, mult: float, echo: bool = true) -> void:
 			_line(dir.rotated(a), length, damage * 0.6, COLOR)
 	if has("phantom") and echo:
 		pending.append([0.2, dir, mult * 0.5])
+	if has("gale"):
+		var tip: Vector2 = player.position + dir * (player.radius * 0.6 + length)
+		var g = spawn_projectile(tip, dir * 600.0, damage * 0.5, 9999, 0.45, 12.0 * area(), Color(COLOR, 0.8), 4)
+		g.knockback = 60.0
 
 
 ## Hits everything along a line from the player. Parry (event trait) cuts down enemy shots on it.
@@ -113,6 +132,10 @@ func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
 		e.apply_slow(0.4, 2.0)
 	if has("opening") and not e.is_prop and e.hp >= e.max_hp:
 		amount *= 3.0
+	if has("weakpoint") and not e.is_prop:
+		var stacks: int = int(e.get_meta("weakpoint", 0))
+		amount *= 1.0 + 0.1 * stacks
+		e.set_meta("weakpoint", mini(6, stacks + 1))
 	e.take_damage(amount, kb)
 	if e.dead:
 		if e.is_prop:
@@ -125,6 +148,8 @@ func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
 				_line((next.position - player.position).normalized(), _length(), dmg(), COLOR, false)
 				chain_depth -= 1
 		return
+	if has("bleed") and not e.is_prop and dot_roll("bleed"):
+		afflict(e, amount * 0.6 / 3.0, 3.0, "bleed")
 	if has("ev_cuts") and not cuts_busy and not e.is_prop:
 		var n: int = int(e.get_meta("cuts", 0)) + 1
 		if n >= 8:
@@ -157,6 +182,20 @@ func on_player_hurt() -> void:
 func _tick(delta: float) -> void:
 	thrust_anim = maxf(0.0, thrust_anim - delta)
 	riposte_cd = maxf(0.0, riposte_cd - delta)
+	if lunge_left > 0.0:
+		var step := minf(lunge_left, delta)
+		lunge_left -= step
+		player.position += lunge_dir * LUNGE_DIST * step / LUNGE_TIME
+	if has("needles"):
+		needles_t -= delta
+		if needles_t <= 0.0 and world.nearest_enemy(player.position, _length() * 2.5, false) != null:
+			needles_t = 7.0
+			Sfx.play("whoosh", -1.0, 1.8)
+			var off := randf() * TAU
+			for i in 24:
+				var d := Vector2.from_angle(off + TAU * i / 24.0 + i * 0.05)
+				var p = spawn_projectile(player.position + d * 12.0, d * (480.0 + 10.0 * i), dmg(), 2, 0.7, 3.0 * area(), TIP, 1)
+				p.knockback = 40.0
 	if tempo > 0.0:
 		tempo_t -= delta
 		if tempo_t <= 0.0:

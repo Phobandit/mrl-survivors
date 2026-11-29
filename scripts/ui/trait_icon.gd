@@ -119,6 +119,17 @@ func _draw() -> void:
 			for y in [-4.0, 1.0, 6.0]:
 				draw_line(p.call(-12, y - 3), p.call(-4, y - 1), Color(1, 1, 1, 0.6), 1.2 * k)
 				draw_line(p.call(4, y - 1), p.call(12, y - 3), Color(1, 1, 1, 0.6), 1.2 * k)
+		"virulence":  # three small flames: burn, poison and bleed
+			for f in [[-9.0, 4.0, Color("ff7a3d")], [0.0, -4.0, Color("9be36b")], [9.0, 4.0, Color("e0434f")]]:
+				var fx: float = f[0]
+				var fy: float = f[1]
+				var fc: Color = f[2]
+				draw_colored_polygon(PackedVector2Array([p.call(fx, fy - 12), p.call(fx + 5, fy - 2), p.call(fx + 4, fy + 6), p.call(fx, fy + 9), p.call(fx - 4, fy + 6), p.call(fx - 5, fy - 2)]), fc)
+				draw_circle(p.call(fx, fy + 4), 2 * k, fc.lightened(0.5))
+		"agony":  # one big flame with a white-hot core
+			draw_colored_polygon(PackedVector2Array([p.call(0, -18), p.call(7, -8), p.call(12, 2), p.call(10, 11), p.call(0, 17), p.call(-10, 11), p.call(-12, 2), p.call(-6, -4), p.call(-3, -12)]), Color("e0434f"))
+			draw_colored_polygon(PackedVector2Array([p.call(0, -8), p.call(6, 2), p.call(5, 10), p.call(0, 14), p.call(-5, 10), p.call(-6, 3)]), Color("ff9a3d"))
+			draw_circle(p.call(0, 8), 3.5 * k, Color("fff1a8"))
 		_:
 			draw_circle(c, 10 * k, ink)
 	# Times taken, top-right corner

@@ -1,7 +1,7 @@
 extends "res://scripts/run/weapons/weapon.gd"
 ## 40mm Launcher: fires shells at enemies that explode on arrival, knocking enemies back.
-## Its traits load crowd-control shells: concussion/incendiary, bunker/shock, cluster/gravity,
-## gas/airburst, barrage/payload.
+## Its traits load crowd-control shells: concussion/incendiary/cryo, bunker/shock/loader,
+## cluster/gravity/skip, gas/airburst/shrapnel, barrage/payload/orbital.
 
 const COLOR := Color("ff8a3d")
 const FIRE_COLOR := Color("ff5a2a")
@@ -22,6 +22,18 @@ var aftershocks: Array = []  # pending Aftershock waves: {"pos", "r", "dmg", "t"
 
 
 var danger_t := 6.0  # Danger Close
+const CRYO_COLOR := Color("8fe3ff")
+const ORBITAL_COLOR := Color("ff3b6b")
+var orbital_t := 9.0
+var strikes: Array = []  # Orbital Strike: {"pos", "t"}
+
+
+func cooldown() -> float:
+	return super() / (1.35 if has("loader") else 1.0)
+
+
+func dmg() -> float:
+	return super() * (0.85 if has("loader") else 1.0)
 
 
 ## Danger Close: a big shell lands at your feet (blasts never hurt you).
@@ -88,11 +100,13 @@ func _shell_color() -> Color:
 		return SHOCK_COLOR
 	if has("gas"):
 		return GAS_COLOR
+	if has("cryo"):
+		return CRYO_COLOR
 	return COLOR
 
 
 func on_projectile_expire(p) -> void:
-	if p.tags.has("spent"):
+	if p.tags.has("spent") or p.tags.has("shrapnel"):  # shrapnel just fades out
 		return
 	if p.tags.has("mirv"):  # landed before it could split mid-air: split now
 		_split(p)
@@ -102,6 +116,8 @@ func on_projectile_expire(p) -> void:
 		return
 	if p.tags.has("bomblet"):
 		_explode(p.position, _radius() * 0.45, dmg() * 0.4, false, false)
+	elif p.tags.has("skipped"):
+		_explode(p.position, _radius() * 0.8, dmg() * 0.6, false, false)
 	else:
 		_explode(p.position, _radius() * (2.0 if p.tags.get("heavy", false) else 1.0), dmg() * (4.0 if p.tags.get("heavy", false) else 1.0), p.tags.get("heavy", false), true)
 
@@ -130,8 +146,26 @@ func _explode(pos: Vector2, r: float, damage: float, heavy: bool, full: bool) ->
 				e.apply_stun(2.0)
 			elif has("concussion"):
 				e.apply_stun(1.2)
+			if has("cryo"):
+				e.apply_slow(0.5, 2.5)
 	if not full:
 		return
+	if has("skip"):  # the shell bounces on and goes off again a little farther along
+		var dir: Vector2 = (pos - player.position).normalized()
+		if dir == Vector2.ZERO:
+			dir = Vector2.from_angle(randf() * TAU)
+		var to: Vector2 = pos + dir.rotated(randf_range(-0.3, 0.3)) * r * 1.6
+		var s = spawn_projectile(pos, (to - pos).normalized() * 380.0, 0.0, 1, 1.0, 4.0, _shell_color(), 6)
+		s.collides = false
+		s.set_life(maxf(0.08, pos.distance_to(to) / 380.0))
+		s.tags["skipped"] = true
+	if has("shrapnel"):
+		var off := randf() * TAU
+		for i in 8:
+			var d := Vector2.from_angle(off + TAU * i / 8.0)
+			var sh = spawn_projectile(pos + d * 6.0, d * 560.0, dmg() * 0.35, 2, 0.32, 3.0 * area(), Color("d8d0b0"), 1)
+			sh.knockback = 70.0
+			sh.tags["shrapnel"] = true
 	if has("ev_aftershock") and aftershocks.size() < 30:
 		aftershocks.append({"pos": pos, "r": r * 1.6, "dmg": damage * 0.5, "t": 0.5})
 	if has("shock"):
@@ -181,13 +215,30 @@ func _zone(pos: Vector2, r: float, damage: float, duration: float, col: Color, k
 			if e.dead or e.position.distance_to(zz.position) > zz.radius + e.radius:
 				continue
 			if kind == "fire":
-				e.apply_dot(zz.damage * 2.0, 1.0)
+				if dot_roll("incendiary"):
+					afflict(e, zz.damage * 2.0, 1.0, "incendiary")
 			else:
 				e.take_damage(zz.damage, Vector2.ZERO, false)
 				if not e.dead:
 					e.apply_slow(0.35, 0.6)
 					e.apply_vuln(0.25, 0.6)
 	zones.append(z)
+
+
+## The position of the thickest crowd among the nearest enemies within r, or null.
+func _crowd(r: float):
+	var targets := enemies_near(player.position, r, false)
+	if targets.is_empty():
+		return null
+	var best: Vector2 = targets[0].position
+	var best_n := -1
+	var cr := _radius() * 2.0
+	for i in mini(12, targets.size()):
+		var n: int = world.query_enemies(targets[i].position, cr).size()
+		if n > best_n:
+			best_n = n
+			best = targets[i].position
+	return best
 
 
 func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
@@ -208,6 +259,27 @@ func _tick(delta: float) -> void:
 		if a["t"] <= 0.0:
 			aftershocks.remove_at(i)
 			_aftershock(a["pos"], a["r"], a["dmg"])
+	if has("orbital"):
+		orbital_t -= delta
+		if orbital_t <= 0.0:
+			var c = _crowd(RANGE)
+			if c != null:
+				orbital_t = 9.0
+				strikes.append({"pos": c, "t": 1.0})
+				world.spawn_effect("ring", c, ORBITAL_COLOR, _radius() * 3.0, 1.0)
+				world.spawn_effect("text", c + Vector2(0, -30), ORBITAL_COLOR, 0.0, 0.9, "Strike inbound", 13)
+		for i in range(strikes.size() - 1, -1, -1):
+			strikes[i]["t"] -= delta
+			if strikes[i]["t"] <= 0.0:
+				var at: Vector2 = strikes[i]["pos"]
+				strikes.remove_at(i)
+				var r := _radius() * 3.0
+				world.spawn_beam(at + Vector2(0, -600), at, 22.0, ORBITAL_COLOR)
+				Sfx.play("explosion", 0.0, 0.7)
+				_explode(at, r, dmg() * 5.0, false, false)
+				for e in world.query_enemies(at, r):
+					if not e.dead and e.position.distance_to(at) <= r + e.radius:
+						e.apply_stun(1.5)
 	if has("barrage"):
 		barrage_t -= delta
 		if barrage_t <= 0.0:

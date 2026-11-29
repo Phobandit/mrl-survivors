@@ -1,7 +1,7 @@
 extends "res://scripts/run/weapons/weapon.gd"
 ## Great-Axe (melee): slow, crushing swings that cleave a wide arc toward the nearest enemy.
-## "radius" = reach. Traits: whirlwind/heavy, rend/headsman, wave/backswing, frenzy/sunder,
-## earthsplitter/harvest.
+## "radius" = reach. Traits: whirlwind/heavy/twin, rend/headsman/bloodthirst,
+## wave/backswing/chop, frenzy/sunder/cripple, earthsplitter/harvest/warcry.
 
 const COLOR := Color("d8434e")
 const EDGE := Color("f2e6d0")
@@ -20,6 +20,10 @@ var harvest := 0               # Reaper's Harvest: kills toward the next sweep
 # Event traits
 var throw_t := 3.0             # Returning Axe
 var momentum := 0              # Momentum stacks (0..5)
+const CHOP_ARC := 0.8
+const WARCRY_COLOR := Color("ffb347")
+var warcry_t := 10.0
+var warcry_left := 0.0         # War Cry: faster swings while > 0
 
 
 func _reach() -> float:
@@ -27,11 +31,11 @@ func _reach() -> float:
 
 
 func cooldown() -> float:
-	return super() * (1.15 if has("heavy") else 1.0) / (1.0 + frenzy)
+	return super() * (1.15 if has("heavy") else 1.0) / (1.35 if has("twin") else 1.0) / (1.0 + frenzy) / (1.3 if warcry_left > 0.0 else 1.0)
 
 
 func dmg() -> float:
-	var d := super() * (1.6 if has("heavy") else 1.0) * (1.0 + 0.1 * momentum)
+	var d := super() * (1.6 if has("heavy") else 1.0) * (0.75 if has("twin") else 1.0) * (1.0 + 0.1 * momentum)
 	if has("ev_berserk"):  # up to double damage as HP falls to 25%
 		var missing: float = 1.0 - float(player.hp) / maxf(1.0, float(player.max_hp))
 		d *= 1.0 + clampf(missing / 0.75, 0.0, 1.0)
@@ -46,6 +50,8 @@ func fire() -> bool:
 	swings += 1
 	if has("earthsplitter") and swings % 4 == 0:
 		_slam()
+	elif has("chop") and swings % 3 == 0:
+		_swing(aim.angle(), dmg() * 2.5, CHOP_ARC, _reach() * 2.0)
 	else:
 		var hits := _swing(aim.angle(), dmg() * (0.85 if has("whirlwind") else 1.0), TAU if has("whirlwind") else ARC, _reach())
 		if has("ev_momentum"):
@@ -78,6 +84,8 @@ func _swing(angle: float, damage: float, arc: float, r: float) -> int:
 		_hit(e, damage, diff.normalized() * (520.0 if has("heavy") else 260.0))
 		if not e.is_prop:
 			hits += 1
+	if has("bloodthirst") and hits > 0:
+		player.heal(minf(2.0, 0.25 * hits))
 	return hits
 
 
@@ -135,15 +143,37 @@ func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
 		world.spawn_effect("text", e.position + Vector2(0, -18), BLOOD, 0.0, 0.5, "Executed", 12)
 		e.take_damage(e.hp + 1.0, kb, false)
 		return
-	if has("rend"):
-		e.apply_dot(amount * 0.6 / 3.0, 3.0)
+	if has("rend") and dot_roll("rend"):
+		afflict(e, amount * 0.6 / 3.0, 3.0, "rend")
 		spread_dot(e, BLOOD)
 	if has("sunder"):
 		e.apply_vuln(0.25, 3.0)
+	if has("cripple"):
+		e.apply_slow(0.4, 2.0)
+
+
+## War Cry: stuns and exposes everything around you, and you swing faster for a while.
+func _warcry() -> void:
+	var r := _reach() * 2.2
+	warcry_left = 4.0
+	Sfx.play("quake", -2.0, 1.4)
+	world.spawn_effect("ring", player.position, WARCRY_COLOR, r, 0.45)
+	world.spawn_effect("text", player.position + Vector2(0, -44), WARCRY_COLOR, 0.0, 0.8, "War Cry!", 16)
+	for e in world.query_enemies(player.position, r):
+		if e.dead or e.is_prop or e.position.distance_to(player.position) > r + e.radius:
+			continue
+		e.apply_stun(1.2)
+		e.apply_vuln(0.3, 4.0)
 
 
 func _tick(delta: float) -> void:
 	swing_anim = maxf(0.0, swing_anim - delta)
+	warcry_left = maxf(0.0, warcry_left - delta)
+	if has("warcry"):
+		warcry_t -= delta
+		if warcry_t <= 0.0 and world.nearest_enemy(player.position, _reach() * 2.2, false) != null:
+			warcry_t = 10.0
+			_warcry()
 	if frenzy > 0.0:
 		frenzy_t -= delta
 		if frenzy_t <= 0.0:

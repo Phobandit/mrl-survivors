@@ -106,8 +106,23 @@ func currency_text(id: String, amount: int) -> String:
 	var c: Dictionary = CURRENCIES[id]
 	return "%d %s" % [amount, c["name"] if amount == 1 else c["plural"]]
 
+# --- Burn / poison / bleed ---------------------------------------------------------
+# Every damage-over-time effect is one of these kinds (Enemy.dot_kind). Each kind has its own
+# chance and damage bonuses (relics), on top of the shared ones (Virulence, Agony).
+const DOT_KINDS := ["burn", "poison", "bleed"]
+var DOT_COLORS := {"burn": Color("ff6a3d"), "poison": Color("b6ff5a"), "bleed": Color("d8434e")}
+# The SSR relics' once-owned effects:
+const BURN_SPREAD_RANGE := 90.0     # Ember Brazier: how far a burn tick can leap (x area)
+const POISON_CLOUD_HP := 0.2        # Plague Censer: a poisoned enemy below this HP releases a cloud
+const POISON_CLOUD_TIME := 4.0
+const POISON_CLOUD_RADIUS := 55.0   # x area
+const POISON_CLOUD_WANDER := 45.0   # px/s, drifting in a random direction
+const MAX_POISON_CLOUDS := 8
+const BLEED_BURST_PCT := 0.10       # Crimson Chalice: a bleeding enemy's death blast, x its max HP
+const BLEED_BURST_RADIUS := 70.0    # x area, plus the enemy's radius
+
 # Modifier keys shared by hero perks, relics and in-run passives.
-# [label, is_percent]
+# [label, is_percent] or [label, false, true] for an on/off effect (shown as the label alone)
 var MOD_LABELS := {
 	"max_hp_pct": ["Max HP", true],
 	"speed_pct": ["Move Speed", true],
@@ -129,6 +144,17 @@ var MOD_LABELS := {
 	"speed_flat": ["Move Speed", false],
 	"magnet_flat": ["Pickup Radius", false],
 	"dodge_cd_pct": ["Dodge Cooldown", true],
+	"dot_chance": ["Burn/Poison/Bleed Chance", true],  # added to each trait's dot_chance
+	"dot_damage_pct": ["Burn/Poison/Bleed Damage", true],
+	"burn_chance": ["Burn Chance", true],  # added to burn traits' dot_chance only
+	"poison_chance": ["Poison Chance", true],
+	"bleed_chance": ["Bleed Chance", true],
+	"burn_damage_pct": ["Burn Damage", true],
+	"poison_damage_pct": ["Poison Damage", true],
+	"bleed_damage_pct": ["Bleed Damage", true],
+	"burn_spread": ["chance per burn tick to spread it to a nearby enemy", true],
+	"poison_cloud": ["Poisoned enemies below %d%% HP release a wandering poison cloud" % roundi(POISON_CLOUD_HP * 100.0), false, true],
+	"bleed_burst": ["Bleeding enemies explode on death for %d%% of their max HP" % roundi(BLEED_BURST_PCT * 100.0), false, true],
 }
 
 # --- Heroes (gacha) ---------------------------------------------------------
@@ -185,6 +211,53 @@ var HEROES := {
 	},
 }
 
+# --- Equipment (per hero, Barracks > Equipment) ---------------------------------
+# Each hero has these seven slots. Relics are meant to become equipment later.
+# An item is EQUIPMENT[id] = {"name", "slot" (a slot type below), "rarity", "traits" (generic
+# trait ids)}. Each trait gives its Common-tier bonus once per item level (item_mods), and
+# items are upgraded in the Armory with crystals, up to EQUIP_MAX_LEVEL. An item can be worn by
+# one hero at a time. "mods" (optional) adds a flat bonus that doesn't scale with level.
+const EQUIP_SLOTS := ["helmet", "necklace", "body", "gloves", "boots", "ring1", "ring2"]
+const EQUIP_SLOT_INFO := {
+	"helmet": {"name": "Helmet", "type": "helmet"},
+	"necklace": {"name": "Necklace", "type": "necklace"},
+	"body": {"name": "Body Armor", "type": "body"},
+	"gloves": {"name": "Gloves", "type": "gloves"},
+	"boots": {"name": "Boots", "type": "boots"},
+	"ring1": {"name": "Ring", "type": "ring"},
+	"ring2": {"name": "Ring", "type": "ring"},
+}
+const EQUIP_MAX_LEVEL := 5
+const EQUIP_UPGRADE_COST := [100, 200, 350, 500]  # crystals for level 1->2, 2->3, 3->4, 4->5
+
+# TEST ITEMS: placeholders until relics become equipment. Every one has "test" in its id and
+# name and is given to every save (Meta._grant_test_items), so they are easy to find and remove.
+# Between them they carry each generic trait once.
+var EQUIPMENT := {
+	"test_helmet": {"name": "Test Helmet", "slot": "helmet", "rarity": 1, "test": true, "traits": ["focus", "insight"]},
+	"test_necklace": {"name": "Test Necklace", "slot": "necklace", "rarity": 1, "test": true, "traits": ["attraction", "crit_damage"]},
+	"test_body": {"name": "Test Body Armor", "slot": "body", "rarity": 1, "test": true, "traits": ["toughness", "bulwark"]},
+	"test_gloves": {"name": "Test Gloves", "slot": "gloves", "rarity": 1, "test": true, "traits": ["might", "crit_chance"]},
+	"test_boots": {"name": "Test Boots", "slot": "boots", "rarity": 1, "test": true, "traits": ["fleet", "vigor"]},
+	"test_ring_a": {"name": "Test Ring A", "slot": "ring", "rarity": 1, "test": true, "traits": ["proj_speed", "expanse"]},
+	"test_ring_b": {"name": "Test Ring B", "slot": "ring", "rarity": 1, "test": true, "traits": ["virulence", "agony"]},
+}
+
+
+## An item's stat bonus at a level: each generic trait's Common-tier bonus x level, plus "mods".
+func item_mods(item_id: String, level: int) -> Dictionary:
+	var def: Dictionary = EQUIPMENT[item_id]
+	var mods := {}
+	for tid in def.get("traits", []):
+		add_mods(mods, GENERIC_TRAITS[tid]["tiers"][0], level)
+	add_mods(mods, def.get("mods", {}))
+	return mods
+
+
+## Crystals to raise an item from `level` to the next, or -1 at max level.
+func equip_upgrade_cost(level: int) -> int:
+	return EQUIP_UPGRADE_COST[level - 1] if level >= 1 and level < EQUIP_MAX_LEVEL else -1
+
 # --- Relics (gacha, permanent passive bonuses) --------------------------------
 # "base" applies once when owned, "per" applies per copy.
 var RELICS := {
@@ -207,11 +280,22 @@ var RELICS := {
 	"knuckles": {"name": "Brass Knuckles", "rarity": 1, "base": {}, "per": {"flat_damage": 0.3}, "desc": "A little extra behind every single hit."},
 	"twin_moons": {"name": "Twin Moon Pendant", "rarity": 2, "base": {"amount": 1}, "per": {"proj_speed_pct": 0.02}, "desc": "Two moons, two shots: every weapon fires one more projectile."},
 	"dragon_eye": {"name": "Dragon's Eye", "rarity": 2, "base": {"crit_damage": 0.25}, "per": {"crit_chance": 0.01, "crit_damage": 0.03}, "desc": "A cold, slit-pupiled gem that sees every opening."},
+	# Relics for burn / poison / bleed traits: per kind, an SR for its chance, an SR for its
+	# damage, and an SSR with both plus a once-owned effect of its own.
+	"tinderbox": {"name": "Tinderbox", "rarity": 1, "base": {}, "per": {"burn_chance": 0.01}, "desc": "Every spark finds something to catch. Burn traits take hold more often."},
+	"ember_coal": {"name": "Ember Coal", "rarity": 1, "base": {}, "per": {"burn_damage_pct": 0.04}, "desc": "It never cools, and neither does anything it touches. Burns deal more damage."},
+	"ember_brazier": {"name": "Ember Brazier", "rarity": 2, "base": {"burn_chance": 0.05, "burn_damage_pct": 0.20, "burn_spread": 0.25}, "per": {"burn_chance": 0.01, "burn_damage_pct": 0.03}, "desc": "A brazier that has burned since before the meadow. Its flames leap from foe to foe."},
+	"viper_gland": {"name": "Viper Gland", "rarity": 1, "base": {}, "per": {"poison_chance": 0.01}, "desc": "Still full of venom. Poison traits take hold more often."},
+	"witch_vial": {"name": "Witch's Vial", "rarity": 1, "base": {}, "per": {"poison_damage_pct": 0.04}, "desc": "A few drops and every wound festers. Poisons deal more damage."},
+	"plague_censer": {"name": "Plague Censer", "rarity": 2, "base": {"poison_chance": 0.05, "poison_damage_pct": 0.20, "poison_cloud": 1}, "per": {"poison_chance": 0.01, "poison_damage_pct": 0.03}, "desc": "Its smoke never quite clears. The dying exhale it."},
+	"barbed_hook": {"name": "Barbed Hook", "rarity": 1, "base": {}, "per": {"bleed_chance": 0.01}, "desc": "Goes in easy, comes out hard. Bleed traits take hold more often."},
+	"bloodstone": {"name": "Bloodstone", "rarity": 1, "base": {}, "per": {"bleed_damage_pct": 0.04}, "desc": "It drinks a little from every wound. Bleeds deal more damage."},
+	"crimson_chalice": {"name": "Crimson Chalice", "rarity": 2, "base": {"bleed_chance": 0.05, "bleed_damage_pct": 0.20, "bleed_burst": 1}, "per": {"bleed_chance": 0.01, "bleed_damage_pct": 0.03}, "desc": "Filled to the brim, and never by wine. What bleeds out, bursts."},
 }
 
 # --- Weapons (in-run) ---------------------------------------------------------
 # Weapons level 1..WEAPON_MAX_LEVEL. Every TRAIT_EVERY-th level (3, 6, 9, 12, 15) is a
-# trait level: the player picks one of two traits from that tier, changing how the weapon
+# trait level: the player picks one of three traits from that tier, changing how the weapon
 # works. Every other level applies the next entry of "steps" to "base" (additive, except
 # "cooldown", which multiplies). There are 9 steps, one per non-trait level 2..15.
 const WEAPON_MAX_LEVEL := 15
@@ -227,15 +311,20 @@ var WEAPONS := {
 		],
 		"traits": [
 			[{"id": "piercing", "name": "Piercing Rounds", "desc": "Bullets pierce 2 more enemies and hit 20% harder for each enemy they pass through."},
-			 {"id": "quickdraw", "name": "Quickdraw", "desc": "Every 6th shot is a charged round: 3x damage, pierces everything."}],
-			[{"id": "hot", "name": "Hot Rounds", "desc": "Hits set enemies ablaze for 50% of the damage over 2s. Burning enemies that die spread the flames to everything around them."},
-			 {"id": "ricochet", "name": "Ricochet", "desc": "Bullets bounce to 2 more enemies after their last hit."}],
+			 {"id": "quickdraw", "name": "Quickdraw", "desc": "Every 6th shot is a charged round: 3x damage, pierces everything."},
+			 {"id": "magnum", "name": "Magnum Rounds", "desc": "+60% damage and heavy knockback, but 20% slower fire rate."}],
+			[{"id": "hot", "name": "Hot Rounds", "dot_chance": 0.3, "dot_kind": "burn", "desc": "Hits have a 30% chance to set enemies ablaze for 50% of the damage over 2s. Burning enemies that die spread the flames to everything around them."},
+			 {"id": "ricochet", "name": "Ricochet", "desc": "Bullets bounce to 2 more enemies after their last hit."},
+			 {"id": "shock", "name": "Shock Rounds", "desc": "Every 5th hit arcs lightning to 3 more enemies nearby for 60% damage."}],
 			[{"id": "akimbo", "name": "Akimbo", "desc": "A second pistol fires at the second-nearest enemy every shot."},
-			 {"id": "fan", "name": "Fan the Hammer", "desc": "Every 3s, unload 10 rapid shots, each at a different nearby enemy."}],
+			 {"id": "fan", "name": "Fan the Hammer", "desc": "Every 3s, unload 10 rapid shots, each at a different nearby enemy."},
+			 {"id": "triple", "name": "Triple Tap", "desc": "Every shot also fires 2 extra bullets in a narrow spread for 60% damage."}],
 			[{"id": "adrenaline", "name": "Adrenaline", "desc": "Each kill gives +3% fire rate for 4s, stacking up to +45%."},
-			 {"id": "bounty", "name": "Bounty Hunter", "priority": true, "desc": "Shots aim at elites and bosses first and deal +50% damage to them."}],
+			 {"id": "bounty", "name": "Bounty Hunter", "priority": true, "desc": "Shots aim at elites and bosses first and deal +50% damage to them."},
+			 {"id": "steady", "name": "Steady Hand", "desc": "Each second without taking a hit adds +5% damage, up to +50%. Getting hit resets it."}],
 			[{"id": "overdrive", "name": "Overdrive", "desc": "Every 10s, fire 3x as fast for 4s."},
-			 {"id": "foxfire", "name": "Foxfire Spirit", "desc": "Every 4th shot also looses a homing foxfire that explodes in a wide blast for 200% damage and burns everything caught."}],
+			 {"id": "foxfire", "name": "Foxfire Spirit", "dot_chance": 0.5, "dot_kind": "burn", "desc": "Every 4th shot also looses a homing foxfire that explodes in a wide blast for 200% damage, with a 50% chance to burn each enemy caught."},
+			 {"id": "lucky", "name": "Lucky Sevens", "desc": "Every 7th shot also fires a ring of 14 bullets all around you, each bouncing to 1 more enemy."}],
 		],
 	},
 	"shotgun": {
@@ -247,15 +336,20 @@ var WEAPONS := {
 		],
 		"traits": [
 			[{"id": "slug", "name": "Slug Rounds", "desc": "Fire one heavy slug instead of pellets: all the pellets' damage x1.2, piercing everything."},
-			 {"id": "choke", "name": "Wide Choke", "desc": "+3 pellets and a much wider spread."}],
-			[{"id": "dragon", "name": "Dragon's Breath", "desc": "Pellets set enemies ablaze for 60% of the damage over 2s. Burning enemies that die spread the flames to everything around them."},
-			 {"id": "big_game", "name": "Big Game Shells", "priority": true, "desc": "Blasts aim at elites and bosses first. Pellets deal +50% damage to them and stun them."}],
+			 {"id": "choke", "name": "Wide Choke", "desc": "+3 pellets and a much wider spread."},
+			 {"id": "sawed", "name": "Sawed-Off", "desc": "+40% damage and stronger knockback, but 25% shorter range."}],
+			[{"id": "dragon", "name": "Dragon's Breath", "dot_chance": 0.3, "dot_kind": "burn", "desc": "Pellets have a 30% chance to set enemies ablaze for 60% of the damage over 2s. Burning enemies that die spread the flames to everything around them."},
+			 {"id": "big_game", "name": "Big Game Shells", "priority": true, "desc": "Blasts aim at elites and bosses first. Pellets deal +50% damage to them and stun them."},
+			 {"id": "salt", "name": "Rock Salt", "desc": "Pellets weaken enemies (they deal 30% less damage) and make them take 15% more damage, for 3s."}],
 			[{"id": "double", "name": "Double Barrel", "desc": "Every blast is followed by a second blast 0.2s later."},
-			 {"id": "flechette", "name": "Flechettes", "desc": "Pellets pierce 2 more enemies and fly 50% farther."}],
+			 {"id": "flechette", "name": "Flechettes", "desc": "Pellets pierce 2 more enemies and fly 50% farther."},
+			 {"id": "frag_shell", "name": "Frag Shells", "desc": "The first pellet of each blast to hit explodes, dealing 150% damage to everything around the target."}],
 			[{"id": "concussive", "name": "Concussive Shells", "desc": "Huge knockback, and hits slow enemies by 40% for 1.5s."},
-			 {"id": "ricochet", "name": "Ricochet", "desc": "Pellets bounce to 2 more enemies after their last hit."}],
+			 {"id": "ricochet", "name": "Ricochet", "desc": "Pellets bounce to 2 more enemies after their last hit."},
+			 {"id": "stagger", "name": "Stagger", "desc": "An enemy hit by 3 or more pellets from one blast is stunned for 1s."}],
 			[{"id": "auto", "name": "Full Auto", "desc": "Every 5s, fire 6 blasts in quick succession."},
-			 {"id": "ring", "name": "Thunder Blast", "desc": "Every 4th blast also fires a ring of 16 pellets all around you."}],
+			 {"id": "ring", "name": "Thunder Blast", "desc": "Every 4th blast also fires a ring of 16 pellets all around you."},
+			 {"id": "breach", "name": "Breaching Charge", "desc": "Every 6s, a shaped charge blasts a wide cone in front of you for 400% damage with huge knockback."}],
 		],
 	},
 	"smg": {
@@ -267,15 +361,20 @@ var WEAPONS := {
 		],
 		"traits": [
 			[{"id": "mag", "name": "Extended Mag", "desc": "+4 rounds per burst."},
-			 {"id": "tracer", "name": "Tracer Rounds", "priority": true, "desc": "Bursts lock onto elites and bosses first. Hits mark enemies: they take 15% more damage from everything for 2s."}],
+			 {"id": "tracer", "name": "Tracer Rounds", "priority": true, "desc": "Bursts lock onto elites and bosses first. Hits mark enemies: they take 15% more damage from everything for 2s."},
+			 {"id": "light", "name": "Light Rounds", "desc": "Rounds fly 40% faster and bursts come 20% more often."}],
 			[{"id": "spray", "name": "Spray and Pray", "desc": "Bursts spread across up to 5 different targets."},
-			 {"id": "laser", "name": "Laser Sight", "desc": "A tight spread and +1 pierce."}],
+			 {"id": "laser", "name": "Laser Sight", "desc": "A tight spread and +1 pierce."},
+			 {"id": "suppressor", "name": "Suppressor", "desc": "Hits slow enemies by 25% for 1.5s."}],
 			[{"id": "hose", "name": "Bullet Hose", "desc": "Bursts come twice as often, at 25% less damage per round."},
-			 {"id": "hot", "name": "Hot Barrel", "desc": "Each round in a burst deals 8% more than the last."}],
-			[{"id": "toxic", "name": "Toxic Rounds", "desc": "Hits poison enemies for 50% of the damage over 3s. Poisoned enemies that die burst, poisoning everything around them."},
-			 {"id": "ricochet", "name": "Ricochet", "desc": "Rounds bounce to 2 more enemies after their last hit."}],
+			 {"id": "hot", "name": "Hot Barrel", "desc": "Each round in a burst deals 8% more than the last."},
+			 {"id": "twin", "name": "Twin SMGs", "desc": "Every round is matched by a round from a second SMG at the second-nearest enemy, for 50% damage."}],
+			[{"id": "toxic", "name": "Toxic Rounds", "dot_chance": 0.3, "dot_kind": "poison", "desc": "Hits have a 30% chance to poison enemies for 50% of the damage over 3s. Poisoned enemies that die burst, poisoning everything around them."},
+			 {"id": "ricochet", "name": "Ricochet", "desc": "Rounds bounce to 2 more enemies after their last hit."},
+			 {"id": "corrode", "name": "Corrosive Rounds", "desc": "Each hit makes the enemy take 3% more damage from everything for 3s, stacking up to +30%."}],
 			[{"id": "storm", "name": "Lead Storm", "desc": "Every 8s, spin and spray rounds in every direction for 2s."},
-			 {"id": "drum", "name": "Drum Mag", "desc": "Every 3rd burst is three times as long."}],
+			 {"id": "drum", "name": "Drum Mag", "desc": "Every 3rd burst is three times as long."},
+			 {"id": "sentry", "name": "Sentry Turret", "desc": "Every 10s, drop a turret for 6s that fires rounds at the nearest enemy 8 times a second."}],
 		],
 	},
 	"rifle": {
@@ -287,15 +386,20 @@ var WEAPONS := {
 		],
 		"traits": [
 			[{"id": "marksman", "name": "Marksman", "desc": "Fire one heavy round per burst that deals the whole burst's damage x1.5, with +3 pierce."},
-			 {"id": "auto", "name": "Full Auto", "desc": "+3 rounds per burst."}],
+			 {"id": "auto", "name": "Full Auto", "desc": "+3 rounds per burst."},
+			 {"id": "barrel", "name": "Long Barrel", "desc": "+40% damage, +2 pierce, and rounds fly 30% faster."}],
 			[{"id": "ap", "name": "Armor Piercing", "priority": true, "desc": "Bursts aim at elites and bosses first. +3 pierce, and +40% damage to elites and bosses."},
-			 {"id": "incendiary", "name": "Incendiary", "desc": "Hits set enemies ablaze for 50% of the damage over 2s."}],
+			 {"id": "incendiary", "name": "Incendiary", "dot_chance": 0.4, "dot_kind": "burn", "desc": "Hits have a 40% chance to set enemies ablaze for 50% of the damage over 2s."},
+			 {"id": "headhunter", "name": "Headhunter", "desc": "Hits deal +60% damage to enemies above 75% HP."}],
 			[{"id": "grenade", "name": "Underbarrel Grenade", "desc": "Every 4th burst also fires a grenade that explodes for 200% damage."},
-			 {"id": "suppress", "name": "Suppressing Fire", "desc": "Hits slow enemies by 30% for 1.5s."}],
+			 {"id": "suppress", "name": "Suppressing Fire", "desc": "Hits slow enemies by 30% for 1.5s."},
+			 {"id": "bayonet", "name": "Bayonet", "desc": "Every 0.8s, stab an enemy that gets within close range for 150% damage, shoving it away."}],
 			[{"id": "explosive", "name": "Explosive Rounds", "desc": "Every hit sets off a small blast that deals 40% damage to enemies around the target."},
-			 {"id": "shred", "name": "Shredder", "desc": "Hits make enemies take 20% more damage from everything for 2s."}],
+			 {"id": "shred", "name": "Shredder", "desc": "Hits make enemies take 20% more damage from everything for 2s."},
+			 {"id": "execute", "name": "Executioner", "desc": "Hits deal +60% damage to enemies under 40% HP."}],
 			[{"id": "overwatch", "name": "Overwatch", "desc": "Every 4s, a sniper round hits the toughest enemy in range (elites and bosses first) for 10x damage."},
-			 {"id": "sweep", "name": "Sweeping Fire", "desc": "Every 6s, spray 20 rounds across a 120 degree arc."}],
+			 {"id": "sweep", "name": "Sweeping Fire", "desc": "Every 6s, spray 20 rounds across a 120 degree arc."},
+			 {"id": "drone", "name": "Support Drone", "desc": "A drone circles you, firing a round at a random nearby enemy 4 times a second."}],
 		],
 	},
 	"launcher": {
@@ -307,15 +411,20 @@ var WEAPONS := {
 		],
 		"traits": [
 			[{"id": "concussion", "name": "Concussion Shells", "desc": "Blasts stun enemies for 1.2s."},
-			 {"id": "incendiary", "name": "Incendiary Shells", "desc": "Blasts leave burning ground for 3s."}],
+			 {"id": "incendiary", "name": "Incendiary Shells", "dot_chance": 0.5, "dot_kind": "burn", "desc": "Blasts leave burning ground for 3s. Every 0.5s, enemies on it have a 50% chance to catch fire."},
+			 {"id": "cryo", "name": "Cryo Shells", "desc": "Blasts slow enemies by 50% for 2.5s."}],
 			[{"id": "bunker", "name": "Bunker Buster", "priority": true, "desc": "Shells aim at elites and bosses first and deal +60% damage to them."},
-			 {"id": "shock", "name": "Shock Shells", "desc": "Blasts arc to 5 more enemies nearby for 60% damage, stunning them for 0.5s."}],
+			 {"id": "shock", "name": "Shock Shells", "desc": "Blasts arc to 5 more enemies nearby for 60% damage, stunning them for 0.5s."},
+			 {"id": "loader", "name": "Autoloader", "desc": "Fire 35% faster, at 15% less damage per shell."}],
 			[{"id": "cluster", "name": "Cluster Shells", "desc": "Blasts scatter 4 bomblets that explode for 40% damage."},
-			 {"id": "gravity", "name": "Gravity Shells", "desc": "Blasts pull enemies in toward the center."}],
+			 {"id": "gravity", "name": "Gravity Shells", "desc": "Blasts pull enemies in toward the center."},
+			 {"id": "skip", "name": "Skip Shells", "desc": "Shells bounce on after landing and explode again a little farther on, for 60% damage."}],
 			[{"id": "gas", "name": "Tear Gas", "desc": "Blasts leave a gas cloud for 4s: enemies inside are slowed 35% and take 25% more damage."},
-			 {"id": "airburst", "name": "Airburst", "desc": "Blasts are 60% bigger."}],
+			 {"id": "airburst", "name": "Airburst", "desc": "Blasts are 60% bigger."},
+			 {"id": "shrapnel", "name": "Shrapnel Shells", "desc": "Blasts throw 8 shrapnel pieces that pierce 2 enemies each for 35% damage."}],
 			[{"id": "barrage", "name": "Barrage", "desc": "Every 7s, fire 8 shells in a ring around you."},
-			 {"id": "payload", "name": "Heavy Payload", "desc": "Every 5th shell has double radius, 4x damage and stuns for 2s."}],
+			 {"id": "payload", "name": "Heavy Payload", "desc": "Every 5th shell has double radius, 4x damage and stuns for 2s."},
+			 {"id": "orbital", "name": "Orbital Strike", "desc": "Every 9s, mark the thickest crowd nearby. 1s later a strike hits it: triple radius, 5x damage and a 1.5s stun."}],
 		],
 	},
 	"riot_shield": {
@@ -327,15 +436,20 @@ var WEAPONS := {
 		],
 		"traits": [
 			[{"id": "charge", "name": "Shield Charge", "priority": true, "desc": "The shield turns toward elites and bosses first. Bashes lunge you forward, deal +50% damage, and double damage to elites and bosses."},
-			 {"id": "wall", "name": "Riot Wall", "desc": "Bashes hit all around you, and the shield blocks shots from every side."}],
+			 {"id": "wall", "name": "Riot Wall", "desc": "Bashes hit all around you, and the shield blocks shots from every side."},
+			 {"id": "tower", "name": "Tower Shield", "desc": "Bashes reach 30% farther in a wider cone and the shield blocks a wider arc, but bashes come 15% slower."}],
 			[{"id": "spikes", "name": "Spiked Shield", "desc": "Enemies touching you take 60% bash damage every 0.5s and are shoved away."},
-			 {"id": "reinforced", "name": "Reinforced", "desc": "+4 armor and +15% max HP."}],
+			 {"id": "reinforced", "name": "Reinforced", "desc": "+4 armor and +15% max HP."},
+			 {"id": "second_wind", "name": "Second Wind", "desc": "Each bash heals 0.5 HP for every enemy it hits (up to 3 HP)."}],
 			[{"id": "concuss", "name": "Concussion", "desc": "Stuns last twice as long, and stunned enemies take 25% more damage."},
-			 {"id": "shockwave", "name": "Shockwave", "desc": "Bashes send 3 piercing shockwaves out in a fan (70% damage each)."}],
+			 {"id": "shockwave", "name": "Shockwave", "desc": "Bashes send 3 piercing shockwaves out in a fan (70% damage each)."},
+			 {"id": "rebound", "name": "Rebound", "desc": "Each bash is followed 0.4s later by a pulse all around you for 50% damage."}],
 			[{"id": "deflect", "name": "Deflector", "desc": "Blocked shots are fired back as your own, dealing 100% bash damage."},
-			 {"id": "riot", "name": "Riot Control", "desc": "Bashes slow enemies by 50% for 2.5s."}],
+			 {"id": "riot", "name": "Riot Control", "desc": "Bashes slow enemies by 50% for 2.5s."},
+			 {"id": "intimidate", "name": "Intimidate", "desc": "Enemies within bash range are weakened: they deal 30% less damage."}],
 			[{"id": "aegis", "name": "Aegis", "desc": "Every 12s, gain an overshield worth 15% of max HP (up to 50%)."},
-			 {"id": "quake", "name": "Earthshaker", "desc": "Every 3rd bash slams the ground: twice the radius, double damage and a 1.5s stun all around."}],
+			 {"id": "quake", "name": "Earthshaker", "desc": "Every 3rd bash slams the ground: twice the radius, double damage and a 1.5s stun all around."},
+			 {"id": "phalanx", "name": "Phalanx", "desc": "Every 9s, three shields orbit you for 4s, blocking enemy shots and bashing enemies they touch for 80% damage."}],
 		],
 	},
 	"greataxe": {
@@ -347,15 +461,20 @@ var WEAPONS := {
 		],
 		"traits": [
 			[{"id": "whirlwind", "name": "Whirlwind", "desc": "Swings spin all the way around you, at 85% damage."},
-			 {"id": "heavy", "name": "Heavy Head", "desc": "+60% damage and huge knockback, but swings are 15% slower."}],
-			[{"id": "rend", "name": "Rending Edge", "desc": "Hits make enemies bleed for 60% of the damage over 3s. Bleeding enemies that die spread it to everything around them."},
-			 {"id": "headsman", "name": "Headsman", "priority": true, "desc": "Swings turn toward elites and bosses first and deal +60% damage to them. Non-boss enemies left under 15% HP are executed."}],
+			 {"id": "heavy", "name": "Heavy Head", "desc": "+60% damage and huge knockback, but swings are 15% slower."},
+			 {"id": "twin", "name": "Twin Axes", "desc": "Swings come 35% faster, at 25% less damage."}],
+			[{"id": "rend", "name": "Rending Edge", "dot_chance": 0.5, "dot_kind": "bleed", "desc": "Hits have a 50% chance to make enemies bleed for 60% of the damage over 3s. Bleeding enemies that die spread it to everything around them."},
+			 {"id": "headsman", "name": "Headsman", "priority": true, "desc": "Swings turn toward elites and bosses first and deal +60% damage to them. Non-boss enemies left under 15% HP are executed."},
+			 {"id": "bloodthirst", "name": "Bloodthirst", "desc": "Each swing heals 0.25 HP for every enemy it hits (up to 2 HP)."}],
 			[{"id": "wave", "name": "Cleaving Wave", "desc": "Each swing also sends a piercing crescent flying forward for 60% damage."},
-			 {"id": "backswing", "name": "Backswing", "desc": "Every swing is followed by a backswing 0.25s later for 70% damage."}],
+			 {"id": "backswing", "name": "Backswing", "desc": "Every swing is followed by a backswing 0.25s later for 70% damage."},
+			 {"id": "chop", "name": "Overhead Chop", "desc": "Every 3rd swing is an overhead chop: a narrow strike with double the reach for 250% damage."}],
 			[{"id": "frenzy", "name": "Blood Frenzy", "desc": "Each kill gives +4% swing speed for 4s, stacking up to +40%."},
-			 {"id": "sunder", "name": "Sunder", "desc": "Hits make enemies take 25% more damage from everything for 3s."}],
+			 {"id": "sunder", "name": "Sunder", "desc": "Hits make enemies take 25% more damage from everything for 3s."},
+			 {"id": "cripple", "name": "Hamstring", "desc": "Hits slow enemies by 40% for 2s."}],
 			[{"id": "earthsplitter", "name": "Earthsplitter", "desc": "Every 4th swing slams the ground: a shockwave all around you with double the reach, 200% damage and a 1s stun."},
-			 {"id": "harvest", "name": "Reaper's Harvest", "desc": "Kills heal 0.5 HP. Every 25 kills, unleash a huge spinning sweep with triple the reach for 300% damage."}],
+			 {"id": "harvest", "name": "Reaper's Harvest", "desc": "Kills heal 0.5 HP. Every 25 kills, unleash a huge spinning sweep with triple the reach for 300% damage."},
+			 {"id": "warcry", "name": "War Cry", "desc": "Every 10s, roar: enemies around you are stunned for 1.2s and take 30% more damage for 4s, and you swing 30% faster for 4s."}],
 		],
 	},
 	"rapier": {
@@ -367,15 +486,20 @@ var WEAPONS := {
 		],
 		"traits": [
 			[{"id": "riposte", "name": "Riposte", "desc": "When you're hit, instantly counter with 5 thrusts at nearby enemies for 150% damage (at most once per second)."},
-			 {"id": "longblade", "name": "Long Blade", "desc": "+60% reach and wider thrusts."}],
+			 {"id": "longblade", "name": "Long Blade", "desc": "+60% reach and wider thrusts."},
+			 {"id": "lunge", "name": "Lunge", "desc": "Each attack lunges you forward toward its target, and thrusts deal +30% damage."}],
 			[{"id": "pin", "name": "Pinning Thrust", "priority": true, "desc": "Thrusts aim at elites and bosses first, deal +50% damage to them and slow them by 40% for 2s."},
-			 {"id": "opening", "name": "First Blood", "desc": "Thrusts deal triple damage to enemies at full HP."}],
+			 {"id": "opening", "name": "First Blood", "desc": "Thrusts deal triple damage to enemies at full HP."},
+			 {"id": "bleed", "name": "Serrated Tip", "dot_chance": 0.4, "dot_kind": "bleed", "desc": "Thrusts have a 40% chance to make enemies bleed for 60% of the damage over 3s."}],
 			[{"id": "fan", "name": "Fan of Blades", "desc": "Each thrust also stabs two lines to either side (25 degrees apart) for 60% damage."},
-			 {"id": "flurry", "name": "Flurry", "desc": "+2 thrusts per attack, each at 75% damage."}],
+			 {"id": "flurry", "name": "Flurry", "desc": "+2 thrusts per attack, each at 75% damage."},
+			 {"id": "gale", "name": "Piercing Gale", "desc": "Each thrust also sends a wind blade flying on from its tip that pierces everything for 50% damage."}],
 			[{"id": "chain", "name": "Chain Thrust", "desc": "Killing an enemy instantly thrusts at the next nearest one, up to 5 times in a row."},
-			 {"id": "vital", "name": "Vital Strike", "desc": "Every 5th thrust is a vital strike: 4x damage along a line three times as long."}],
+			 {"id": "vital", "name": "Vital Strike", "desc": "Every 5th thrust is a vital strike: 4x damage along a line three times as long."},
+			 {"id": "weakpoint", "name": "Weak Point", "desc": "Each hit on the same enemy deals 10% more than the last, up to +60%."}],
 			[{"id": "dance", "name": "Blade Dance", "desc": "Every 6s, perform 12 thrusts in a star all around you over 1s."},
-			 {"id": "phantom", "name": "Phantom Blade", "desc": "Every thrust is echoed by a phantom thrust 0.2s later for 50% damage."}],
+			 {"id": "phantom", "name": "Phantom Blade", "desc": "Every thrust is echoed by a phantom thrust 0.2s later for 50% damage."},
+			 {"id": "needles", "name": "Thousand Needles", "desc": "Every 7s, fire 24 needles in a spiral all around you, each piercing 2 enemies for 100% damage."}],
 		],
 	},
 	"grenade": {
@@ -387,15 +511,20 @@ var WEAPONS := {
 		],
 		"traits": [
 			[{"id": "flashbang", "name": "Flashbang", "desc": "Blasts stun enemies for 1s."},
-			 {"id": "frag", "name": "Fragmentation", "desc": "+100% blast damage, and each blast throws 6 shrapnel pieces for 40% damage."}],
+			 {"id": "frag", "name": "Fragmentation", "desc": "+100% blast damage, and each blast throws 6 shrapnel pieces for 40% damage."},
+			 {"id": "impact", "name": "Impact Fuse", "desc": "Grenades fly twice as fast, and you throw 1 more each time."}],
 			[{"id": "smoke", "name": "Smoke Screen", "desc": "Blasts leave smoke for 4s: enemies inside are weakened by 50%, and enemy shots that enter it are snuffed out."},
-			 {"id": "disruptor", "name": "Disruptor", "desc": "Blasts make enemies vulnerable: they take 30% more damage from everything while the debuff lasts."}],
+			 {"id": "disruptor", "name": "Disruptor", "desc": "Blasts make enemies vulnerable: they take 30% more damage from everything while the debuff lasts."},
+			 {"id": "emp", "name": "EMP", "desc": "Blasts destroy enemy shots inside them and stun enemies for 0.5s."}],
 			[{"id": "sticky", "name": "Sticky Bombs", "priority": true, "desc": "Grenades are thrown at elites and bosses first and stick to them, exploding 1s later for 250% damage."},
-			 {"id": "cluster", "name": "Cluster Charge", "desc": "Each blast scatters 3 bomblets that burst for 50% damage with the same debuffs."}],
-			[{"id": "nerve", "name": "Nerve Gas", "desc": "Blasts poison enemies for 100% damage over 4s. Poisoned enemies that die spread it to everything around them."},
-			 {"id": "cryo", "name": "Cryo Charge", "desc": "Blasts slow enemies by 60% instead of 20%, and slowed enemies take 20% more damage from grenades."}],
+			 {"id": "cluster", "name": "Cluster Charge", "desc": "Each blast scatters 3 bomblets that burst for 50% damage with the same debuffs."},
+			 {"id": "mines", "name": "Proximity Mines", "desc": "Every 3rd grenade also leaves a mine for up to 8s that goes off for 200% damage when an enemy comes close."}],
+			[{"id": "nerve", "name": "Nerve Gas", "dot_chance": 0.5, "dot_kind": "poison", "desc": "Blasts have a 50% chance to poison each enemy for 100% damage over 4s. Poisoned enemies that die spread it to everything around them."},
+			 {"id": "cryo", "name": "Cryo Charge", "desc": "Blasts slow enemies by 60% instead of 20%, and slowed enemies take 20% more damage from grenades."},
+			 {"id": "shock", "name": "Shock Charge", "desc": "Blasts arc to 4 enemies outside the blast for 80% damage, debuffing them too."}],
 			[{"id": "saturation", "name": "Saturation", "desc": "Every 8s, throw 8 grenades at enemies all around you."},
-			 {"id": "lingering", "name": "Lingering Agents", "desc": "Debuffs from grenades last twice as long, and blasts are 40% bigger."}],
+			 {"id": "lingering", "name": "Lingering Agents", "desc": "Debuffs from grenades last twice as long, and blasts are 40% bigger."},
+			 {"id": "carpet", "name": "Carpet Bomb", "desc": "Every 10s, 7 grenades land one after another in a line through the thickest crowd nearby."}],
 		],
 	},
 }
@@ -609,6 +738,11 @@ var GENERIC_TRAITS := {
 		{"magnet_flat": 10}, {"magnet_flat": 25}, {"magnet_pct": 0.20}, {"magnet_flat": 30, "magnet_pct": 0.30}]},
 	"insight": {"name": "Insight", "tiers": [
 		{"xp_pct": 0.03}, {"xp_pct": 0.06}, {"xp_pct": 0.10}, {"xp_pct": 0.16}]},
+	# "needs_dot": only offered once a weapon has a burn / poison / bleed trait (Player.has_dot_trait).
+	"virulence": {"name": "Virulence", "needs_dot": true, "tiers": [
+		{"dot_chance": 0.03}, {"dot_chance": 0.05}, {"dot_chance": 0.08}, {"dot_chance": 0.12}]},
+	"agony": {"name": "Agony", "needs_dot": true, "tiers": [
+		{"dot_damage_pct": 0.10}, {"dot_damage_pct": 0.20}, {"dot_damage_pct": 0.35}, {"dot_damage_pct": 0.60}]},
 }
 
 
@@ -798,7 +932,7 @@ func is_trait_level(level: int) -> bool:
 	return level % TRAIT_EVERY == 0
 
 
-## The two trait options offered when a weapon reaches the given trait level.
+## The three trait options offered when a weapon reaches the given trait level.
 func trait_choices(weapon_id: String, level: int) -> Array:
 	@warning_ignore("integer_division")
 	return WEAPONS[weapon_id]["traits"][level / TRAIT_EVERY - 1]
@@ -881,7 +1015,9 @@ func describe_mods(mods: Dictionary) -> String:
 			continue
 		var info: Array = MOD_LABELS.get(k, [k, false])
 		var prefix := "+" if v > 0.0 else ""
-		if info[1]:
+		if info.size() > 2 and info[2]:  # an on/off effect: just say what it does
+			parts.append(info[0])
+		elif info[1]:
 			parts.append("%s%d%% %s" % [prefix, roundi(v * 100.0), info[0]])
 		else:
 			parts.append("%s%s %s" % [prefix, _num(v), info[0]])

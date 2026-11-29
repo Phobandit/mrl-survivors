@@ -1,7 +1,8 @@
 extends "res://scripts/run/weapons/weapon.gd"
 ## Tactical Grenades: lobbed into the thickest crowd nearby. Every blast debuffs what it hits:
 ## Weaken (enemies deal 30% less damage) and a 20% slow, for "duration" seconds.
-## Traits: flashbang/frag, smoke/disruptor, sticky/cluster, nerve/cryo, saturation/lingering.
+## Traits: flashbang/frag/impact, smoke/disruptor/emp, sticky/cluster/mines, nerve/cryo/shock,
+## saturation/lingering/carpet.
 
 const COLOR := Color("9ccf5a")
 const SMOKE_COLOR := Color("b7c0c8")
@@ -18,6 +19,18 @@ var sat_t := 8.0               # Saturation
 # Event traits
 var decoy_t := 10.0            # Decoy Beacon
 var decoys: Array = []         # {"pos", "t", "fx"}
+const SHOCK_COLOR := Color("fff36b")
+const MINE_COLOR := Color("ff6b4a")
+const MINE_TRIGGER := 34.0
+const MAX_MINES := 12
+var throws := 0
+var mines: Array = []          # Proximity Mines: {"pos", "t", "blink"}
+var carpet_t := 10.0
+var carpet: Array = []         # Carpet Bomb: grenades still to throw, [seconds, pos]
+
+
+func count() -> int:
+	return super() + (1 if has("impact") else 0)
 
 
 func _radius() -> float:
@@ -70,7 +83,7 @@ func _throw(to: Vector2, target = null, from: Vector2 = Vector2.INF, tags: Dicti
 		from = player.position
 	Sfx.play("whoosh", -6.0, 1.4)
 	var dir := (to - from).normalized()
-	var p = spawn_projectile(from + dir * 10.0, dir * SPEED, 0.0, 1, 1.0, 5.0, COLOR, 3)
+	var p = spawn_projectile(from + dir * 10.0, dir * SPEED * (2.0 if has("impact") else 1.0), 0.0, 1, 1.0, 5.0, COLOR, 3)
 	p.collides = false
 	p.set_life(maxf(0.08, from.distance_to(to) / p.velocity.length()))
 	p.tags["target"] = target
@@ -89,6 +102,15 @@ func on_projectile_expire(p) -> void:
 	if p.tags.has("bomblet"):
 		_blast(p.position, _radius() * 0.5, dmg() * 0.5, false)
 		return
+	if p.tags.has("mine"):
+		if mines.size() < MAX_MINES:
+			mines.append({"pos": p.position, "t": 8.0, "blink": 0.0})
+		return
+	if has("mines") and not p.tags.has("bounced") and not p.tags.has("carpet"):
+		throws += 1
+		if throws % 3 == 0:  # drop a mine a little beyond where this one lands
+			var off: Vector2 = Vector2.from_angle(randf() * TAU) * randf_range(40.0, 70.0)
+			_throw(p.position + off, null, p.position, {"mine": true})
 	var t = p.tags.get("target")
 	if has("sticky") and t != null and is_instance_valid(t) and not t.dead and not t.is_prop:
 		stuck.append({"e": t, "t": 1.0, "pos": t.position})
@@ -103,16 +125,38 @@ func on_projectile_expire(p) -> void:
 func _blast(pos: Vector2, r: float, damage: float, full: bool) -> void:
 	Sfx.play("explode_small", -1.0, 1.1 if full else 1.4)
 	world.spawn_effect("ring", pos, COLOR, r, 0.3)
+	var hit: Array = []
 	for e in world.query_enemies(pos, r):
 		var diff: Vector2 = e.position - pos
 		if e.dead or diff.length() > r + e.radius:
 			continue
 		var was_weak: bool = e.is_weakened()
 		deal(e, damage, diff.normalized() * 140.0)
+		hit.append(e)
 		if not e.dead and not e.is_prop:
 			_debuff(e, was_weak)
+			if has("emp"):
+				e.apply_stun(0.5)
+	if has("emp"):
+		for b in world.enemy_bullets.duplicate():
+			if b.position.distance_to(pos) <= r + b.radius:
+				b.destroy()
 	if not full:
 		return
+	if has("shock"):
+		var arcs := 0
+		for e in enemies_near(pos, r * 2.5, false):
+			if arcs >= 4:
+				break
+			if e in hit:
+				continue
+			arcs += 1
+			var fx = world.spawn_effect("arc", pos, SHOCK_COLOR, 0.0, 0.2)
+			fx.target = e.position - pos
+			var was_weak: bool = e.is_weakened()
+			deal(e, damage * 0.8)
+			if not e.dead:
+				_debuff(e, was_weak)
 	if has("frag"):
 		var off := randf() * TAU
 		for i in 6:
@@ -139,8 +183,8 @@ func _debuff(e, was_weak: bool) -> void:
 		vuln += 0.4
 	if vuln > 0.0:
 		e.apply_vuln(vuln, d)
-	if has("nerve"):
-		e.apply_dot(dmg() / 4.0, 4.0 * (2.0 if has("lingering") else 1.0))
+	if has("nerve") and dot_roll("nerve"):
+		afflict(e, dmg() / 4.0, 4.0 * (2.0 if has("lingering") else 1.0), "nerve")
 		spread_dot(e, NERVE_COLOR)
 	if has("ev_contagion"):
 		e.set_meta("contagion", self)
@@ -161,7 +205,7 @@ func contagion(e) -> void:
 		if e.vuln_t > 0.0:
 			o.apply_vuln(e.vuln_amount, e.vuln_t)
 		if e.dot_t > 0.0:
-			o.apply_dot(e.dot_dps, e.dot_t)
+			o.apply_dot(e.dot_dps, e.dot_t, e.dot_kind)
 		o.set_meta("contagion", self)
 
 
@@ -217,6 +261,33 @@ func _tick(delta: float) -> void:
 				for i in 8:
 					var t = targets[i % targets.size()]
 					_throw(t.position + Vector2.from_angle(randf() * TAU) * randf_range(0.0, 30.0), t)
+	for i in range(mines.size() - 1, -1, -1):
+		var m: Dictionary = mines[i]
+		m["t"] -= delta
+		var near = world.nearest_enemy(m["pos"], MINE_TRIGGER + 30.0, false)
+		var close: bool = near != null and near.position.distance_to(m["pos"]) <= MINE_TRIGGER + near.radius
+		if m["t"] <= 0.0 or close:
+			mines.remove_at(i)
+			if close:
+				_blast(m["pos"], _radius() * 0.9, dmg() * 2.0, false)
+	if has("mines"):
+		queue_redraw()
+	if has("carpet"):
+		carpet_t -= delta
+		if carpet_t <= 0.0:
+			var targets := enemies_near(player.position, RANGE, false)
+			if not targets.is_empty():
+				carpet_t = 10.0
+				var c: Vector2 = _best_target(targets, []).position
+				var dir: Vector2 = (c - player.position).normalized()
+				for k in 7:  # a line through the crowd, from the near side to the far side
+					carpet.append([0.12 * k, c + dir * (k - 3) * _radius() * 0.9])
+		for i in range(carpet.size() - 1, -1, -1):
+			carpet[i][0] -= delta
+			if carpet[i][0] <= 0.0:
+				var to: Vector2 = carpet[i][1]
+				carpet.remove_at(i)
+				_throw(to, null, Vector2.INF, {"carpet": true})
 	if has("ev_decoy"):
 		decoy_t -= delta
 		if decoy_t <= 0.0:
@@ -224,3 +295,13 @@ func _tick(delta: float) -> void:
 			if not targets.is_empty():
 				decoy_t = 10.0
 				_throw(_best_target(targets, []).position, null, Vector2.INF, {"decoy": true})
+
+
+## Proximity Mines (drawn from the grenade node, which moves with the player).
+func _draw() -> void:
+	for m in mines:
+		var at: Vector2 = to_local(m["pos"])
+		var on: bool = fmod(float(m["t"]), 0.6) < 0.15
+		draw_circle(at, 7.0, Color(0.15, 0.13, 0.12, 0.95))
+		draw_arc(at, 7.0, 0.0, TAU, 14, Color(MINE_COLOR, 0.8), 1.5)
+		draw_circle(at, 2.5, MINE_COLOR if on else Color(MINE_COLOR, 0.35))

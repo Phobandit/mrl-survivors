@@ -527,6 +527,8 @@ func on_enemy_killed(e) -> void:
 		return  # enemies crumbling after the boss drop nothing
 	if not e.death_burst.is_empty() and burst_depth < 3:
 		_death_burst(e)
+	if player.stats["bleed_burst"] and e.dot_t > 0.0 and e.dot_kind == "bleed" and not e.is_prop and burst_depth < 3:
+		bleed_burst(e)
 	if not e.dot_spread.is_empty() and e.dot_dps > 0.0 and burst_depth < 3:
 		burst_depth += 1
 		_spread_dot(e)
@@ -596,6 +598,69 @@ func _ember_blast(e) -> void:
 	burst_depth -= 1
 
 
+## Crimson Chalice: a bleeding enemy bursts on death for 10% of its max HP around it, credited
+## to the weapon whose bleed it carried. Counts toward the 3-deep chain limit.
+func bleed_burst(e) -> void:
+	var r: float = GameData.BLEED_BURST_RADIUS * float(player.stats["area"]) + e.radius
+	var dmg: float = e.max_hp * GameData.BLEED_BURST_PCT
+	var col: Color = GameData.DOT_COLORS["bleed"]
+	burst_depth += 1
+	var prev = dmg_source
+	dmg_source = e.dot_source if is_instance_valid(e.dot_source) else null
+	spawn_effect("ring", e.position, col, r, 0.3)
+	Sfx.play("explode_small", -5.0, 1.2)
+	for o in query_enemies(e.position, r):
+		if o != e and not o.dead and not o.is_prop and e.position.distance_to(o.position) <= r + o.radius:
+			o.take_damage(dmg, (o.position - e.position).normalized() * 100.0, false)
+	dmg_source = prev
+	burst_depth -= 1
+
+
+## Ember Brazier: one burn tick leaps to the nearest enemy that isn't already burning harder.
+## Called by Enemy.status_tick with dmg_source set to the burn's weapon. Returns that enemy.
+func burn_spread_tick(e):
+	var r: float = GameData.BURN_SPREAD_RANGE * float(player.stats["area"])
+	var best = null
+	var best_d := INF
+	for o in query_enemies(e.position, r + 30.0):
+		if o == e or o.dead or o.is_prop:
+			continue
+		var d: float = o.position.distance_to(e.position)
+		if d > r + o.radius or d >= best_d or (o.dot_t > 0.0 and o.dot_dps >= e.dot_dps):
+			continue
+		best = o
+		best_d = d
+	if best != null:
+		best.apply_dot(e.dot_dps, maxf(1.0, e.dot_t), "burn")
+		var fx = spawn_effect("arc", e.position, GameData.DOT_COLORS["burn"], 0.0, 0.18)
+		fx.target = best.position - e.position
+	return best
+
+
+## Plague Censer: a poisoned enemy that drops below 20% HP releases a wandering cloud (once
+## per enemy) that poisons everything it drifts over with that enemy's poison.
+var poison_clouds: Array = []
+
+func maybe_poison_cloud(e) -> void:
+	if not player.stats["poison_cloud"] or e.is_prop or e.has_meta("poison_cloud"):
+		return
+	var w = e.dot_source
+	if not is_instance_valid(w):
+		return
+	poison_clouds = poison_clouds.filter(func(z): return is_instance_valid(z))
+	if poison_clouds.size() >= GameData.MAX_POISON_CLOUDS:
+		return
+	e.set_meta("poison_cloud", true)
+	var dps: float = e.dot_dps
+	var z = w.spawn_zone(e.position, GameData.POISON_CLOUD_RADIUS * float(player.stats["area"]), 0.0, 0.5, GameData.POISON_CLOUD_TIME, GameData.DOT_COLORS["poison"])
+	z.wander = GameData.POISON_CLOUD_WANDER
+	z.on_tick = func(zz):
+		for o in query_enemies(zz.position, zz.radius):
+			if not o.dead and not o.is_prop and o.position.distance_to(zz.position) <= zz.radius + o.radius:
+				o.apply_dot(dps, 2.0, "poison")
+	poison_clouds.append(z)
+
+
 ## A burning / poisoned enemy died: its flames (or poison) leap onto every enemy around it,
 ## a little weaker each hop, and those spread it again when they die (see Weapon.spread_dot).
 func _spread_dot(e) -> void:
@@ -616,7 +681,7 @@ func _spread_dot(e) -> void:
 			continue
 		o.take_damage(dps * 0.5, Vector2.ZERO, false)  # the flare-up itself
 		if not o.dead:
-			o.apply_dot(dps, 2.0)
+			o.apply_dot(dps, 2.0, e.dot_kind)
 			o.dot_spread = {"weapon": w, "color": s["color"], "strength": strength * 0.8}
 	dmg_source = prev
 

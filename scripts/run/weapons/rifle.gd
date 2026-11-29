@@ -1,6 +1,7 @@
 extends "res://scripts/run/weapons/weapon.gd"
 ## Vanguard Rifle: accurate piercing bursts at long range. "count" = rounds per burst.
-## Traits: marksman/auto, ap/incendiary, grenade/suppress, explosive/shred, overwatch/sweep.
+## Traits: marksman/auto/barrel, ap/incendiary/headhunter, grenade/suppress/bayonet,
+## explosive/shred/execute, overwatch/sweep/drone.
 
 const COLOR := Color("9fd0ff")
 const SNIPER_COLOR := Color("ff6b6b")
@@ -23,6 +24,16 @@ const RAIL_COLOR := Color("c9f0ff")
 const MARK_COLOR := Color("ff5a7a")
 const RAIL_LENGTH := 1000.0
 var mark_pending := false  # Hunter's Mark: the next round to hit marks its target
+const BAYONET_RANGE := 70.0
+const DRONE_COLOR := Color("ffd36b")
+const DRONE_ORBIT := 46.0
+var bayonet_t := 0.0
+var drone_t := 0.0
+var drone_angle := 0.0
+
+
+func dmg() -> float:
+	return super() * (1.4 if has("barrel") else 1.0)
 
 
 func fire() -> bool:
@@ -63,6 +74,30 @@ func _tick(delta: float) -> void:
 				burst_dir = (t.position - player.position).normalized()
 			Sfx.play("rifle")
 			_round(burst_dir.rotated(randf_range(-0.02, 0.02)), dmg())
+	if has("bayonet"):
+		bayonet_t -= delta
+		if bayonet_t <= 0.0:
+			var t = target_near(player.position, player.radius + BAYONET_RANGE)
+			if t != null:
+				bayonet_t = 0.8
+				var d: Vector2 = (t.position - player.position).normalized()
+				Sfx.play("whoosh", -4.0, 1.5)
+				world.spawn_beam(player.position + d * 10.0, player.position + d * (player.radius + BAYONET_RANGE), 5.0, Color("e6f0ff"))
+				deal(t, dmg() * 1.5, d * 320.0)
+	if has("drone"):
+		drone_angle += 2.2 * delta
+		drone_t -= delta
+		if drone_t <= 0.0:
+			var near := enemies_near(player.position, RANGE * 0.7)
+			if not near.is_empty():
+				drone_t = 0.25
+				var at: Vector2 = player.position + Vector2.from_angle(drone_angle) * DRONE_ORBIT
+				var t = near[randi() % mini(6, near.size())]
+				var d: Vector2 = (t.position - at).normalized()
+				Sfx.play("rifle", -8.0, 1.4)
+				var p = spawn_projectile(at + d * 8.0, d * SPEED, dmg() * 0.6, int(stats["pierce"]), 0.85, 3.0 * area(), DRONE_COLOR, 5)
+				p.knockback = 40.0
+		queue_redraw()
 	if has("overwatch"):
 		overwatch_t -= delta
 		if overwatch_t <= 0.0:
@@ -85,7 +120,8 @@ func _tick(delta: float) -> void:
 
 
 func _round(dir: Vector2, damage: float):
-	var p = spawn_projectile(player.position + dir * 16.0, dir * SPEED, damage, int(stats["pierce"]) + (3 if has("ap") else 0) + (2 if has("ev_penetrator") else 0), 0.85, 3.5 * area(), COLOR, 5)
+	var spd := SPEED * (1.3 if has("barrel") else 1.0)
+	var p = spawn_projectile(player.position + dir * 16.0, dir * spd, damage, int(stats["pierce"]) + (3 if has("ap") else 0) + (2 if has("barrel") else 0) + (2 if has("ev_penetrator") else 0), 0.85, 3.5 * area(), COLOR, 5)
 	p.knockback = 60.0
 	if has("ev_ricochet"):
 		p.bounces = 2
@@ -168,6 +204,11 @@ func on_projectile_expire(p) -> void:
 func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
 	if has("ap") and is_big(e):
 		amount *= 1.4
+	if not e.is_prop:
+		if has("headhunter") and e.hp > e.max_hp * 0.75:
+			amount *= 1.6
+		if has("execute") and e.hp < e.max_hp * 0.4:
+			amount *= 1.6
 	e.take_damage(amount, kb)
 	if e.dead and e.has_meta("rifle_mark") and world.time <= float(e.get_meta("rifle_mark")):
 		e.remove_meta("rifle_mark")
@@ -177,9 +218,22 @@ func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
 		if next != null:
 			mark_pending = true
 			_try_mark(next)
-	if has("incendiary"):
-		e.apply_dot(amount * 0.5 / 2.0, 2.0)
+	if has("incendiary") and dot_roll("incendiary"):
+		afflict(e, amount * 0.5 / 2.0, 2.0, "incendiary")
 	if has("suppress"):
 		e.apply_slow(0.3, 1.5)
 	if has("shred"):
 		e.apply_vuln(0.2, 2.0)
+
+
+## Support Drone, circling the player (the rifle node moves with the player).
+func _draw() -> void:
+	if not has("drone"):
+		return
+	var at := Vector2.from_angle(drone_angle) * DRONE_ORBIT
+	draw_circle(at, 7.0, Color(0.12, 0.12, 0.16, 0.95))
+	draw_arc(at, 7.0, 0.0, TAU, 14, DRONE_COLOR, 2.0)
+	for k in 2:
+		var side := Vector2.from_angle(drone_angle + PI / 2.0 + PI * k) * 9.0
+		draw_line(at + side * 0.6, at + side * 1.4, Color(DRONE_COLOR, 0.7), 2.0)
+	draw_circle(at, 2.5, Color("ff6b6b"))

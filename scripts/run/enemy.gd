@@ -27,6 +27,7 @@ var dot_dps := 0.0
 var dot_tick := 0.5
 var death_burst: Dictionary = {}  # {"damage", "radius", "color", "source"}: explode when killed
 var dot_source = null   # weapon whose burn / poison is ticking (credited for its damage)
+var dot_kind := ""      # "burn", "poison" or "bleed" while dot_t > 0 (relics boost each separately)
 var dot_spread: Dictionary = {}  # {"weapon", "color", "strength"}: dying while it burns spreads it
 var vuln_t := 0.0       # vulnerability: takes (1 + vuln_amount)x damage while active
 var vuln_amount := 0.0
@@ -129,6 +130,8 @@ func take_damage(amount: float, kb: Vector2 = Vector2.ZERO, can_crit: bool = tru
 		src.credit(dealt, amount, self)
 	if dead:
 		world.on_enemy_killed(self)
+	elif dot_t > 0.0 and dot_kind == "poison" and hp < max_hp * GameData.POISON_CLOUD_HP:
+		world.maybe_poison_cloud(self)  # Plague Censer: a wandering cloud bursts out of it
 
 
 func apply_slow(amount: float, duration: float) -> void:
@@ -143,13 +146,17 @@ func apply_slow(amount: float, duration: float) -> void:
 		queue_redraw()
 
 
-## Damage over time (bleed / burn). Stronger effects replace weaker ones.
-func apply_dot(dps: float, duration: float) -> void:
+## Damage over time: "burn", "poison" or "bleed" (dot_kind). One slot: the stronger effect
+## takes it over (its kind and source), and the longer time left is kept.
+func apply_dot(dps: float, duration: float, kind: String = "burn") -> void:
 	if dead:
 		return
 	var was_burning := dot_t > 0.0
 	if not was_burning or dps >= dot_dps:
 		dot_source = world.dmg_source
+		if dot_kind != kind:
+			queue_redraw()  # the tint follows the kind
+		dot_kind = kind
 	dot_dps = maxf(dot_dps if was_burning else 0.0, dps)
 	dot_t = maxf(dot_t, duration)
 	if not was_burning:
@@ -384,10 +391,13 @@ func status_tick(delta: float) -> void:
 			var prev = world.dmg_source
 			world.dmg_source = dot_source if is_instance_valid(dot_source) else null
 			take_damage(dot_dps * 0.5, Vector2.ZERO, false)
+			if dot_kind == "burn" and world.player != null and randf() < float(world.player.stats["burn_spread"]):
+				world.burn_spread_tick(self)  # Ember Brazier: the flames leap to a neighbour
 			world.dmg_source = prev
 		if dot_t <= 0.0 and not dead:
 			dot_dps = 0.0
 			dot_spread = {}
+			dot_kind = ""
 			queue_redraw()
 
 
@@ -399,7 +409,7 @@ func status_tint(c: Color) -> Color:
 	if slow_t > 0.0:
 		return c.lerp(Color("9fdcff"), 0.45)
 	if dot_t > 0.0:
-		return c.lerp(Color("ff6a3d"), 0.35)
+		return c.lerp(GameData.DOT_COLORS.get(dot_kind, Color("ff6a3d")), 0.35)
 	if vuln_t > 0.0:
 		return c.lerp(Color("c58cff"), 0.4)
 	if weaken_t > 0.0:

@@ -1,7 +1,7 @@
 extends "res://scripts/run/weapons/weapon.gd"
 ## Viper SMG: rapid bursts of inaccurate rounds at the nearest enemy.
-## "count" = rounds per burst, fired ROUND_GAP apart. Traits: mag/tracer, spray/laser,
-## hose/hot, toxic/ricochet, storm/drum.
+## "count" = rounds per burst, fired ROUND_GAP apart. Traits: mag/tracer/light,
+## spray/laser/suppressor, hose/hot/twin, toxic/ricochet/corrode, storm/drum/sentry.
 
 const COLOR := Color("7dffb0")
 const RANGE := 520.0
@@ -22,10 +22,14 @@ var endless_added := 0    # rounds Endless Mag has added to the current burst
 var venom_busy := false   # a Viper Strike burst is resolving (its hits don't count)
 const SPACE_RANGE := 70.0 # Personal Space: how close an enemy must get (beyond touching)
 var space_cd := 0.0
+const SENTRY_COLOR := Color("5fd18f")
+const SENTRY_RANGE := 420.0
+var sentry_t := 4.0
+var sentries: Array = []   # {"pos", "t", "shot", "fx"}
 
 
 func cooldown() -> float:
-	return super() * (0.5 if has("hose") else 1.0)
+	return super() * (0.5 if has("hose") else 1.0) / (1.2 if has("light") else 1.0)
 
 
 func dmg() -> float:
@@ -83,6 +87,29 @@ func _tick(delta: float) -> void:
 		while round_t <= 0.0 and queue_left > 0:
 			round_t += ROUND_GAP
 			_fire_round()
+	if has("sentry"):
+		sentry_t -= delta
+		if sentry_t <= 0.0 and world.nearest_enemy(player.position, SENTRY_RANGE, false) != null:
+			sentry_t = 10.0
+			world.spawn_effect("ring", player.position, SENTRY_COLOR, 30.0, 0.3)
+			sentries.append({"pos": player.position, "t": 6.0, "shot": 0.0, "aim": player.facing})
+		for i in range(sentries.size() - 1, -1, -1):
+			var s: Dictionary = sentries[i]
+			s["t"] -= delta
+			s["shot"] -= delta
+			if s["t"] <= 0.0:
+				sentries.remove_at(i)
+				continue
+			if s["shot"] <= 0.0:
+				s["shot"] = 0.125
+				var t = target_near(s["pos"], SENTRY_RANGE)
+				if t != null:
+					var d: Vector2 = (t.position - s["pos"]).normalized()
+					s["aim"] = d
+					Sfx.play("smg", -6.0, 1.3)
+					var p = spawn_projectile(s["pos"] + d * 10.0, d * SPEED, dmg(), int(stats["pierce"]), 0.7, 3.0 * area(), SENTRY_COLOR, 5)
+					p.knockback = 25.0
+		queue_redraw()
 	if has("storm"):
 		storm_t -= delta
 		if storm_t <= 0.0 and storming <= 0.0:
@@ -99,6 +126,18 @@ func _tick(delta: float) -> void:
 					_round(Vector2.from_angle(storm_angle + PI * k), dmg())
 
 
+## Sentry Turrets (drawn from the SMG, which moves with the player).
+func _draw() -> void:
+	for s in sentries:
+		var at: Vector2 = to_local(s["pos"])
+		var a: Vector2 = s["aim"]
+		var fade := clampf(float(s["t"]) / 0.5, 0.0, 1.0)
+		draw_circle(at, 11.0, Color(0.1, 0.16, 0.13, 0.9 * fade))
+		draw_arc(at, 11.0, 0.0, TAU, 18, Color(SENTRY_COLOR, fade), 2.0)
+		draw_line(at, at + a * 16.0, Color(SENTRY_COLOR.lightened(0.3), fade), 4.0)
+		draw_circle(at, 4.0, Color(SENTRY_COLOR, fade))
+
+
 func _fire_round() -> void:
 	queue_left -= 1
 	queue_index += 1
@@ -111,10 +150,16 @@ func _fire_round() -> void:
 	Sfx.play("smg")
 	var damage := dmg() * (1.0 + 0.08 * (queue_index - 1) if has("hot") else 1.0)
 	_round(dir.rotated(randf_range(-jitter, jitter)), damage)
+	if has("twin"):
+		var d2: Vector2 = dir
+		if targets.size() > 1:
+			d2 = (targets[1].position - player.position).normalized()
+		_round(d2.rotated(randf_range(-jitter, jitter)), damage * 0.5)
 
 
 func _round(dir: Vector2, damage: float):
-	var p = spawn_projectile(player.position + dir * 14.0, dir * SPEED * randf_range(0.92, 1.08), damage, int(stats["pierce"]) + (1 if has("laser") else 0), 0.7, 3.0 * area(), COLOR, 5)
+	var spd := SPEED * (1.4 if has("light") else 1.0)
+	var p = spawn_projectile(player.position + dir * 14.0, dir * spd * randf_range(0.92, 1.08), damage, int(stats["pierce"]) + (1 if has("laser") else 0), 0.7, 3.0 * area(), COLOR, 5)
 	p.knockback = 25.0
 	if has("ricochet"):
 		p.bounces = 2
@@ -130,8 +175,14 @@ func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
 		return
 	if has("tracer"):
 		e.apply_vuln(0.15, 2.0)
-	if has("toxic"):
-		e.apply_dot(amount * 0.5 / 3.0, 3.0)
+	if has("suppressor"):
+		e.apply_slow(0.25, 1.5)
+	if has("corrode") and not e.is_prop:
+		var stacks := mini(10, (int(e.get_meta("corrode", 0)) if e.vuln_t > 0.0 else 0) + 1)
+		e.set_meta("corrode", stacks)
+		e.apply_vuln(0.03 * stacks, 3.0)  # keeps the strongest, so the stacks build up
+	if has("toxic") and dot_roll("toxic"):
+		afflict(e, amount * 0.5 / 3.0, 3.0, "toxic")
 		spread_dot(e, VENOM_COLOR)
 	if has("ev_viper") and not venom_busy:  # Viper Strike: every 6th hit on one enemy bursts
 		var n: int = int(e.get_meta("viper", 0)) + 1

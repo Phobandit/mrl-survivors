@@ -788,7 +788,10 @@ func _describe_option(o: Dictionary) -> Array:
 		"trait":
 			var tw: Dictionary = GameData.WEAPONS[o["id"]]
 			var choices: Array = GameData.trait_choices(o["id"], o["level"])
-			return [tw["name"], "WEAPON TRAIT  -  LV %d" % o["level"], "Choose:  %s  or  %s" % [choices[0]["name"], choices[1]["name"]], Color("c08a2b")]
+			var names: PackedStringArray = []
+			for c in choices:
+				names.append(c["name"])
+			return [tw["name"], "WEAPON TRAIT  -  LV %d" % o["level"], "Choose:  %s" % ",  ".join(names), Color("c08a2b")]
 		"passive":
 			var pdef: Dictionary = GameData.PASSIVES[o["id"]]
 			var plv: int = o["level"]
@@ -811,7 +814,7 @@ func _choose(o: Dictionary, echo: bool = false) -> void:
 	world.choose_upgrade(o, echo)
 
 
-## Second step of a "Weapon Trait" pick: choose one of the two traits for this tier.
+## Second step of a "Weapon Trait" pick: choose one of the traits for this tier.
 func show_trait_choice(o: Dictionary, all_options: Array) -> void:
 	var v := _open_modal(0.55)
 	mode = "trait"
@@ -819,7 +822,8 @@ func show_trait_choice(o: Dictionary, all_options: Array) -> void:
 	var lv: int = o["level"]
 	var w: Dictionary = GameData.WEAPONS[wid]
 	v.add_child(UI.label("WEAPON TRAIT", 40, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 4))
-	v.add_child(UI.label("%s reaches level %d.  Choose one  (keys 1-2)  -  this choice is permanent." % [w["name"], lv], 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	var choices: Array = GameData.trait_choices(wid, lv)
+	v.add_child(UI.label("%s reaches level %d.  Choose one  (keys 1-%d)  -  this choice is permanent." % [w["name"], lv, choices.size()], 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var weapon_node = world.player.weapons.get(wid)
 	if weapon_node != null and not weapon_node.traits.is_empty():
 		var owned: PackedStringArray = []
@@ -829,12 +833,11 @@ func show_trait_choice(o: Dictionary, all_options: Array) -> void:
 	var row := UI.hbox(18)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
-	var choices: Array = GameData.trait_choices(wid, lv)
 	var first: Button = null
 	for i in choices.size():
 		var t: Dictionary = choices[i]
 		var b := UI.button("", 18, Color("c08a2b"))
-		b.custom_minimum_size = Vector2(320, 210)
+		b.custom_minimum_size = Vector2(300 if choices.size() > 2 else 320, 210)
 		var inner := UI.vbox(10)
 		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		inner.offset_left = 20
@@ -977,6 +980,9 @@ func _stats_grid(p) -> GridContainer:
 		["Armor", "%.1f" % s["armor"]],
 		["Regen", "%.2f/s" % s["regen"]],
 	]
+	for kind in GameData.DOT_KINDS:  # chance bonus added to each trait's roll, and damage dealt
+		rows.append([kind.capitalize() + " chance", "%+d%%" % roundi(s[kind + "_chance"] * 100.0)])
+		rows.append([kind.capitalize() + " damage", "%d%%" % roundi(s[kind + "_damage"] * 100.0)])
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 18)

@@ -11,11 +11,18 @@ var color := Color.WHITE
 var t := 0.0
 var tick_t := 0.0
 var drift := 0.0  # > 0: slides toward the nearest enemy at this speed
+var wander := 0.0  # > 0: drifts at this speed in a slowly turning random direction (Plague Censer)
+var wander_dir := Vector2.ZERO
 var on_tick := Callable()  # optional: called with the zone each tick instead of a plain aoe()
 
 
 func _physics_process(delta: float) -> void:
 	t += delta
+	if wander > 0.0:
+		if wander_dir == Vector2.ZERO:
+			wander_dir = Vector2.from_angle(randf() * TAU)
+		wander_dir = wander_dir.rotated(randf_range(-2.5, 2.5) * delta)
+		position += wander_dir * wander * delta
 	if drift > 0.0:
 		var target = weapon.world.nearest_enemy(position, 300.0, false)
 		if target != null:

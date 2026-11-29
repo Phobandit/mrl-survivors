@@ -100,7 +100,16 @@ func _recalc(initial: bool = false) -> void:
 		"amount": int(m.get("amount", 0.0)),
 		"kill_blast": clampf(float(m.get("kill_blast", 0.0)), 0.0, 1.0),
 		"dodge_cd": GameData.DODGE_COOLDOWN * maxf(0.3, 1.0 + float(m.get("dodge_cd_pct", 0.0))),
+		"dot_chance": maxf(0.0, float(m.get("dot_chance", 0.0))),          # added to each trait's chance
+		"dot_damage": maxf(0.0, 1.0 + float(m.get("dot_damage_pct", 0.0))),  # burn / poison / bleed damage
+		"burn_spread": clampf(float(m.get("burn_spread", 0.0)), 0.0, 1.0),  # Ember Brazier
+		"poison_cloud": float(m.get("poison_cloud", 0.0)) > 0.0,            # Plague Censer
+		"bleed_burst": float(m.get("bleed_burst", 0.0)) > 0.0,              # Crimson Chalice
 	}
+	# Per kind: the shared bonus (Virulence, Agony) plus that kind's own (its relics).
+	for kind in GameData.DOT_KINDS:
+		stats[kind + "_chance"] = stats["dot_chance"] + maxf(0.0, float(m.get(kind + "_chance", 0.0)))
+		stats[kind + "_damage"] = maxf(0.0, stats["dot_damage"] + float(m.get(kind + "_damage_pct", 0.0)))
 	if initial:
 		hp = max_hp
 	elif max_hp > old_max:
@@ -324,7 +333,7 @@ func _candidate_options() -> Array:
 
 ## A generic trait card, or {} when every generic stat is used in this menu or banished.
 func _roll_generic(used: Dictionary) -> Dictionary:
-	var ids: Array = GameData.GENERIC_TRAITS.keys().filter(func(k): return not used.has(k) and not banished.has("generic:" + k))
+	var ids: Array = GameData.GENERIC_TRAITS.keys().filter(func(k): return not used.has(k) and generic_available(k))
 	if ids.is_empty():
 		return {}
 	var id: String = ids.pick_random()
@@ -337,8 +346,25 @@ func has_any_option() -> bool:
 	if not _candidate_options().is_empty():
 		return true
 	for k in GameData.GENERIC_TRAITS:
-		if not banished.has("generic:" + k):
+		if generic_available(k):
 			return true
+	return false
+
+
+## Whether a generic trait can show up on a card: not banished, and for "needs_dot" ones
+## (Virulence, Agony) only once a weapon has a burn / poison / bleed trait.
+func generic_available(k: String) -> bool:
+	if banished.has("generic:" + k):
+		return false
+	return not GameData.GENERIC_TRAITS[k].get("needs_dot", false) or has_dot_trait()
+
+
+## True if any weapon carries a trait that burns, poisons or bleeds (has a "dot_chance").
+func has_dot_trait() -> bool:
+	for w in weapons.values():
+		for t in w.traits:
+			if GameData.find_trait(w.id, t).has("dot_chance"):
+				return true
 	return false
 
 

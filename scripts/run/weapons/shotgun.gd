@@ -1,7 +1,7 @@
 extends "res://scripts/run/weapons/weapon.gd"
 ## Breacher Shotgun: a short-range spread of pellets at the nearest enemy, heavy knockback.
-## "count" = pellets per blast. Traits: slug/choke, dragon/big_game, double/flechette,
-## concussive/ricochet, auto/ring.
+## "count" = pellets per blast. Traits: slug/choke/sawed, dragon/big_game/salt,
+## double/flechette/frag_shell, concussive/ricochet/stagger, auto/ring/breach.
 
 const COLOR := Color("ffb347")
 const SLUG_COLOR := Color("fff1a8")
@@ -15,10 +15,23 @@ var blasts := 0
 var pending: Array = []   # seconds until a Double Barrel / Full Auto follow-up blast
 var auto_t := 5.0
 var winds_t := 6.0   # Four Winds
+const BREACH_COLOR := Color("ff7043")
+const BREACH_ARC := 1.6
+var fragged_blast := 0   # Frag Shells: the last blast whose first hit already exploded
+var breach_t := 6.0
+
+
+## Targeting range (Sawed-Off is shorter).
+func _range() -> float:
+	return RANGE * (0.75 if has("sawed") else 1.0)
+
+
+func dmg() -> float:
+	return super() * (1.4 if has("sawed") else 1.0)
 
 
 func fire() -> bool:
-	var target = target_near(player.position, RANGE)
+	var target = target_near(player.position, _range())
 	if target == null:
 		return false
 	_blast((target.position - player.position).normalized())
@@ -49,9 +62,10 @@ func _blast(dir: Vector2) -> void:
 
 
 func _pellet(dir: Vector2, damage: float, speed_k: float):
-	var far := 1.5 if has("flechette") else 1.0
+	var far := (1.5 if has("flechette") else 1.0) * (0.75 if has("sawed") else 1.0)
 	var p = spawn_projectile(player.position + dir * 14.0, dir * SPEED * speed_k, damage, int(stats["pierce"]) + (2 if has("flechette") else 0), LIFE * far, 3.0 * area(), COLOR, 5)
-	p.knockback = 600.0 if has("concussive") else 220.0
+	p.knockback = 600.0 if has("concussive") else (330.0 if has("sawed") else 220.0)
+	p.tags["blast"] = blasts
 	if has("ricochet"):
 		p.bounces = 2
 	if has("ev_recall"):  # flies out, then back to you (twice the life, half of it outbound)
@@ -72,6 +86,26 @@ func _four_winds() -> void:
 
 
 func on_projectile_hit(p, e) -> void:
+	# Frag Shells: the first pellet of a blast to hit explodes around its target
+	if has("frag_shell") and p.tags.has("blast") and int(p.tags["blast"]) != fragged_blast:
+		fragged_blast = int(p.tags["blast"])
+		var r := 70.0 * area()
+		Sfx.play("explode_small", -3.0, 1.2)
+		world.spawn_effect("ring", e.position, BREACH_COLOR, r, 0.22)
+		for o in world.query_enemies(e.position, r):
+			var diff: Vector2 = o.position - e.position
+			if not o.dead and diff.length() <= r + o.radius:
+				deal(o, dmg() * 1.5, diff.normalized() * 160.0)
+	# Stagger: 3 pellets of one blast on the same enemy stun it
+	if has("stagger") and p.tags.has("blast") and not e.dead and not e.is_prop:
+		var mark: Array = e.get_meta("sg_stagger", [-1, 0])
+		if int(mark[0]) != int(p.tags["blast"]):
+			mark = [int(p.tags["blast"]), 0]
+		mark[1] = int(mark[1]) + 1
+		if mark[1] == 3:
+			e.apply_stun(1.0)
+			world.spawn_effect("ring", e.position, SLUG_COLOR, e.radius + 8.0, 0.2)
+		e.set_meta("sg_stagger", mark)
 	# Shrapnel Pellets: the first hit bursts the pellet into 3 fragments that fly on
 	if has("ev_shrapnel") and not p.tags.has("frag") and not p.tags.has("fragged"):
 		p.tags["fragged"] = true
@@ -89,8 +123,15 @@ func _tick(delta: float) -> void:
 		pending[i] -= delta
 		if pending[i] <= 0.0:
 			pending.remove_at(i)
-			var t = target_near(player.position, RANGE)
+			var t = target_near(player.position, _range())
 			_blast((t.position - player.position).normalized() if t != null else player.facing)
+	if has("breach"):
+		breach_t -= delta
+		if breach_t <= 0.0:
+			var t = target_near(player.position, RANGE * 1.2, false)
+			if t != null:
+				breach_t = 6.0
+				_breach((t.position - player.position).normalized())
 	if has("ev_winds"):
 		winds_t -= delta
 		if winds_t <= 0.0 and not enemies_near(player.position, RANGE * 1.5, false).is_empty():
@@ -102,6 +143,21 @@ func _tick(delta: float) -> void:
 			auto_t = 5.0
 			for k in 6:
 				pending.append(0.12 * (k + 1))
+
+
+## Breaching Charge: a wide cone of force in front of you.
+func _breach(dir: Vector2) -> void:
+	var r := RANGE * 1.1 * area()
+	Sfx.play("explosion", -2.0, 1.1)
+	world.spawn_slash(player.position, dir.angle(), r, BREACH_ARC, BREACH_COLOR)
+	world.spawn_effect("text", player.position + Vector2(0, -40), BREACH_COLOR, 0.0, 0.7, "Breach!", 15)
+	for e in world.query_enemies(player.position, r):
+		var diff: Vector2 = e.position - player.position
+		if e.dead or diff.length() > r + e.radius:
+			continue
+		if absf(wrapf(diff.angle() - dir.angle(), -PI, PI)) > BREACH_ARC / 2.0 + 0.15:
+			continue
+		deal(e, dmg() * 4.0, diff.normalized() * 700.0)
 
 
 func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
@@ -116,8 +172,11 @@ func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
 		player.heal(1.0)
 	if big:
 		e.apply_stun(0.6)  # elites shrug off half of it, bosses three quarters
-	if has("dragon"):
-		e.apply_dot(amount * 0.6 / 2.0, 2.0)
+	if has("dragon") and dot_roll("dragon"):
+		afflict(e, amount * 0.6 / 2.0, 2.0, "dragon")
 		spread_dot(e, Color("ff7a2e"))
 	if has("concussive"):
 		e.apply_slow(0.4, 1.5)
+	if has("salt") and not e.dead and not e.is_prop:
+		e.apply_weaken(0.3, 3.0)
+		e.apply_vuln(0.15, 3.0)

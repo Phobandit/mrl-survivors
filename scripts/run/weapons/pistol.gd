@@ -1,7 +1,7 @@
 extends "res://scripts/run/weapons/weapon.gd"
 ## Foxfire Pistol (Vixen Voss): very fast, rapid single shots at the nearest enemy.
-## Built around speed and fire rate. Traits: piercing/quickdraw, hot/ricochet, akimbo/fan,
-## adrenaline/bounty, overdrive/foxfire.
+## Built around speed and fire rate. Traits: piercing/quickdraw/magnum, hot/ricochet/shock,
+## akimbo/fan/triple, adrenaline/bounty/steady, overdrive/foxfire/lucky.
 
 const COLOR := Color("ff5fa8")
 const CHARGED_COLOR := Color("ffd36b")
@@ -26,11 +26,15 @@ var hair_idle := 0.0
 var volley_mult := 1.0
 var kata_t := 0.0         # Kill Streak: double fire rate while > 0
 var streak := 0           # Kill Streak: kills toward the next ring
+const SHOCK_COLOR := Color("9fe0ff")
+var hits := 0             # Shock Rounds: hits toward the next arc
+var shocking := false     # an arc is resolving (its hits don't count)
+var steady_t := 0.0       # Steady Hand: seconds since you were last hit
 
 
 ## Fire rate multiplier from traits: 1.0 = normal, 2.0 = twice as fast.
 func fire_rate() -> float:
-	var rate := 1.0 + adrenaline
+	var rate := (1.0 + adrenaline) * (0.8 if has("magnum") else 1.0)
 	if overdrive_left > 0.0:
 		rate *= 3.0
 	if kata_t > 0.0:
@@ -40,6 +44,17 @@ func fire_rate() -> float:
 
 func cooldown() -> float:
 	return super() / fire_rate()
+
+
+func dmg() -> float:
+	var d := super() * (1.6 if has("magnum") else 1.0)
+	if has("steady"):
+		d *= 1.0 + minf(0.5, 0.05 * floorf(steady_t))
+	return d
+
+
+func on_player_hurt() -> void:
+	steady_t = 0.0
 
 
 func fire() -> bool:
@@ -56,6 +71,12 @@ func fire() -> bool:
 	volley_mult = 1.0
 	if has("akimbo") and targets.size() > 1:
 		_volley(targets[1])
+	if has("lucky") and shots % 7 == 0:
+		var off := randf() * TAU
+		for i in 14:
+			var b = _bullet(Vector2.from_angle(off + TAU * i / 14.0), dmg())
+			b.bounces = maxi(b.bounces, 1)
+			b.color = CHARGED_COLOR
 	if has("foxfire") and shots % 4 == 0:
 		var dir: Vector2 = (targets[0].position - player.position).normalized()
 		var f = spawn_projectile(player.position, dir.rotated(randf_range(-0.6, 0.6)) * 380.0, dmg(), 1, 2.2, 9.0 * area(), FOX_COLOR, 2)
@@ -76,11 +97,14 @@ func _volley(target) -> void:
 	var n := count()
 	for i in n:
 		_bullet(dir.rotated((i - (n - 1) / 2.0) * 0.07), dmg())
+	if has("triple"):
+		for a in [-0.12, 0.12]:
+			_bullet(dir.rotated(a + (n - 1) / 2.0 * 0.07 * signf(a)), dmg() * 0.6)
 
 
 func _bullet(dir: Vector2, damage: float):
-	var p = spawn_projectile(player.position + dir * 14.0, dir * SPEED, damage * volley_mult, int(stats["pierce"]) + (2 if has("piercing") else 0), 0.8, 4.0 * area(), COLOR, 5)
-	p.knockback = 40.0
+	var p = spawn_projectile(player.position + dir * 14.0, dir * SPEED, damage * volley_mult, int(stats["pierce"]) + (2 if has("piercing") else 0), 0.8, 4.0 * area() * (1.3 if has("magnum") else 1.0), COLOR, 5)
+	p.knockback = 160.0 if has("magnum") else 40.0
 	if has("ricochet"):
 		p.bounces = 2
 	bullets += 1
@@ -117,6 +141,7 @@ func on_projectile_hit(p, e) -> void:
 
 func _tick(delta: float) -> void:
 	kata_t = maxf(0.0, kata_t - delta)
+	steady_t += delta
 	if hair_stacks > 0:
 		hair_idle += delta
 		if hair_idle >= 1.0:
@@ -157,9 +182,14 @@ func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
 	if has("bounty") and is_big(e):
 		amount *= 1.5
 	e.take_damage(amount, kb)
-	if has("hot"):
-		e.apply_dot(amount * 0.5 / 2.0, 2.0)
+	if has("hot") and dot_roll("hot"):
+		afflict(e, amount * 0.5 / 2.0, 2.0, "hot")
 		spread_dot(e, Color("ff7a2e"))
+	if has("shock") and not shocking and not e.is_prop:
+		hits += 1
+		if hits >= 5:
+			hits = 0
+			_shock(e, amount * 0.6)
 	if has("ev_streak") and e.dead and not e.is_prop:
 		streak += 1
 		if streak >= 20:
@@ -177,6 +207,23 @@ func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
 			world.spawn_effect("ring", e.position, TRICK_COLOR, 12.0, 0.15)
 
 
+## Shock Rounds: lightning arcs from the enemy that was hit to up to 3 others nearby.
+func _shock(from_e, damage: float) -> void:
+	shocking = true
+	var pos: Vector2 = from_e.position
+	var arcs := 0
+	for o in enemies_near(pos, 180.0, false):
+		if arcs >= 3:
+			break
+		if o == from_e:
+			continue
+		arcs += 1
+		var fx = world.spawn_effect("arc", pos, SHOCK_COLOR, 0.0, 0.18)
+		fx.target = o.position - pos
+		deal(o, damage)
+	shocking = false
+
+
 func on_projectile_tick(p, _delta: float) -> void:
 	p.queue_redraw()  # foxfire flickers
 
@@ -189,4 +236,5 @@ func on_projectile_expire(p) -> void:
 		for e in world.query_enemies(p.position, r):
 			if not e.dead and e.position.distance_to(p.position) <= r + e.radius:
 				deal(e, dmg() * 2.0)
-				e.apply_dot(dmg() * 0.5, 2.0)
+				if dot_roll("foxfire"):
+					afflict(e, dmg() * 0.5, 2.0, "foxfire")

@@ -23,16 +23,29 @@ func _ready() -> void:
 		Meta.workshop["hopper"] = 1200
 		Meta.consumables = {"reroll": 4, "banish": 2, "echo": 1}
 		Meta.packing = {"reroll": 3, "banish": 2, "echo": 1}
+	if "gear" in args:  # the selected hero wears every test item, some upgraded (sandboxed)
+		Meta.items["test_gloves"] = 3
+		Meta.items["test_ring_a"] = 5
+		for pair in [["helmet", "test_helmet"], ["necklace", "test_necklace"], ["body", "test_body"], ["gloves", "test_gloves"], ["boots", "test_boots"], ["ring1", "test_ring_a"]]:
+			Meta.equip(Meta.selected_hero, pair[0], pair[1])
 	match screen:
 		"gacha":
 			main.show_gacha()
 		"collection":
 			if "records" in args:  # sample records for the selected hero (sandboxed)
 				Meta.hero_stats[Meta.selected_hero] = {"runs": 14, "wins": 3, "play_time": 4870.0, "kills": 9312, "best_kills": 1874, "elite_kills": 41, "boss_kills": 3, "best_level": 34, "best_time": 712.0, "crystals": 1960}
-			main.show_armory()  # relics and weapons now live in the Armory
-			if "allrelics" in args:  # own a few copies of every relic (sandboxed)
+			if "allrelics" in args:  # own a few copies of every relic (sandboxed), before the Armory builds
 				for rid in GameData.RELICS:
 					Meta.relics[rid] = maxi(int(Meta.relics.get(rid, 0)), 5)
+			main.show_armory()  # relics and weapons now live in the Armory
+			if "items" in args:  # equipment tab; an optional item id picks the one shown
+				await get_tree().process_frame
+				main.current._set_tab("equipment")
+				for a in args:
+					if GameData.EQUIPMENT.has(a):
+						main.current._view(a)
+				if "do_upgrade" in args:  # press Upgrade on the viewed item
+					main.current.upgrade_viewed()
 			if "weapons" in args:  # weapons tab; an optional weapon id picks the one shown
 				await get_tree().process_frame
 				main.current._set_tab("weapons")
@@ -68,6 +81,17 @@ func _ready() -> void:
 				if vi >= 0:
 					await get_tree().process_frame
 					main.current._view(args[vi + 1])
+				var ei := args.find("equip")  # equip [slot]: the Equipment tab, viewing that slot
+				if ei >= 0:
+					await get_tree().process_frame
+					main.current._set_tab("equipment")
+					if ei + 1 < args.size():
+						main.current._view(args[ei + 1])
+					var qi := args.find("do_equip")  # do_equip <item>: press that item's Equip in the picker
+					if qi >= 0:
+						main.current.equip(args[qi + 1])
+					if "do_unequip" in args:  # press Unequip on the viewed slot
+						main.current.unequip(main.current.viewing_slot)
 		"settings":
 			main.show_settings()
 		"debug":  # F12 panel over the main menu, after pressing a few of its buttons
@@ -402,6 +426,8 @@ func _ready() -> void:
 			var opts := [{"kind": "trait", "id": demo, "level": 6}, {"kind": "generic", "id": "crit_chance", "tier": 1}, {"kind": "generic", "id": "toughness", "tier": 3}]
 			if "commons" in args:
 				opts = [{"kind": "generic", "id": "might", "tier": 0}, {"kind": "generic", "id": "proj_speed", "tier": 2}, {"kind": "passive", "id": "power", "level": 1}]
+			if "dot" in args:  # the burn / poison / bleed boons (Virulence, Agony)
+				opts = [{"kind": "generic", "id": "virulence", "tier": 1}, {"kind": "generic", "id": "agony", "tier": 3}, {"kind": "generic", "id": "might", "tier": 0}]
 			if "longdesc" in args:  # the longest descriptions: new guns, and Riot Shield's last trait fork
 				opts = [{"kind": "weapon", "id": "riot_shield", "level": 1}, {"kind": "weapon", "id": "launcher", "level": 1}, {"kind": "weapon", "id": "rifle", "level": 1}]
 				if screen == "trait":
