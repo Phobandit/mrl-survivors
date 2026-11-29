@@ -1,4 +1,5 @@
 extends Node2D
+const CreatureArt = preload("res://scripts/run/creature_art.gd")
 ## A player projectile. Flies, damages enemies on contact until its pierce runs out,
 ## and supports trait behaviors: homing, bouncing, boomerang return and lingering traps.
 ## When it has an owning weapon, damage goes through weapon.deal() and the weapon gets
@@ -159,6 +160,8 @@ func _expire() -> void:
 
 
 func _draw() -> void:
+	if shape in [0, 1, 2, 5]:  # bolts, darts, orbs and bullets shine
+		CreatureArt.glow(self, Vector2.ZERO, radius * 4.5, color, 0.45)
 	match shape:
 		1:
 			var pts := PackedVector2Array([Vector2(radius * 2.2, 0), Vector2(0, radius * 0.6), Vector2(-radius * 1.4, 0), Vector2(0, -radius * 0.6)])

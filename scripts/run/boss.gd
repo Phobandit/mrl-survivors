@@ -257,9 +257,6 @@ func _draw() -> void:
 		var lane_col := Color(1.0, 0.45, 0.1) if lava_trail else Color(0.55, 0.85, 1.0) if frost_trail else Color(1.0, 0.2, 0.2)
 		draw_line(Vector2.ZERO, lane, Color(lane_col, 0.12 + 0.18 * pulse), r * 2.0)
 		draw_line(Vector2.ZERO, lane, Color(lane_col.lightened(0.3), 0.6), 2.0)
-	draw_set_transform(Vector2(0, r * 0.85), 0.0, Vector2(1.0, 0.35))
-	draw_circle(Vector2.ZERO, r, Color(0, 0, 0, 0.35))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# Shard fan wind-up: a tightening icy ring before the first volley
 	if state == "fan" and fan_left > 0 and fan_t > 0.0:
 		draw_arc(Vector2.ZERO, r + 8.0 + 30.0 * fan_t, 0.0, TAU, 40, Color(GameData.CHILL_COLOR, 0.8), 3.0)
@@ -272,106 +269,200 @@ func _draw() -> void:
 			_draw_gloom(r, pulse)
 
 
+# --- Looks -------------------------------------------------------------------------------------
+# Drawn in the heroes' style (creature_art.gd): dark plum outlines, two-tone cel shading with
+# violet-leaning shadows, and glowing eyes. A hit flash turns every tone white for a moment.
+
+func _boss_pal(base: Color) -> Dictionary:
+	return CreatureArt.white() if flash > 0.0 else CreatureArt.palette(status_tint(base))
+
+
+## The Gloomwarden: a crowned, hooded phantom king in a tattered cloak, holding a scepter, with
+## eyes burning in the dark of its hood (violet, then red once enraged).
 func _draw_gloom(r: float, pulse: float) -> void:
-	var body := status_tint(Color.WHITE if flash > 0.0 else color)
+	var pal := _boss_pal(color)
+	var o := CreatureArt.ow(r) * 1.1
+	var lit := flash <= 0.0
 	var eye := Color("ff3b3b") if enraged else Color("d9a6ff")
-	draw_circle(Vector2.ZERO, r * (1.25 + 0.08 * pulse), Color(eye, 0.10))
-	# Tattered cloak
-	var cloak := PackedVector2Array()
-	for i in 12:
-		var a := PI * 0.05 + PI * 0.9 * i / 11.0
-		var rr := r * (1.15 if i % 2 == 0 else 0.95)
-		cloak.append(Vector2.from_angle(a) * rr)
-	cloak.append(Vector2(-r, 0))
-	cloak.append(Vector2(r, 0))
-	draw_colored_polygon(cloak, body.darkened(0.35))
-	draw_circle(Vector2.ZERO, r, body)
-	draw_arc(Vector2.ZERO, r, 0.0, TAU, 48, body.darkened(0.55), 3.0)
-	# Crown
-	var gold := Color("ffd36b")
-	for i in 5:
-		var x := (i - 2) * r * 0.32
-		var h := r * (0.55 if i == 2 else 0.4)
-		draw_colored_polygon(PackedVector2Array([Vector2(x - r * 0.14, -r * 0.78), Vector2(x, -r * 0.78 - h), Vector2(x + r * 0.14, -r * 0.78)]), gold)
-	draw_rect(Rect2(-r * 0.78, -r * 0.86, r * 1.56, r * 0.14), gold)
-	for sx in [-1.0, 1.0]:
-		var ep := Vector2(sx * r * 0.32, -r * 0.12)
-		draw_circle(ep, r * 0.2, Color(eye, 0.3))
-		draw_circle(ep, r * 0.11, eye)
+	var hover := Vector2(0, -sin(anim_t * 2.0) * r * 0.05)
+	CreatureArt.glow(self, hover, r * 2.3, eye, 0.18 + 0.08 * pulse)
+	CreatureArt.soft_shadow(self, Vector2(0, r * 1.05), r * 0.95)
+	# The cloak: a hood rising to a point, shoulders, and a tattered hem that sways
+	var cloak := PackedVector2Array([hover + Vector2(0, -r * 1.3), hover + Vector2(r * 0.62, -r * 0.95), hover + Vector2(r * 0.98, -r * 0.3)])
+	var hem := 9
+	for i in hem + 1:
+		var x := r * 1.12 - r * 2.24 * i / hem
+		var sway := sin(anim_t * 3.0 + i) * r * 0.05
+		cloak.append(hover + Vector2(x + sway, r * (1.05 if i % 2 == 0 else 0.72)))
+	cloak.append(hover + Vector2(-r * 0.98, -r * 0.3))
+	cloak.append(hover + Vector2(-r * 0.62, -r * 0.95))
+	CreatureArt.shape(self, cloak, pal["base"], pal["outline"], o)
+	# Cel shading: the right side of the cloak falls into shadow, a lit fold on the left
+	var shade := PackedVector2Array([hover + Vector2(r * 0.1, -r * 1.2), hover + Vector2(r * 0.62, -r * 0.95), hover + Vector2(r * 0.98, -r * 0.3),
+		hover + Vector2(r * 1.05, r * 0.95), hover + Vector2(r * 0.35, r * 0.95), hover + Vector2(r * 0.3, r * 0.1)])
+	draw_colored_polygon(shade, pal["shade"])
+	draw_line(hover + Vector2(-r * 0.55, -r * 0.6), hover + Vector2(-r * 0.75, r * 0.7), pal["light"], o * 1.2, true)
+	# Gold trim and a gem clasp at the collar
+	var gold := Color("ffd36b") if lit else Color.WHITE
+	draw_polyline(PackedVector2Array([hover + Vector2(-r * 0.7, r * 0.05), hover + Vector2(0, r * 0.25), hover + Vector2(r * 0.7, r * 0.05)]), CreatureArt.OUTLINE, o * 2.6, true)
+	draw_polyline(PackedVector2Array([hover + Vector2(-r * 0.7, r * 0.05), hover + Vector2(0, r * 0.25), hover + Vector2(r * 0.7, r * 0.05)]), gold, o * 1.0, true)
+	CreatureArt.ball(self, hover + Vector2(0, r * 0.27), r * 0.11, CreatureArt.palette(eye) if lit else pal, o * 0.7)
+	# The hollow of the hood, and the eyes in it
+	draw_set_transform(hover + Vector2(0, -r * 0.42), 0.0, Vector2(1.0, 0.78))
+	draw_circle(Vector2.ZERO, r * 0.5, pal["outline"])
+	if lit:
+		draw_circle(Vector2(0, r * 0.15), r * 0.36, Color(eye, 0.12))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if lit:
+		for sx in [-1.0, 1.0]:
+			CreatureArt.glow_eye(self, hover + Vector2(sx * r * 0.2, -r * 0.42), r * (0.09 + 0.015 * pulse), eye)
+	# Crown on the hood
+	var top := -r * 1.0
+	var crown := PackedVector2Array([hover + Vector2(-r * 0.5, top), hover + Vector2(-r * 0.58, top - r * 0.42), hover + Vector2(-r * 0.3, top - r * 0.2),
+		hover + Vector2(0, top - r * 0.55), hover + Vector2(r * 0.3, top - r * 0.2), hover + Vector2(r * 0.58, top - r * 0.42), hover + Vector2(r * 0.5, top)])
+	CreatureArt.shape(self, crown, gold, CreatureArt.OUTLINE, o)
+	draw_colored_polygon(PackedVector2Array([hover + Vector2(r * 0.05, top), hover + Vector2(r * 0.3, top - r * 0.2), hover + Vector2(r * 0.58, top - r * 0.42), hover + Vector2(r * 0.5, top)]), gold.darkened(0.2))
+	if lit:
+		draw_circle(hover + Vector2(0, top - r * 0.12), r * 0.08, eye)
+	# Scepter, held off to the right (in front of the cloak; the hand grips it)
+	var grip := hover + Vector2(r * 1.02, r * 0.18)
+	draw_line(grip + Vector2(r * 0.12, r * 0.75), grip + Vector2(-r * 0.1, -r * 0.85), CreatureArt.OUTLINE, o * 3.4, true)
+	draw_line(grip + Vector2(r * 0.12, r * 0.75), grip + Vector2(-r * 0.1, -r * 0.85), Color("c9a24a") if lit else Color.WHITE, o * 1.4, true)
+	var orb := grip + Vector2(-r * 0.12, -r * 0.98)
+	if lit:
+		CreatureArt.glow(self, orb, r * 0.6, eye, 0.5 + 0.2 * pulse)
+	draw_circle(orb, r * 0.17 + o, CreatureArt.OUTLINE)
+	draw_circle(orb, r * 0.17, eye if lit else Color.WHITE)
+	draw_circle(orb + Vector2(-r * 0.05, -r * 0.05), r * 0.06, Color(1, 1, 1, 0.85))
+	# Pale ghostly hands
+	var hand := CreatureArt.white() if not lit else CreatureArt.palette(Color("cdbde6"))
+	CreatureArt.ball(self, grip, r * 0.17, hand, o * 0.8)
+	CreatureArt.ball(self, hover + Vector2(-r * 1.0, r * 0.25 + sin(anim_t * 2.5) * r * 0.06), r * 0.17, hand, o * 0.8)
+	# Motes of gloom drifting around it
+	if lit:
+		for i in 4:
+			var a := anim_t * 0.9 + TAU * i / 4.0
+			var mp := hover + Vector2(cos(a) * r * 1.45, sin(a) * r * 0.6 - r * 0.2)
+			CreatureArt.glow(self, mp, r * 0.22, eye, 0.5)
+			draw_circle(mp, r * 0.04, eye.lightened(0.5))
 
 
-## The Ember Tyrant: a hulking rock body split by molten cracks, with curved horns and a
-## burning core that flares when it is enraged.
+## The Ember Tyrant: a hulking rock brute split by molten cracks, with great curved horns, stone
+## fists, a grin full of fire and embers rising off it (hotter and brighter once enraged).
 func _draw_tyrant(r: float, pulse: float) -> void:
-	var rock := status_tint(Color.WHITE if flash > 0.0 else color)
+	var pal := _boss_pal(color)
+	var o := CreatureArt.ow(r) * 1.1
+	var lit := flash <= 0.0
 	var heat := Color("ffcf5a") if enraged else Color("ff7a2e")
-	draw_circle(Vector2.ZERO, r * (1.3 + 0.1 * pulse), Color(1.0, 0.4, 0.1, 0.10 + (0.08 if enraged else 0.0)))
-	# Horns
+	var stomp := Vector2(0, -absf(sin(anim_t * 2.4)) * r * 0.04)
+	CreatureArt.glow(self, stomp, r * 2.4, Color(1.0, 0.4, 0.1), 0.2 + (0.1 if enraged else 0.0) + 0.06 * pulse)
+	CreatureArt.soft_shadow(self, Vector2(0, r * 0.95), r * 1.05)
+	# Horns: dark, curving out and up, with glowing tips
+	var horn_pal := CreatureArt.white() if not lit else CreatureArt.palette(Color("3a2620"))
 	for sx in [-1.0, 1.0]:
-		draw_colored_polygon(PackedVector2Array([Vector2(sx * r * 0.45, -r * 0.6), Vector2(sx * r * 1.15, -r * 1.25), Vector2(sx * r * 0.95, -r * 0.55)]), Color("2a1a14"))
-		draw_colored_polygon(PackedVector2Array([Vector2(sx * r * 1.15, -r * 1.25), Vector2(sx * r * 1.02, -r * 1.0), Vector2(sx * r * 1.07, -r * 0.9)]), heat)
-	# Rock body with jagged shoulders
+		var horn := PackedVector2Array([stomp + Vector2(sx * r * 0.35, -r * 0.7), stomp + Vector2(sx * r * 0.95, -r * 0.95), stomp + Vector2(sx * r * 1.25, -r * 1.55),
+			stomp + Vector2(sx * r * 1.0, -r * 1.2), stomp + Vector2(sx * r * 0.65, -r * 1.05), stomp + Vector2(sx * r * 0.2, -r * 0.92)])
+		CreatureArt.shape(self, horn, horn_pal["base"], CreatureArt.OUTLINE, o)
+		draw_line(stomp + Vector2(sx * r * 0.5, -r * 0.92), stomp + Vector2(sx * r * 1.0, -r * 1.15), horn_pal["light"], o, true)
+		var tip := PackedVector2Array([stomp + Vector2(sx * r * 1.25, -r * 1.55), stomp + Vector2(sx * r * 1.12, -r * 1.28), stomp + Vector2(sx * r * 1.02, -r * 1.24)])
+		draw_colored_polygon(tip, heat if lit else Color.WHITE)
+	# Stone fists either side
+	for sx in [-1.0, 1.0]:
+		CreatureArt.ball(self, stomp + Vector2(sx * r * 1.05, r * 0.4), r * 0.36, pal, o)
+		if lit:
+			draw_line(stomp + Vector2(sx * r * 0.92, r * 0.28), stomp + Vector2(sx * r * 1.12, r * 0.55), heat, o * 0.8, true)
+	# The rock body: a jagged, faceted boulder, lit on the upper left
 	var body := PackedVector2Array()
 	for i in 16:
 		var a := TAU * i / 16.0
-		body.append(Vector2.from_angle(a) * r * (1.06 if i % 2 == 0 else 0.94))
-	draw_colored_polygon(body, rock)
-	draw_polyline(body + PackedVector2Array([body[0]]), rock.darkened(0.5), 3.0)
-	# Molten cracks
-	if flash <= 0.0:
-		var w := 3.0 + 1.5 * pulse
-		draw_polyline(PackedVector2Array([Vector2(-r * 0.8, r * 0.1), Vector2(-r * 0.45, r * 0.35), Vector2(-r * 0.15, r * 0.2), Vector2(0, r * 0.6)]), heat, w)
-		draw_polyline(PackedVector2Array([Vector2(r * 0.85, -r * 0.05), Vector2(r * 0.5, r * 0.25), Vector2(r * 0.35, r * 0.65)]), heat, w)
-		draw_polyline(PackedVector2Array([Vector2(-r * 0.3, -r * 0.75), Vector2(-r * 0.1, -r * 0.5)]), heat, w * 0.8)
-	# Core and eyes
-	draw_circle(Vector2(0, r * 0.15), r * (0.18 + 0.04 * pulse), Color(heat, 0.8))
+		body.append(stomp + Vector2.from_angle(a) * r * (1.06 if i % 2 == 0 else 0.93))
+	CreatureArt.shape(self, body, pal["base"], pal["outline"], o)
+	draw_colored_polygon(PackedVector2Array([body[14], body[15], body[0], body[1], body[2], body[3], body[4], body[5], body[6], stomp + Vector2(-r * 0.1, r * 0.2)]), pal["shade"])
+	draw_colored_polygon(PackedVector2Array([body[9], body[10], body[11], stomp + Vector2(-r * 0.35, -r * 0.35)]), pal["light"])
+	# Molten cracks, glowing
+	if lit:
+		var w := maxf(2.5, r * 0.07) * (1.0 + 0.3 * pulse)
+		for line in [[Vector2(-0.8, 0.1), Vector2(-0.45, 0.38), Vector2(-0.15, 0.22), Vector2(0.0, 0.62)],
+				[Vector2(0.85, -0.05), Vector2(0.5, 0.25), Vector2(0.35, 0.68)], [Vector2(-0.3, -0.78), Vector2(-0.1, -0.52), Vector2(-0.22, -0.4)]]:
+			var pts := PackedVector2Array()
+			for p in line:
+				pts.append(stomp + p * r)
+			draw_polyline(pts, Color(1.0, 0.45, 0.1, 0.35), w * 2.8, true)
+			draw_polyline(pts, heat, w, true)
+	# Heavy brow, burning eyes, and a grin full of fire
 	for sx in [-1.0, 1.0]:
-		var ep := Vector2(sx * r * 0.3, -r * 0.2)
-		draw_circle(ep, r * 0.17, Color(heat, 0.35))
-		draw_circle(ep, r * 0.09, Color("fff1a8"))
-
-
-## The Rime Sovereign: a faceted ice monarch with a snowy mantle, a crown of icicles and
-## shards of ice orbiting it (more of them, spinning faster, once it is enraged).
-func _draw_rime(r: float, pulse: float) -> void:
-	var ice := status_tint(Color.WHITE if flash > 0.0 else color)
-	var glow_c: Color = GameData.CHILL_COLOR
-	draw_circle(Vector2.ZERO, r * (1.35 + 0.1 * pulse), Color(glow_c, 0.10 + (0.08 if enraged else 0.0)))
-	# Orbiting shards (behind the body on the far side would need sorting; keep them outside)
-	var shards := 5 if enraged else 3
-	for i in shards:
-		var a := anim_t * (1.6 if enraged else 1.0) + TAU * i / shards
-		var c := Vector2.from_angle(a) * r * 1.45
-		var d := Vector2.from_angle(a + PI * 0.5)
-		var s := d.orthogonal()
-		draw_colored_polygon(PackedVector2Array([c + d * 12.0, c + s * 5.0, c - d * 9.0, c - s * 5.0]), Color(glow_c.lightened(0.3), 0.9))
-	# Crown of icicles
-	for i in 7:
-		var x := (i - 3) * r * 0.24
-		var h := r * (0.95 if i == 3 else 0.7 if absi(i - 3) == 1 else 0.5)
-		draw_colored_polygon(PackedVector2Array([Vector2(x - r * 0.11, -r * 0.7), Vector2(x, -r * 0.7 - h), Vector2(x + r * 0.11, -r * 0.7)]), Color("e8fbff") if i % 2 == 1 else glow_c)
-	# Faceted crystal body
-	var body := PackedVector2Array()
-	for i in 10:
-		body.append(Vector2.from_angle(TAU * i / 10.0 - PI * 0.5) * r * (1.04 if i % 2 == 0 else 0.96))
-	draw_colored_polygon(body, ice)
-	if flash <= 0.0:
-		for i in 10:  # facet lines from the core to each corner, lighter on the upper left
-			var lit := 0.55 if i in [7, 8, 9] else 0.18
-			draw_line(Vector2(0, -r * 0.1), body[i], Color(1, 1, 1, lit), 1.5)
-		draw_colored_polygon(PackedVector2Array([body[7], body[8], body[9], Vector2(0, -r * 0.1)]), Color(1, 1, 1, 0.18))
-	draw_polyline(body + PackedVector2Array([body[0]]), ice.darkened(0.45), 3.0)
-	# Snow collar across the chest: a straight top edge and an icicle-jagged lower edge
-	var collar := PackedVector2Array([Vector2(-r * 0.98, r * 0.12), Vector2(r * 0.98, r * 0.12)])
+		draw_line(stomp + Vector2(sx * r * 0.62, -r * 0.42), stomp + Vector2(sx * r * 0.1, -r * 0.22), CreatureArt.OUTLINE, o * 2.2, true)
+		if lit:
+			CreatureArt.glow_eye(self, stomp + Vector2(sx * r * 0.32, -r * 0.13), r * (0.1 + 0.02 * pulse), Color("fff1a8"))
+	var mouth := PackedVector2Array()
 	for i in 9:
-		var x := r * 0.9 - r * 1.8 * i / 8.0
-		collar.append(Vector2(x, r * (0.42 if i % 2 == 0 else 0.62)))
-	draw_colored_polygon(collar, Color("eef7fb") if flash <= 0.0 else Color.WHITE)
-	draw_line(Vector2(-r * 0.98, r * 0.12), Vector2(r * 0.98, r * 0.12), Color(0.6, 0.8, 0.92), 2.0)
-	# Eyes: dark sockets with a cold blue core, flaring white when enraged
-	var eye := Color.WHITE if enraged else glow_c.lightened(0.25)
-	for sx in [-1.0, 1.0]:
-		var ep := Vector2(sx * r * 0.3, -r * 0.22)
-		draw_colored_polygon(PackedVector2Array([ep + Vector2(-r * 0.2, r * 0.02), ep + Vector2(0, -r * 0.11), ep + Vector2(r * 0.2, r * 0.02), ep + Vector2(0, r * 0.1)]), Color("10283d"))
-		draw_circle(ep, r * (0.1 + 0.03 * pulse), Color(eye, 0.35))
-		draw_colored_polygon(PackedVector2Array([ep + Vector2(-r * 0.11, 0), ep + Vector2(0, -r * 0.05), ep + Vector2(r * 0.11, 0), ep + Vector2(0, r * 0.05)]), eye)
+		var x := -r * 0.42 + r * 0.84 * i / 8.0
+		mouth.append(stomp + Vector2(x, r * (0.18 if i % 2 == 0 else 0.26)))
+	for i in 9:
+		var x := r * 0.42 - r * 0.84 * i / 8.0
+		mouth.append(stomp + Vector2(x, r * (0.4 - 0.06 * absf(x / r))))
+	CreatureArt.shape(self, mouth, heat if lit else Color.WHITE, CreatureArt.OUTLINE, o * 0.8)
+	# Embers rising off it
+	if lit:
+		for i in 6:
+			var k := fmod(anim_t * 0.6 + i / 6.0, 1.0)
+			var ep := stomp + Vector2(sin(i * 2.3 + anim_t) * r * 0.9, r * 0.3 - k * r * 1.9)
+			draw_circle(ep, r * 0.035 * (1.0 - k) + 1.0, Color(heat.lightened(0.3), 1.0 - k))
+
+
+## The Rime Sovereign: a faceted ice monarch with a snowy mantle, a crown of icicles and shards
+## of ice orbiting it (more of them, spinning faster, once it is enraged).
+func _draw_rime(r: float, pulse: float) -> void:
+	var pal := _boss_pal(color)
+	var o := CreatureArt.ow(r) * 1.1
+	var lit := flash <= 0.0
+	var glow_c: Color = GameData.CHILL_COLOR
+	var hover := Vector2(0, -sin(anim_t * 1.6) * r * 0.04)
+	CreatureArt.glow(self, hover, r * 2.4, glow_c, 0.2 + (0.1 if enraged else 0.0) + 0.06 * pulse)
+	CreatureArt.soft_shadow(self, Vector2(0, r * 1.0), r)
+	var ice_light := Color("e8fbff") if lit else Color.WHITE
+	# Orbiting shards (the ones behind it first, so the body covers them)
+	var shards := 5 if enraged else 3
+	for behind in [true, false]:
+		for i in shards:
+			var a := anim_t * (1.6 if enraged else 1.0) + TAU * i / shards
+			if (sin(a) < 0.0) != behind:
+				continue
+			var c := hover + Vector2(cos(a) * r * 1.5, sin(a) * r * 0.55)
+			var d := Vector2.from_angle(a * 0.5 + PI * 0.5)
+			var s := d.orthogonal()
+			var k := 1.0 if not behind else 0.8
+			CreatureArt.shape(self, PackedVector2Array([c + d * r * 0.26 * k, c + s * r * 0.1 * k, c - d * r * 0.18 * k, c - s * r * 0.1 * k]), Color(glow_c.lightened(0.3), 0.95) if lit else Color.WHITE, CreatureArt.OUTLINE, o * 0.7)
+		if behind:
+			# Crown of icicles
+			for i in 7:
+				var x := (i - 3) * r * 0.24
+				var h := r * (0.95 if i == 3 else 0.7 if absi(i - 3) == 1 else 0.5)
+				CreatureArt.shape(self, PackedVector2Array([hover + Vector2(x - r * 0.12, -r * 0.68), hover + Vector2(x, -r * 0.68 - h), hover + Vector2(x + r * 0.12, -r * 0.68)]), ice_light if i % 2 == 1 else (glow_c if lit else Color.WHITE), CreatureArt.OUTLINE, o * 0.8)
+			# Faceted crystal body, lit on the upper left
+			var body := PackedVector2Array()
+			for i in 10:
+				body.append(hover + Vector2.from_angle(TAU * i / 10.0 - PI * 0.5) * r * (1.04 if i % 2 == 0 else 0.96))
+			CreatureArt.shape(self, body, pal["base"], pal["outline"], o)
+			var core := hover + Vector2(0, -r * 0.1)
+			for i in 10:
+				var j := (i + 1) % 10
+				var tone: Color = pal["light"] if i in [6, 7, 8] else (pal["shade"] if i in [1, 2, 3, 4] else pal["base"])
+				draw_colored_polygon(PackedVector2Array([core, body[i], body[j]]), tone)
+			if lit:
+				for i in 10:
+					draw_line(core, body[i], Color(1, 1, 1, 0.3), 1.2, true)
+			# Snow mantle across the chest, icicle-jagged at the bottom
+			var collar := PackedVector2Array([hover + Vector2(-r * 1.02, r * 0.08), hover + Vector2(r * 1.02, r * 0.08)])
+			for i in 9:
+				var x := r * 0.92 - r * 1.84 * i / 8.0
+				collar.append(hover + Vector2(x, r * (0.42 if i % 2 == 0 else 0.64)))
+			CreatureArt.shape(self, collar, Color("eef7fb") if lit else Color.WHITE, CreatureArt.OUTLINE, o)
+			draw_colored_polygon(PackedVector2Array([hover + Vector2(r * 0.15, r * 0.08), hover + Vector2(r * 1.02, r * 0.08), hover + Vector2(r * 0.92, r * 0.42), hover + Vector2(r * 0.25, r * 0.5)]), Color("c9dfee") if lit else Color.WHITE)
+			# Eyes: dark diamond sockets with a cold glow, white-hot once enraged
+			var eye := Color.WHITE if enraged else glow_c.lightened(0.25)
+			for sx in [-1.0, 1.0]:
+				var ep := hover + Vector2(sx * r * 0.3, -r * 0.24)
+				draw_colored_polygon(PackedVector2Array([ep + Vector2(-r * 0.21, r * 0.02), ep + Vector2(0, -r * 0.12), ep + Vector2(r * 0.21, r * 0.02), ep + Vector2(0, r * 0.11)]), CreatureArt.OUTLINE)
+				if lit:
+					CreatureArt.glow_eye(self, ep, r * (0.08 + 0.02 * pulse), eye)

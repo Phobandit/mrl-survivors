@@ -94,9 +94,12 @@ func show_barracks(return_to: String = "town") -> void:
 	_swap(b)
 
 
-## Armory: relics and weapons. tab: "relics" or "weapons".
-func show_armory(tab: String = "relics") -> void:
+## Armory: relics, weapons and equipment. tab: "relics", "weapons" or "equipment"; empty opens
+## the first tab (Weapons while relics are off).
+func show_armory(tab: String = "") -> void:
 	var a := ArmoryScreen.new()
+	if tab == "" or (tab == "relics" and not GameData.RELICS_ENABLED):
+		tab = "relics" if GameData.RELICS_ENABLED else "weapons"
 	a.tab = tab
 	_swap(a)
 

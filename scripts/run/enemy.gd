@@ -39,6 +39,8 @@ var glow := false       # molten cracks (Emberfall enemies)
 var frost := false      # icy sheen and pale eyes (Frostveil enemies)
 # Combat ability (GameData.ENEMY_ABILITIES), driven by World through ability_tick()
 const ShotScript = preload("res://scripts/run/enemy_bullet.gd")
+const CreatureArt = preload("res://scripts/run/creature_art.gd")
+var walk_phase := 0.0  # walk animation phase (animate())
 var ability := ""
 var ab: Dictionary = {}
 var ab_cd := 0.0
@@ -428,9 +430,30 @@ func _process(delta: float) -> void:
 		queue_redraw()
 
 
+## Idle / walk animation, called by World each physics frame while the enemy walks: slimes
+## squash and stretch, bats bob and tilt, wraiths sway, the rest waddle. Node transform only,
+## so it costs no redraw.
+func animate(delta: float) -> void:
+	if walk_phase == 0.0:
+		walk_phase = randf() * TAU
+	walk_phase += delta * (5.0 + speed * 0.03)
+	match shape:
+		"slime":
+			var s := sin(walk_phase) * 0.08
+			scale = Vector2(1.0 + s, 1.0 - s)
+		"bat":
+			rotation = sin(walk_phase * 0.8) * 0.12
+			scale = Vector2(1.0, 1.0 + sin(walk_phase * 2.0) * 0.07)
+		"wraith":
+			rotation = sin(walk_phase * 0.45) * 0.09
+		_:
+			var s := absf(sin(walk_phase)) * 0.06
+			scale = Vector2(1.0 - s * 0.5, 1.0 + s)
+			rotation = sin(walk_phase) * 0.06
+
+
 func _draw() -> void:
-	var c := status_tint(Color.WHITE if flash > 0.0 else color)
-	var dark := color.darkened(0.5)
+	var c := status_tint(color)
 	var r := radius
 	# Ability telegraphs: a danger lane before a charge, a tightening ring before other moves
 	if ab_state == "windup":
@@ -442,79 +465,32 @@ func _draw() -> void:
 			draw_line(Vector2.ZERO, lane, Color(tc.lightened(0.3), 0.75), 2.0)
 		else:
 			draw_arc(Vector2.ZERO, r + 4.0 + 10.0 * (1.0 - k), 0.0, TAU, 24, Color(tc, 0.35 + 0.6 * k), 2.5)
-	# Shadow
-	draw_set_transform(Vector2(0, r * 0.85), 0.0, Vector2(1.0, 0.35))
-	draw_circle(Vector2.ZERO, r, Color(0, 0, 0, 0.28))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-	match shape:
-		"bat":
-			var wing := PackedVector2Array([Vector2(-r * 0.3, -r * 0.2), Vector2(-r * 2.1, -r * 0.9), Vector2(-r * 1.5, r * 0.5)])
-			draw_colored_polygon(wing, c.darkened(0.25))
-			var wing_r := PackedVector2Array([Vector2(r * 0.3, -r * 0.2), Vector2(r * 1.5, r * 0.5), Vector2(r * 2.1, -r * 0.9)])
-			draw_colored_polygon(wing_r, c.darkened(0.25))
-		"brute":
-			draw_colored_polygon(PackedVector2Array([Vector2(-r * 0.7, -r * 0.5), Vector2(-r * 0.9, -r * 1.4), Vector2(-r * 0.3, -r * 0.8)]), Color("efe3c8"))
-			draw_colored_polygon(PackedVector2Array([Vector2(r * 0.7, -r * 0.5), Vector2(r * 0.3, -r * 0.8), Vector2(r * 0.9, -r * 1.4)]), Color("efe3c8"))
-		"wraith":
-			draw_colored_polygon(PackedVector2Array([Vector2(-r * 0.8, 0), Vector2(r * 0.8, 0), Vector2(r * 0.3, r * 1.8), Vector2(0, r * 1.2), Vector2(-r * 0.4, r * 1.9)]), Color(c, 0.7))
-
-	draw_circle(Vector2.ZERO, r, c)
-	draw_arc(Vector2.ZERO, r, 0.0, TAU, 24, dark, 2.0)
-	if glow and flash <= 0.0:  # molten cracks
-		var hot := Color("ffcf5a")
-		draw_polyline(PackedVector2Array([Vector2(-r * 0.7, r * 0.2), Vector2(-r * 0.3, r * 0.45), Vector2(0, r * 0.25), Vector2(r * 0.35, r * 0.55)]), hot, maxf(1.5, r * 0.1))
-		draw_polyline(PackedVector2Array([Vector2(r * 0.55, -r * 0.55), Vector2(r * 0.3, -r * 0.35)]), hot, maxf(1.2, r * 0.08))
-	if frost and flash <= 0.0:  # icy sheen and a few frost crystals on top
-		draw_arc(Vector2.ZERO, r * 0.72, PI * 1.1, PI * 1.55, 10, Color(1, 1, 1, 0.55), maxf(1.5, r * 0.12))
-		for k in 3:
-			var cp := Vector2((k - 1) * r * 0.42, -r * (0.95 if k == 1 else 0.82))
-			var s := maxf(2.0, r * (0.22 if k == 1 else 0.16))
-			draw_colored_polygon(PackedVector2Array([cp + Vector2(0, -s * 1.6), cp + Vector2(s * 0.5, 0), cp + Vector2(-s * 0.5, 0)]), Color("e8fbff"))
-
-	# Eyes
-	if shape == "skeleton":
-		draw_circle(Vector2(-r * 0.35, -r * 0.1), r * 0.25, Color(0.1, 0.08, 0.1))
-		draw_circle(Vector2(r * 0.35, -r * 0.1), r * 0.25, Color(0.1, 0.08, 0.1))
-		draw_rect(Rect2(-r * 0.3, r * 0.35, r * 0.6, r * 0.12), Color(0.2, 0.18, 0.18))
-		if type_id == "ash_knight":  # glowing visor slit instead of a jaw
-			draw_rect(Rect2(-r * 0.55, -r * 0.2, r * 1.1, r * 0.18), Color("ff7a3d"))
-		elif frost:  # cold blue sparks in the sockets
-			draw_circle(Vector2(-r * 0.35, -r * 0.1), r * 0.1, GameData.CHILL_COLOR)
-			draw_circle(Vector2(r * 0.35, -r * 0.1), r * 0.1, GameData.CHILL_COLOR)
-	else:
-		var eye := Color("ff3b3b") if shape in ["brute", "wraith"] else Color.WHITE
-		if glow or type_id in ["imp", "flame_wraith"]:
-			eye = Color("fff1a8")
-		elif frost:
-			eye = Color("2a6fa8")  # deep blue, so the eyes read against pale ice bodies
-		draw_circle(Vector2(-r * 0.32, -r * 0.15), r * 0.18, eye)
-		draw_circle(Vector2(r * 0.32, -r * 0.15), r * 0.18, eye)
-		if eye == Color.WHITE:
-			draw_circle(Vector2(-r * 0.32, -r * 0.1), r * 0.08, Color.BLACK)
-			draw_circle(Vector2(r * 0.32, -r * 0.1), r * 0.08, Color.BLACK)
+	# Elites and champions stand in a glowing pool of their color, under their feet
+	if elite or champion:
+		var gc: Color = GameData.EVENTS["champions"]["color"] if champion else Color("ffd36b")
+		draw_set_transform(Vector2(0, r * 0.9), 0.0, Vector2(1.0, 0.36))
+		draw_circle(Vector2.ZERO, r * 1.7, Color(gc, 0.14))
+		draw_circle(Vector2.ZERO, r * 1.3, Color(gc, 0.18))
+		draw_arc(Vector2.ZERO, r * 1.7, 0.0, TAU, 40, Color(gc, 0.85), 2.5 / 0.36 * 0.5)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# The creature itself, in the heroes' outlined, cel-shaded style (creature_art.gd)
+	var pal: Dictionary = CreatureArt.white() if flash > 0.0 else CreatureArt.palette(c)
+	CreatureArt.draw_creature(self, shape, r, pal, {"glow": glow, "frost": frost, "type": type_id, "flash": flash > 0.0})
 
 	if stun_t > 0.0:  # dizzy stars over the head
 		for i in 3:
 			var sp := Vector2((i - 1) * r * 0.6, -r - 6.0 - (4.0 if i == 1 else 0.0))
 			var s := maxf(2.5, r * 0.22)
 			draw_colored_polygon(PackedVector2Array([sp + Vector2(0, -s), sp + Vector2(s * 0.3, -s * 0.3), sp + Vector2(s, 0), sp + Vector2(s * 0.3, s * 0.3), sp + Vector2(0, s), sp + Vector2(-s * 0.3, s * 0.3), sp + Vector2(-s, 0), sp + Vector2(-s * 0.3, -s * 0.3)]), Color("ffe066"))
-	if elite:
-		draw_arc(Vector2.ZERO, r + 5.0, 0.0, TAU, 40, Color("ffd36b"), 3.0)
+	# Health bar over the head (above horns and ears) with an outline; champions also wear a crown
+	if elite or champion:
+		var bc: Color = GameData.EVENTS["champions"]["color"] if champion else Color("ffd36b")
 		var w := r * 2.2
-		draw_rect(Rect2(-w / 2.0, -r - 14.0, w, 5.0), Color(0, 0, 0, 0.7))
-		draw_rect(Rect2(-w / 2.0, -r - 14.0, w * clampf(hp / max_hp, 0.0, 1.0), 5.0), Color("ffd36b"))
-	if champion:
-		var cc: Color = GameData.EVENTS["champions"]["color"]
-		# Spiked aura ring and a crown, plus a health bar
-		draw_arc(Vector2.ZERO, r + 6.0, 0.0, TAU, 40, Color(cc, 0.9), 3.0)
-		for i in 8:
-			var a := TAU * i / 8.0
-			draw_line(Vector2.from_angle(a) * (r + 7.0), Vector2.from_angle(a) * (r + 13.0), cc, 2.5)
-		var top := -r - 8.0
-		draw_colored_polygon(PackedVector2Array([Vector2(-r * 0.5, top), Vector2(-r * 0.55, top - r * 0.45), Vector2(-r * 0.25, top - r * 0.2),
-			Vector2(0, top - r * 0.6), Vector2(r * 0.25, top - r * 0.2), Vector2(r * 0.55, top - r * 0.45), Vector2(r * 0.5, top)]), cc)
-		var w := r * 2.4
-		var by := -r - 22.0 - r * 0.6
-		draw_rect(Rect2(-w / 2.0, by, w, 5.0), Color(0, 0, 0, 0.7))
-		draw_rect(Rect2(-w / 2.0, by, w * clampf(hp / max_hp, 0.0, 1.0), 5.0), cc)
+		var by := -r * 1.75 - 8.0
+		if champion:
+			var top := -r * 1.6
+			CreatureArt.shape(self, PackedVector2Array([Vector2(-r * 0.5, top), Vector2(-r * 0.55, top - r * 0.45), Vector2(-r * 0.25, top - r * 0.2),
+				Vector2(0, top - r * 0.6), Vector2(r * 0.25, top - r * 0.2), Vector2(r * 0.55, top - r * 0.45), Vector2(r * 0.5, top)]), bc, CreatureArt.OUTLINE, 1.5)
+			by = top - r * 0.6 - 10.0
+		draw_rect(Rect2(-w / 2.0 - 1.5, by - 1.5, w + 3.0, 8.0), CreatureArt.OUTLINE)
+		draw_rect(Rect2(-w / 2.0, by, w * clampf(hp / max_hp, 0.0, 1.0), 5.0), bc)

@@ -4,6 +4,7 @@ extends Node2D
 ## spatial grid, which is far cheaper than per-enemy physics bodies.
 
 const PlayerScript = preload("res://scripts/run/player.gd")
+const CreatureArt = preload("res://scripts/run/creature_art.gd")
 const EnemyScript = preload("res://scripts/run/enemy.gd")
 const BossScript = preload("res://scripts/run/boss.gd")
 const PropScript = preload("res://scripts/run/prop.gd")
@@ -102,6 +103,18 @@ func _ready() -> void:
 	camera.position_smoothing_speed = 8.0
 	player.add_child(camera)
 	camera.make_current()
+
+	# Soft dark edges over the world, under the HUD
+	var vignette := CanvasLayer.new()
+	vignette.layer = 5
+	add_child(vignette)
+	var vig_rect := TextureRect.new()
+	vig_rect.texture = CreatureArt.vignette_texture()
+	vig_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	vig_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	vig_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vig_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	vignette.add_child(vig_rect)
 
 	hud = HudScript.new()
 	add_child(hud)
@@ -337,7 +350,8 @@ func _on_boss_defeated(b) -> void:
 		spawn_pickup("crystal", b.position + Vector2.from_angle(TAU * i / 12.0) * 40.0, 3)
 	var prizes: Dictionary = stage["victory_tokens"]
 	for k in prizes:
-		_add_token(k, prizes[k])
+		if GameData.drops_currency(k):
+			_add_token(k, prizes[k])
 	# The night ends: every remaining enemy crumbles.
 	for e in enemies:
 		if not e.dead and not e.is_prop:
@@ -387,7 +401,7 @@ func _break_prop(e) -> void:
 	if randf() < float(d["powerup"]):
 		spawn_powerup(e.position + Vector2(-8, -6))
 	if randf() < float(d.get("token", 0.0)):
-		spawn_token(e.position + Vector2(8, -10), ["silver_sigil", "silver_key"].pick_random())
+		spawn_token(e.position + Vector2(8, -10), ["silver_sigil", "silver_key"].filter(GameData.drops_currency).pick_random())
 	for i in 5:  # splinters
 		spawn_effect("ring", e.position + Vector2.from_angle(randf() * TAU) * e.radius * 0.6, Color("e8c07a"), 6.0, 0.25)
 
@@ -500,6 +514,7 @@ func _update_enemies(delta: float) -> void:
 					push += diff / dist * (min_d - dist)
 		e.position = epos + vel * delta + push * 0.3 + e.knock * delta
 		e.knock *= decay
+		e.animate(delta)
 		if d < e.radius + pr and e.can_touch():
 			player.take_damage(e.hit_damage())
 			if not running:
@@ -561,7 +576,7 @@ func on_enemy_killed(e) -> void:
 		spawn_pickup("chest", e.position, 1)
 		spawn_powerup(e.position + Vector2(0, 26))
 		if randf() < GameData.ELITE_TOKEN_CHANCE:
-			spawn_token(e.position + Vector2(24, 8), GameData.ELITE_TOKENS.pick_random())  # Sigil, Key or Ingot, evenly
+			spawn_token(e.position + Vector2(24, 8), GameData.ELITE_TOKENS.filter(GameData.drops_currency).pick_random())  # Sigil, Key or Ingot, evenly (no Keys while relics are off)
 	else:
 		spawn_pickup("xp", e.position, e.xp)
 	var roll := randf()

@@ -43,8 +43,8 @@ func _draw() -> void:
 	match kind:
 		"ring":
 			var r := radius * (0.35 + 0.65 * k)
-			draw_circle(Vector2.ZERO, r, Color(color, 0.15 * a))
-			draw_arc(Vector2.ZERO, r, 0.0, TAU, 64, Color(color, a), 2.0 + 6.0 * a)
+			draw_circle(Vector2.ZERO, r, Color(color, 0.08 * a))
+			draw_arc(Vector2.ZERO, r, 0.0, TAU, 64, Color(color, 0.8 * a), 1.5 + 3.5 * a, true)
 		"arc":
 			if points.is_empty():
 				var side := target.orthogonal().normalized()

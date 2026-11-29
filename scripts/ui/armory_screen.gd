@@ -28,7 +28,7 @@ func _ready() -> void:
 
 
 func _tabs() -> Array:
-	return ["relics", "weapons", "equipment"]
+	return ["relics", "weapons", "equipment"] if GameData.RELICS_ENABLED else ["weapons", "equipment"]
 
 
 func _tab_text(t: String) -> String:
@@ -696,7 +696,7 @@ func _build_footer(box: VBoxContainer) -> void:
 
 
 func _after_show() -> void:
-	subtitle_label.text = "Relics, weapons and equipment   -   %d crystals" % Meta.crystals
+	subtitle_label.text = "%s   -   %d crystals" % ["Relics, weapons and equipment" if GameData.RELICS_ENABLED else "Weapons and equipment", Meta.crystals]
 	if tab_buttons.has("equipment"):
 		tab_buttons["equipment"].text = _tab_text("equipment")
 	gear_footer.visible = tab == "equipment"

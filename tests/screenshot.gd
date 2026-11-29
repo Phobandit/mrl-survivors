@@ -23,6 +23,10 @@ func _ready() -> void:
 		Meta.workshop["hopper"] = 1200
 		Meta.consumables = {"reroll": 4, "banish": 2, "echo": 1}
 		Meta.packing = {"reroll": 3, "banish": 2, "echo": 1}
+	var hero_arg := args.find("hero")  # hero <id>: play as this hero (run modes; sandboxed)
+	if hero_arg >= 0 and hero_arg + 1 < args.size() and GameData.HEROES.has(args[hero_arg + 1]):
+		Meta.heroes[args[hero_arg + 1]] = maxi(1, int(Meta.heroes.get(args[hero_arg + 1], 0)))
+		Meta.selected_hero = args[hero_arg + 1]
 	if "gear" in args:  # an inventory of rolled items, one worn in every slot but the ring (sandboxed)
 		seed(7)
 		for slot in GameData.EQUIP_SLOTS:
@@ -197,6 +201,60 @@ func _ready() -> void:
 			print("GUARD: menu still open after early Space = %s (mode=%s)" % [w.hud.mode == "level", w.hud.mode])
 			w.hud._close_modal()
 			w.hud.mode = ""
+		"bosses":  # all three bosses side by side, frozen, zoomed in (one enraged: "enraged")
+			Meta.selected_stage = "meadow"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			w.player.xp_next = 999999.0
+			for wp in w.player.weapons.values():
+				wp.process_mode = Node.PROCESS_MODE_DISABLED
+			w.camera.zoom = Vector2(1.7, 1.7)
+			w.camera.position_smoothing_enabled = false
+			w.camera.offset = Vector2(0, 500)
+			w.hud.visible = false
+			var center: Vector2 = w.player.position + w.camera.offset
+			var x := -250.0
+			for bid in GameData.BOSSES:
+				var b = w.BossScript.new()
+				b.setup_boss(w, GameData.BOSSES[bid])
+				b.position = center + Vector2(x, 10)
+				b.speed = 0.0
+				b.attack_cd = 999.0
+				b.enraged = "enraged" in args
+				w.enemy_layer.add_child(b)
+				x += 250.0
+			await get_tree().create_timer(0.5).timeout
+			get_tree().paused = true
+		"bestiary":  # bestiary [zoom]: every enemy type in a row, one elite, frozen, camera zoomed in
+			Meta.selected_stage = "meadow"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			w.player.xp_next = 999999.0
+			for wp in w.player.weapons.values():
+				wp.process_mode = Node.PROCESS_MODE_DISABLED
+			var zoom := float(args[2]) if args.size() > 2 and args[2].is_valid_float() else 2.6
+			w.camera.zoom = Vector2(zoom, zoom)
+			w.camera.position_smoothing_enabled = false
+			# The hero stays off screen, above, unless "hero <id>" asks to see one: then in the gap
+			# between the last column and the elite
+			w.camera.offset = Vector2(0, 400) if hero_arg < 0 else Vector2(-150, -75)
+			w.hud.visible = false
+			var pp: Vector2 = w.player.position + w.camera.offset
+			var ids: Array = GameData.ENEMIES.keys()
+			var per_row := 5
+			for i in ids.size():
+				@warning_ignore("integer_division")
+				var row := i / per_row
+				var e = w.spawn_enemy(ids[i], pp + Vector2(-210 + (i % per_row) * 75, -80 + row * 72), false)
+				e.speed = 0.0
+				e.ability = ""
+			var el = w.spawn_enemy("brute", pp + Vector2(190, -10), true)
+			el.speed = 0.0
+			el.ability = ""
+			await get_tree().create_timer(0.4).timeout
+			get_tree().paused = true
 		"abilities":  # one of each ability-user near the player, all caught mid-telegraph
 			Meta.selected_stage = "meadow"
 			main.start_run()

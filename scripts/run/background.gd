@@ -3,6 +3,7 @@ extends Node2D
 
 const GRID := 64.0
 const DECOR_CELL := 128.0
+const PATCH_CELL := 300.0
 
 var target: Node2D
 var stage: Dictionary = {}  # GameData.STAGES entry: ground / grid colors and decor style
@@ -25,9 +26,12 @@ func _draw() -> void:
 	var half := get_viewport_rect().size * 0.5 + Vector2(160, 160)
 	var tl := center - half
 	var br := center + half
-	draw_rect(Rect2(tl, half * 2.0), stage.get("ground", Color("17211d")))
+	var ground: Color = stage.get("ground", Color("17211d"))
+	draw_rect(Rect2(tl, half * 2.0), ground)
+	_draw_patches(tl, br, ground)
 
 	var line_col: Color = stage.get("grid", Color(1, 1, 1, 0.035))
+	line_col.a *= 0.45  # faint: the patches and decor now carry the sense of motion
 	var x := floorf(tl.x / GRID) * GRID
 	while x < br.x:
 		draw_line(Vector2(x, tl.y), Vector2(x, br.y), line_col, 1.0)
@@ -44,28 +48,80 @@ func _draw() -> void:
 		for cy in range(floori(tl.y / DECOR_CELL), ceili(br.y / DECOR_CELL)):
 			var h := absi(hash(Vector2i(cx, cy)))
 			var kind := h % 7
-			if kind > 2:
-				continue
 			var p := Vector2(cx * DECOR_CELL + (h >> 4) % 128, cy * DECOR_CELL + (h >> 12) % 128)
-			if ember:
-				_draw_ember_decor(kind, p, h)
+			if ember or frost:
+				if kind > 2:
+					continue
+				if ember:
+					_draw_ember_decor(kind, p, h)
+				else:
+					_draw_frost_decor(kind, p, h)
 				continue
-			if frost:
-				_draw_frost_decor(kind, p, h)
+			if kind > 4:
 				continue
-			match kind:
-				0:  # grass tuft
-					var g := Color("2c4a35")
-					draw_line(p, p + Vector2(-4, -9), g, 2.0)
-					draw_line(p, p + Vector2(0, -12), g, 2.0)
-					draw_line(p, p + Vector2(4, -9), g, 2.0)
-				1:  # pebble
-					draw_circle(p, 4.0 + (h >> 20) % 4, Color("2a3330"))
-				2:  # flower
-					draw_circle(p, 3.0, Color("4a3a5c"))
-					draw_circle(p, 1.2, Color("8a7aa8"))
+			_draw_meadow_decor(kind, p, h)
 	if frost:
 		_draw_snowfall(tl, br)
+
+
+## Large soft patches of lighter and darker ground, so the floor isn't one flat color.
+func _draw_patches(tl: Vector2, br: Vector2, ground: Color) -> void:
+	for cx in range(floori(tl.x / PATCH_CELL) - 1, ceili(br.x / PATCH_CELL) + 1):
+		for cy in range(floori(tl.y / PATCH_CELL) - 1, ceili(br.y / PATCH_CELL) + 1):
+			var h := absi(hash(Vector2i(cx * 31, cy * 17)))
+			var p := Vector2(cx * PATCH_CELL + (h >> 3) % int(PATCH_CELL), cy * PATCH_CELL + (h >> 11) % int(PATCH_CELL))
+			var light := h % 3 == 0
+			var col := ground.lightened(0.12) if light else ground.darkened(0.35)
+			col.h = ground.h  # keep the ground's own hue, so patches never look like grey fog
+			var w := 90.0 + float((h >> 7) % 90)
+			draw_set_transform(p, float(h % 314) / 100.0, Vector2(1.0, 0.55))
+			draw_circle(Vector2.ZERO, w, Color(col, 0.09))
+			draw_circle(Vector2(w * 0.3, 0), w * 0.7, Color(col, 0.08))
+			draw_circle(Vector2(-w * 0.25, w * 0.15), w * 0.5, Color(col, 0.07))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Moonlit Meadow ground: outlined grass tufts, flowers, stones and mushrooms, in the same
+## outlined, two-tone style as the characters.
+func _draw_meadow_decor(kind: int, p: Vector2, h: int) -> void:
+	var ol := Color("0f1712")
+	match kind:
+		0, 3:  # grass tuft: three or four blades, dark rim, two greens
+			var n := 3 + h % 2
+			for pass_i in 2:
+				for k in n:
+					var x := (k - (n - 1) / 2.0) * 4.0
+					var tip := p + Vector2(x * 1.6, -9.0 - float((h >> (k * 3)) % 6))
+					if pass_i == 0:
+						draw_line(p + Vector2(x, 0), tip, ol, 4.0, true)
+					else:
+						draw_line(p + Vector2(x, 0), tip, Color("3f7a4a") if k % 2 == 0 else Color("2f5e3c"), 2.0, true)
+		1:  # stone: rim, body, light top
+			var r := 4.0 + (h >> 20) % 4
+			draw_set_transform(p, 0.0, Vector2(1.3, 0.85))
+			draw_circle(Vector2.ZERO, r + 1.5, ol)
+			draw_circle(Vector2.ZERO, r, Color("3a4440"))
+			draw_circle(Vector2(-r * 0.2, -r * 0.3), r * 0.6, Color("4d5a55"))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		2:  # flower: five petals around a bright centre
+			var petal: Color = [Color("b08ae0"), Color("e07aa8"), Color("e0c66a")][h % 3]
+			for k in 5:
+				var pp := p + Vector2.from_angle(TAU * k / 5.0 + float(h % 10)) * 3.2
+				draw_circle(pp, 3.2, ol)
+			for k in 5:
+				var pp := p + Vector2.from_angle(TAU * k / 5.0 + float(h % 10)) * 3.2
+				draw_circle(pp, 2.2, petal)
+			draw_circle(p, 1.8, Color("fff1b0"))
+		4:  # a little glowing mushroom
+			var glow := 0.5 + 0.5 * sin(t * 1.3 + float(h % 50))
+			draw_circle(p + Vector2(0, -5), 9.0, Color(0.5, 0.9, 1.0, 0.05 + 0.05 * glow))
+			draw_rect(Rect2(p + Vector2(-2.5, -5), Vector2(5, 6)), ol)
+			draw_rect(Rect2(p + Vector2(-1.5, -5), Vector2(3, 5)), Color("d8d0c0"))
+			draw_set_transform(p + Vector2(0, -6), 0.0, Vector2(1.0, 0.65))
+			draw_circle(Vector2.ZERO, 6.5, ol)
+			draw_circle(Vector2.ZERO, 5.0, Color("4fa8c8"))
+			draw_circle(Vector2(-1.5, -1.5), 2.0, Color("9fe0f0"))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 ## Frostveil ground: snow drifts, cracked ice sheets and glinting ice crystals.

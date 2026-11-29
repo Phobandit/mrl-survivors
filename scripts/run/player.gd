@@ -15,6 +15,7 @@ const WEAPON_SCRIPTS := {
 }
 # Weapon slots: two ranged and one melee-only. When a kind's slots are full, new weapons of that
 # kind stop appearing in level-up choices.
+const CreatureArt = preload("res://scripts/run/creature_art.gd")
 const MAX_RANGED := 2
 const MAX_MELEE := 1
 const MAX_WEAPONS := MAX_RANGED + MAX_MELEE
@@ -481,9 +482,6 @@ func apply_upgrade(o: Dictionary) -> void:
 # --- Drawing ---------------------------------------------------------------------
 
 func _draw() -> void:
-	var col: Color = hero["color"]
-	if invuln > 0.0 and int(invuln * 20.0) % 2 == 0:
-		col = Color.WHITE
 	var bob := sin(walk_t * 14.0) * 2.0 if moving else 0.0
 	var body := Vector2(0, -bob)
 
@@ -503,15 +501,12 @@ func _draw() -> void:
 	if sprite != null:
 		_draw_sprite(body)
 	else:
-		# Cape trailing opposite to facing
-		var back := -facing * radius * 0.9
-		var side := facing.orthogonal() * radius * 0.7
-		draw_colored_polygon(PackedVector2Array([body + side, body - side, body + back * 1.4]), col.darkened(0.45))
-		draw_circle(body, radius, col)
-		draw_arc(body, radius, 0.0, TAU, 32, col.darkened(0.55), 2.5)
-		var look := facing * 4.0
-		draw_circle(body + Vector2(-4.5, -3) + look, 2.6, Color(0.08, 0.08, 0.12))
-		draw_circle(body + Vector2(4.5, -3) + look, 2.6, Color(0.08, 0.08, 0.12))
+		# A chibi figure in the same style as the hero artwork (creature_art.gd)
+		if absf(facing.x) > 0.2:
+			face_left = facing.x < 0.0
+		var blink := invuln > 0.0 and int(invuln * 20.0) % 2 == 0
+		CreatureArt.draw_hero(self, Vector2(0, radius + 2.0), 56.0, hero["color"], -1.0 if face_left else 1.0,
+			{"style": CreatureArt.hero_style(hero_id), "flash": blink, "bob": bob / 56.0 * 2.6})
 
 	# Active buffs: small colored motes circling the hero
 	var i := 0

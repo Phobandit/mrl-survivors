@@ -967,7 +967,7 @@ func _drive_menus() -> void:
 	print("WALLET after run: %s" % str(GameData.CURRENCY_ORDER.map(func(c): return "%s=%d" % [c, Meta.currency(c)])))
 	var g = main.current
 	# Summon x1 and x10 on every banner through the screen, funding each one first.
-	for cat in GameData.BANNER_CATEGORIES:
+	for cat in GameData.banner_categories():
 		g._select_category(cat)
 		for bid in GameData.BANNER_ORDER[cat]:
 			var b: Dictionary = GameData.BANNERS[bid]
@@ -980,7 +980,16 @@ func _drive_menus() -> void:
 			await get_tree().process_frame
 	print("GACHA: heroes=%s relics=%s" % [str(Meta.heroes), str(Meta.relics)])
 	# Starlight: a full meter opens exactly one free, non-maxed SSR; a maxed category can't open.
-	for cat in ["hero", "relic"]:
+	if not GameData.RELICS_ENABLED:  # relics off: their banners refuse, and they give no bonuses
+		Meta.relics["hourglass"] = 5
+		Meta.add_currency("crystals", 1000)
+		var tabs_ok: bool = not g.tab_buttons.has("relic")
+		var refused: bool = Meta.pull("relic_common", 1).is_empty() and not Meta.can_open_starlight("relic")
+		var no_mods: bool = Meta.get_relic_mods().is_empty()
+		var no_keys: bool = GameData.ELITE_TOKENS.filter(GameData.drops_currency) == ["silver_sigil", "silver_ingot"] and not GameData.drops_currency("gold_key") and GameData.drops_currency("gold_ingot")
+		print("RELICS OFF: no relic tab %s, relic summons refused %s, no relic bonuses %s, no Key drops %s%s" % [tabs_ok, refused, no_mods, no_keys, "" if tabs_ok and refused and no_mods and no_keys else "  FAIL"])
+		Meta.relics.erase("hourglass")
+	for cat in (["hero", "relic"] if GameData.RELICS_ENABLED else ["hero"]):
 		g._select_category(cat)
 		Meta.starlight[cat] = GameData.STARLIGHT_MAX
 		g._select_banner("starlight")
@@ -1060,10 +1069,11 @@ func _drive_menus() -> void:
 	var ar_viewed := 0
 	if is_armory:
 		ar_tabs = ar.tab_buttons.keys()
-		for id in GameData.RELICS:
-			ar._view(id)
-			ar_viewed += 1
-			await get_tree().process_frame
+		if GameData.RELICS_ENABLED:
+			for id in GameData.RELICS:
+				ar._view(id)
+				ar_viewed += 1
+				await get_tree().process_frame
 		ar._set_tab("weapons")
 		for id in GameData.WEAPONS:
 			ar._view(id)
@@ -1072,7 +1082,9 @@ func _drive_menus() -> void:
 		ar._back()
 		await get_tree().process_frame
 	var ar_back_ok: bool = main.current.get_script() == main.TownScreen
-	var bad_a: bool = not is_armory or ar_tabs != ["relics", "weapons", "equipment"] or ar_viewed != GameData.RELICS.size() + GameData.WEAPONS.size() or not ar_back_ok
+	var want_tabs: Array = ["relics", "weapons", "equipment"] if GameData.RELICS_ENABLED else ["weapons", "equipment"]
+	var want_viewed: int = (GameData.RELICS.size() if GameData.RELICS_ENABLED else 0) + GameData.WEAPONS.size()
+	var bad_a: bool = not is_armory or ar_tabs != want_tabs or ar_viewed != want_viewed or not ar_back_ok
 	print("ARMORY: opened=%s, tabs %s, viewed %d relics+weapons, back to Haven %s%s" % [is_armory, str(ar_tabs), ar_viewed, ar_back_ok, "  FAIL" if bad_a else ""])
 	# The Royal Parlor: opens the summon screen; Esc returns to Haven
 	town = main.current

@@ -2,6 +2,8 @@ extends Node2D
 ## A lingering damage area (storm cloud, sunspot). Hits everything inside every `tick` seconds
 ## through its weapon's aoe(), so on-hit traits still apply.
 
+const ZoneArt = preload("res://scripts/run/creature_art.gd")
+
 var weapon
 var radius := 50.0
 var damage := 5.0
@@ -45,7 +47,8 @@ func _physics_process(delta: float) -> void:
 
 func _draw() -> void:
 	var a := clampf(1.0 - t / duration, 0.0, 1.0) * clampf(t * 6.0, 0.0, 1.0)
-	draw_circle(Vector2.ZERO, radius, Color(color, 0.16 * a))
-	draw_arc(Vector2.ZERO, radius, 0.0, TAU, 40, Color(color, 0.55 * a), 2.0)
-	var flick := 0.5 + 0.5 * sin(t * 18.0)
-	draw_arc(Vector2.ZERO, radius * (0.5 + 0.2 * flick), 0.0, TAU, 24, Color(color, 0.25 * a), 1.5)
+	# A soft glow that fades toward the edge, and one clean rim: readable without drowning the
+	# creatures underneath when several overlap
+	var flick := 0.5 + 0.5 * sin(t * 6.0)
+	ZoneArt.glow(self, Vector2.ZERO, radius * 1.05, color, (0.16 + 0.04 * flick) * a)
+	draw_arc(Vector2.ZERO, radius, 0.0, TAU, 48, Color(color, 0.4 * a), 1.5, true)

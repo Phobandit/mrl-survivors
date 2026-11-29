@@ -494,8 +494,12 @@ func can_pull(banner_id: String, count: int) -> bool:
 
 
 ## Equipment summons need room in the inventory for every item (EQUIP_INVENTORY_CAP).
+## Relic banners are closed while relics are off (GameData.RELICS_ENABLED).
 func pull_blocked(banner_id: String, count: int) -> bool:
-	return GameData.BANNERS[banner_id]["pool"] == "equipment" and gear.size() + count > GameData.EQUIP_INVENTORY_CAP
+	var pool: String = GameData.BANNERS[banner_id]["pool"]
+	if pool == "relic" and not GameData.RELICS_ENABLED:
+		return true
+	return pool == "equipment" and gear.size() + count > GameData.EQUIP_INVENTORY_CAP
 
 
 ## Performs 1 or 10 summons on a banner. Returns result dictionaries, or [] if unaffordable.
@@ -584,6 +588,8 @@ func starlight_pool(kind: String) -> Array:
 
 
 func can_open_starlight(kind: String) -> bool:
+	if kind == "relic" and not GameData.RELICS_ENABLED:
+		return false
 	return starlight_full(kind) and not starlight_pool(kind).is_empty()
 
 
@@ -604,6 +610,8 @@ func open_starlight(kind: String) -> Dictionary:
 ## Combined stat modifiers from every owned relic.
 func get_relic_mods() -> Dictionary:
 	var mods := {}
+	if not GameData.RELICS_ENABLED:
+		return mods
 	for id in relics:
 		var def: Dictionary = GameData.RELICS[id]
 		GameData.add_mods(mods, def["base"])

@@ -54,7 +54,7 @@ func _ready() -> void:
 	start.pressed.connect(func(): main.show_run_setup())
 	v.add_child(start)
 	var town := UI.button(GameData.BASE_NAME, 22, Color("c0733a"))
-	town.tooltip_text = "Your home base: summon in The Royal Parlor, heroes in the Barracks, relics and weapons in the Armory"
+	town.tooltip_text = "Your home base: summon in The Royal Parlor, heroes in the Barracks, %s in the Armory" % ("relics, weapons and equipment" if GameData.RELICS_ENABLED else "weapons and equipment")
 	town.pressed.connect(func(): main.show_town())
 	v.add_child(town)
 	var row := UI.hbox(12)

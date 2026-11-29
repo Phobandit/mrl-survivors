@@ -152,11 +152,12 @@ func _hero_detail(id: String) -> void:
 	var w: Dictionary = GameData.WEAPONS[h["weapon"]]
 	detail.add_child(UI.wrap_label("Starting weapon:  %s  -  %s" % [w["name"], w["desc"]], 15, Color.WHITE))
 	detail.add_child(UI.wrap_label("Perk:  %s" % GameData.describe_mods(h["perk"]), 15, Color("9fe8a0")))
-	var relic_text := GameData.describe_mods(Meta.get_relic_mods())
-	detail.add_child(UI.wrap_label("Relics:  %s" % (relic_text if relic_text != "" else "none yet"), 14))
+	if GameData.RELICS_ENABLED:
+		var relic_text := GameData.describe_mods(Meta.get_relic_mods())
+		detail.add_child(UI.wrap_label("Relics:  %s" % (relic_text if relic_text != "" else "none yet"), 14))
 	var gear_text := GameData.describe_mods(Meta.get_equipment_mods())
 	detail.add_child(UI.wrap_label("Equipment (%d / %d slots, shared by every hero; change it in the Armory):  %s" % [_filled_slots(), GameData.EQUIP_SLOTS.size(), gear_text if gear_text != "" else "none"], 14))
-	detail.add_child(UI.wrap_label("Stats include rank, perk, relic and equipment bonuses.", 13, Color(0.5, 0.53, 0.65)))
+	detail.add_child(UI.wrap_label("Stats include rank, perk, relic and equipment bonuses." if GameData.RELICS_ENABLED else "Stats include rank, perk and equipment bonuses.", 13, Color(0.5, 0.53, 0.65)))
 
 	detail.add_child(HSeparator.new())
 	detail.add_child(UI.label("Records", 20, UI.GOLD))

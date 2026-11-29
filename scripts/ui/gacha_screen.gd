@@ -54,7 +54,7 @@ func _ready() -> void:
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(titles)
 	titles.add_child(UI.label("THE ROYAL PARLOR", 34, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 5))
-	titles.add_child(UI.label("Summon heroes, relics and equipment", 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	titles.add_child(UI.label("Summon heroes, relics and equipment" if GameData.RELICS_ENABLED else "Summon heroes and equipment", 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	wallet_slot = UI.hbox()
 	wallet_slot.alignment = BoxContainer.ALIGNMENT_END
 	top.add_child(wallet_slot)
@@ -62,6 +62,8 @@ func _ready() -> void:
 	var tabs := UI.hbox(10)
 	root.add_child(tabs)
 	for c in [["hero", "Hero Banners"], ["relic", "Relic Banners"], ["equipment", "Equipment Banners"]]:
+		if not c[0] in GameData.banner_categories():
+			continue
 		var b := UI.button(c[1], 18, TAB_COLOR)
 		b.custom_minimum_size = Vector2(230, 42)
 		b.pressed.connect(func(): _select_category(c[0]))

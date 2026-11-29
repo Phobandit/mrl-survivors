@@ -3,6 +3,7 @@ extends Node2D
 ## World handles magnet attraction and collection.
 
 const CurrencyIcon = preload("res://scripts/ui/currency_icon.gd")
+const CreatureArt = preload("res://scripts/run/creature_art.gd")
 
 var kind := "xp"  # "xp", "crystal", "heal", "chest", "powerup", "token"
 var value := 1
@@ -89,11 +90,16 @@ func _draw() -> void:
 			elif value >= 3:
 				col = Color("5fe08a")
 				s = 6.5
+			CreatureArt.glow(self, Vector2.ZERO, s * 2.6, col, 0.35)
+			draw_colored_polygon(_diamond(s * 0.75 + 1.6, s + 2.0), CreatureArt.OUTLINE)
 			draw_colored_polygon(_diamond(s * 0.75, s), col)
+			draw_colored_polygon(PackedVector2Array([Vector2(0, -s), Vector2(s * 0.75, 0), Vector2(0, s)]), col.darkened(0.25))  # shaded half
 			draw_colored_polygon(_diamond(s * 0.3, s * 0.45), col.lightened(0.6))
 		"crystal":
-			draw_circle(Vector2.ZERO, 12.0, Color(1.0, 0.5, 0.9, 0.18))
+			CreatureArt.glow(self, Vector2.ZERO, 20.0, Color("ff8ee6"), 0.4)
+			draw_colored_polygon(_diamond(7.6, 12.2), CreatureArt.OUTLINE)
 			draw_colored_polygon(_diamond(6.0, 10.0), Color("ff8ee6"))
+			draw_colored_polygon(PackedVector2Array([Vector2(0, -10), Vector2(6, 0), Vector2(0, 10)]), Color("d65cc0"))
 			draw_colored_polygon(_diamond(2.5, 5.0), Color.WHITE)
 		"heal":
 			draw_circle(Vector2.ZERO, 9.0, Color("e2443b"))

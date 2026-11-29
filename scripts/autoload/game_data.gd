@@ -70,10 +70,24 @@ const VICTORY_TOKENS := {"gold_sigil": 1, "gold_key": 1, "gold_ingot": 1}
 const BANNER_ORDER := {"hero": ["hero_common", "hero_rare", "hero_legend"], "relic": ["relic_common", "relic_rare", "relic_legend"],
 	"equipment": ["equip_common", "equip_rare", "equip_legend"]}
 const BANNER_CATEGORIES := ["hero", "relic", "equipment"]  # Summon screen tabs; equipment has no Starlight meter
+# Relics are switched off for now: no Relic Banners, no Armory Relics tab and no relic bonuses
+# in runs. Owned relics stay in the save, so setting this back to true restores everything.
+const RELICS_ENABLED := false
+
+
+## Whether runs drop this currency: Keys only pay for relic banners, so they stop dropping
+## while relics are off.
+func drops_currency(id: String) -> bool:
+	return RELICS_ENABLED or not id in ["silver_key", "gold_key"]
+
+
+## The banner categories in play (BANNER_CATEGORIES without relics while they are off).
+func banner_categories() -> Array:
+	return BANNER_CATEGORIES.filter(func(c): return RELICS_ENABLED or c != "relic")
 var BANNERS := {
 	"hero_common": {"name": "Common Hero Banner", "pool": "hero", "tier": 0, "currency": "crystals", "cost": 100, "cost10": 900,
 		"rates": [0.80, 0.17, 0.03], "guarantee10": 1,
-		"desc": "Any hero. Paid with crystals, which it shares with the Common Relic Banner."},
+		"desc": "Any hero. Paid with crystals, which it shares with the other Common banners."},
 	"hero_rare": {"name": "Rare Hero Banner", "pool": "hero", "tier": 1, "currency": "silver_sigil", "cost": 1, "cost10": 9,
 		"rates": [0.45, 0.47, 0.08], "guarantee10": 1,
 		"desc": "Nearly half of all summons are SR heroes, and SSR odds are almost triple."},
@@ -82,7 +96,7 @@ var BANNERS := {
 		"desc": "The best SSR hero odds. Every 10x summon holds at least one SSR hero."},
 	"relic_common": {"name": "Common Relic Banner", "pool": "relic", "tier": 0, "currency": "crystals", "cost": 100, "cost10": 900,
 		"rates": [0.80, 0.17, 0.03], "guarantee10": 1,
-		"desc": "Any relic. Paid with crystals, which it shares with the Common Hero Banner."},
+		"desc": "Any relic. Paid with crystals, which it shares with the other Common banners."},
 	"relic_rare": {"name": "Rare Relic Banner", "pool": "relic", "tier": 1, "currency": "silver_key", "cost": 1, "cost10": 9,
 		"rates": [0.45, 0.47, 0.08], "guarantee10": 1,
 		"desc": "Nearly half of all summons are SR relics, and SSR odds are almost triple."},
@@ -731,13 +745,13 @@ const BASE_UPGRADE_COST := [120, 300]
 var BASE_BUILDINGS := {
 	"armory": {"name": "Armory", "color": Color("d9614c"), "x": 0.12, "row": 1, "screen": "armory",
 		"blurb": "Racks of guns and a forge that never cools.",
-		"future": "Your relics and weapons.", "upgrade_cost": BASE_UPGRADE_COST},
+		"future": "Your relics, weapons and equipment." if RELICS_ENABLED else "Your weapons and equipment.", "upgrade_cost": BASE_UPGRADE_COST},
 	"barracks": {"name": "Barracks", "color": Color("5f9de0"), "x": 0.31, "row": 0, "screen": "barracks",
 		"blurb": "Bunks and a training yard for your heroes.",
 		"future": "Your heroes, and who fights next.", "upgrade_cost": BASE_UPGRADE_COST},
 	"parlor": {"name": "The Royal Parlor", "color": Color("a77bf0"), "x": 0.50, "row": 0, "screen": "gacha",
 		"blurb": "A columned mansion where royal guests are received.",
-		"future": "Summoning heroes and relics.", "upgrade_cost": BASE_UPGRADE_COST},
+		"future": "Summoning heroes, relics and equipment." if RELICS_ENABLED else "Summoning heroes and equipment.", "upgrade_cost": BASE_UPGRADE_COST},
 	"workshop": {"name": "Workshop", "color": Color("e3a845"), "x": 0.69, "row": 0, "screen": "",
 		"blurb": "Gears, smoke and half-built contraptions.",
 		"future": "Turns crystals into Materials between runs, and crafts consumables for runs.", "upgrade_cost": BASE_UPGRADE_COST},
