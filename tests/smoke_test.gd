@@ -32,6 +32,10 @@ func _ready() -> void:
 	# exit (or on the next launch, if this process gets killed).
 	Meta.begin_test_sandbox()
 	Meta.reset()
+	_check_attack_speed()
+	_check_equipment_rolls()
+	if not "--traits" in OS.get_cmdline_user_args() and OS.get_cmdline_user_args().find("--hero") < 0:
+		_equip_test_gear()
 	if "--relics" in OS.get_cmdline_user_args():  # 10 copies of every relic: checks they apply
 		for rid in GameData.RELICS:
 			Meta.relics[rid] = 10
@@ -90,6 +94,8 @@ func _drive_run(delta: float) -> void:
 			w.next_swarm = 455.0
 	if trait_pick >= 0:
 		_drive_traits(w)
+	if trait_pick < 0 and not hero_mode and not "--boss" in OS.get_cmdline_user_args() and not "--stress" in OS.get_cmdline_user_args():
+		_drive_gear(w)  # boss / stress modes jump the clock ahead
 	if not powerups_dropped and w.time > 2.0:
 		powerups_dropped = true  # collect one of each power-up right away
 		for id in GameData.POWERUPS:
@@ -356,6 +362,292 @@ func _sorted_str(v) -> String:
 	return str(int(v)) if (v is float and v == floorf(v)) else str(v)
 
 
+## Equipment rolls: every slot rolls only from its own pool (necklaces from all), values stay
+## in their rarity's range, no affix repeats, uniques only on SSR rings / necklaces, and loading
+## drops unknown affix / unique ids.
+func _check_equipment_rolls() -> void:
+	var bad: PackedStringArray = []
+	var uniques_seen := {}
+	var names := {}
+	var n := 0
+	for slot in GameData.EQUIP_SLOTS:
+		for rarity in 3:
+			for i in 400:
+				var it := GameData.roll_equipment(slot, rarity)
+				n += 1
+				var pool := GameData.equipment_pool(slot, rarity)
+				var want := mini(GameData.EQUIP_AFFIX_COUNT[rarity], pool.size())
+				if it["affixes"].size() != want:
+					bad.append("%s r%d has %d affixes" % [slot, rarity, it["affixes"].size()])
+				for aid in it["affixes"]:
+					var a: Dictionary = GameData.EQUIPMENT_AFFIXES[aid]
+					if slot != "necklace" and not slot in a["slots"]:
+						bad.append("%s rolled %s" % [slot, aid])
+					var r = a["values"][rarity]
+					var v := float(it["affixes"][aid])
+					if r == null or v < minf(r[0], r[1]) - 0.0001 or v > maxf(r[0], r[1]) + 0.0001:
+						bad.append("%s r%d %s=%s out of range" % [slot, rarity, aid, v])
+				var u: String = it["unique"]
+				var wants_unique: bool = rarity == 2 and slot in GameData.EQUIP_UNIQUE_SLOTS
+				if (u != "") != wants_unique or (u != "" and GameData.EQUIPMENT_UNIQUES[u]["slot"] != slot):
+					bad.append("%s r%d unique '%s'" % [slot, rarity, u])
+				if u != "":
+					uniques_seen[u] = true
+					if GameData.EQUIPMENT_UNIQUES[u].get("adds_projectiles", false) and it["affixes"].has("extra_projectile"):
+						bad.append("extra projectile with %s" % u)
+				var nm := GameData.equipment_name(it)
+				names[nm] = true
+				if nm == "":
+					bad.append("no name")
+	# Loading: unknown affix / unique ids are dropped, values clamped into range.
+	var raw := {"uid": 5, "slot": "boots", "rarity": 1, "affixes": {"move_speed": 0.5, "bogus": 1.0, "pierce": 1.0}, "unique": "bogus", "locked": true}
+	var clean := GameData.clean_equipment_item(raw)
+	var load_ok: bool = clean["affixes"].keys() == ["move_speed"] and is_equal_approx(float(clean["affixes"]["move_speed"]), 0.06) and clean["unique"] == "" and clean["locked"]
+	var unknown_slot := GameData.clean_equipment_item({"slot": "cape", "rarity": 0}).is_empty()
+	if uniques_seen.size() != GameData.EQUIPMENT_UNIQUES.size():
+		bad.append("uniques seen %d" % uniques_seen.size())
+	var examples: PackedStringArray = []
+	for nm in names.keys().slice(0, 6):
+		examples.append(nm)
+	_report("EQUIP ROLLS", bad.is_empty() and load_ok and unknown_slot, "%d items rolled, %d names (e.g. %s), uniques %d/%d, load cleaning %s/%s%s" % [n, names.size(), ", ".join(examples), uniques_seen.size(), GameData.EQUIPMENT_UNIQUES.size(), load_ok, unknown_slot, (", bad: " + ", ".join(bad.slice(0, 5))) if not bad.is_empty() else ""])
+
+
+## Armory Equipment tab: equip / unequip through the buttons, filters, lock, salvage refunds
+## (locked and worn items are skipped), "Salvage all unlocked R", and the Barracks line.
+func _check_equipment_menus() -> void:
+	Meta.gear.clear()
+	Meta.equipped.clear()
+	Meta.crystals = 0
+	var made: Array = []
+	for slot in GameData.EQUIP_SLOTS:
+		for rarity in 3:
+			made.append(Meta.add_item(GameData.roll_equipment(slot, rarity)))
+	main.show_armory()
+	await get_tree().process_frame
+	var arm = main.current
+	arm._set_tab("equipment")
+	await get_tree().process_frame
+	var bad: PackedStringArray = []
+	if arm.cards.size() != made.size():
+		bad.append("cards %d" % arm.cards.size())
+	# Equip an SR helmet through the button; its bonus reaches the start mods
+	var helm: Dictionary = made.filter(func(i): return i["slot"] == "helmet" and int(i["rarity"]) == 1)[0]
+	arm._view(str(helm["uid"]))
+	arm.equip_viewed()
+	if Meta.equipped.get("helmet", 0) != helm["uid"] or arm.equip_button.text != "Unequip":
+		bad.append("equip")
+	var mods := Meta.get_start_mods(Meta.selected_hero)
+	for aid in helm["affixes"]:
+		var key: String = GameData.EQUIPMENT_AFFIXES[aid]["mod"]
+		if float(mods.get(key, 0.0)) < float(helm["affixes"][aid]) - 0.0001:
+			bad.append("start mods miss %s" % key)
+	# The doll shows the slot; an empty slot can be viewed
+	arm._view("slot:boots")
+	if not arm.viewed_item().is_empty() or not arm.equip_button.disabled:
+		bad.append("empty slot view")
+	# Filters
+	arm.set_filter("ring")
+	var rings_only: bool = arm.cards.size() == 3
+	arm.set_filter("SSR")
+	var ssr_rings: bool = arm.cards.size() == 1
+	arm.set_filter("all")
+	if not rings_only or not ssr_rings or arm.cards.size() != made.size():
+		bad.append("filters %s/%s/%d" % [rings_only, ssr_rings, arm.cards.size()])
+	# Lock an R ring, wear an R boots; salvage refuses both, refunds the right amounts
+	var r_ring: Dictionary = made.filter(func(i): return i["slot"] == "ring" and int(i["rarity"]) == 0)[0]
+	var r_boots: Dictionary = made.filter(func(i): return i["slot"] == "boots" and int(i["rarity"]) == 0)[0]
+	arm._view(str(r_ring["uid"]))
+	arm.toggle_lock()
+	var locked_refused: bool = arm.salvage_viewed() == 0 and arm.salvage_button.disabled and not Meta.find_item(int(r_ring["uid"])).is_empty()
+	arm._view(str(r_boots["uid"]))
+	arm.equip_viewed()
+	var worn_refused: bool = arm.salvage_viewed() == 0 and not Meta.find_item(int(r_boots["uid"])).is_empty()
+	var ssr_body: Dictionary = made.filter(func(i): return i["slot"] == "body" and int(i["rarity"]) == 2)[0]
+	var sr_gloves: Dictionary = made.filter(func(i): return i["slot"] == "gloves" and int(i["rarity"]) == 1)[0]
+	arm._view(str(ssr_body["uid"]))
+	var got_ssr: int = arm.salvage_viewed()
+	arm._view(str(sr_gloves["uid"]))
+	var got_sr: int = arm.salvage_viewed()
+	var refunds_ok: bool = got_ssr == 100 and got_sr == 30 and Meta.crystals == 130
+	# Salvage all unlocked R: 6 R items minus the locked ring and the worn boots = 4 x 10
+	var res: Array = arm.salvage_all_r()
+	var all_r_ok: bool = res == [4, 40] and Meta.crystals == 170 and not Meta.find_item(int(r_ring["uid"])).is_empty() and not Meta.find_item(int(r_boots["uid"])).is_empty()
+	if not (locked_refused and worn_refused and refunds_ok and all_r_ok):
+		bad.append("salvage locked %s worn %s refunds %d/%d all R %s" % [locked_refused, worn_refused, got_ssr, got_sr, str(res)])
+	# Unequip
+	arm._view(str(r_boots["uid"]))
+	arm.equip_viewed()
+	if Meta.equipped.has("boots"):
+		bad.append("unequip")
+	var gear_left: int = Meta.gear.size()
+	# Barracks: the hero page lists the equipment bonuses
+	main.show_barracks()
+	await get_tree().process_frame
+	var br = main.current
+	var found := false
+	for ch in br.detail.get_children():
+		if ch is Label and ch.text.begins_with("Equipment (1 / 6 slots"):
+			found = true
+	if not found:
+		bad.append("barracks line")
+	_report("EQUIP MENUS", bad.is_empty(), "%d items, helmet worn, salvage SSR +%d SR +%d, all R %s, %d left, barracks line %s%s" % [made.size(), got_ssr, got_sr, str(res), gear_left, found, (", bad: " + ", ".join(bad)) if not bad.is_empty() else ""])
+	main.show_town()
+	await get_tree().process_frame
+
+
+## A known set of items for the smoke run (equipped before it starts).
+func _equip_test_gear() -> void:
+	var defs := [
+		{"slot": "body", "rarity": 2, "affixes": {"damage_reduction": 0.06, "armor": 2.0}},
+		{"slot": "gloves", "rarity": 1, "affixes": {"attack_speed": 0.05, "crit_chance": 0.02}},
+		{"slot": "boots", "rarity": 2, "affixes": {"dodge_dist": 0.2, "dodge_cd": -0.12}},
+		{"slot": "helmet", "rarity": 2, "affixes": {"stun_duration": 0.25, "powerup_duration": 0.25}},
+	]
+	for d in defs:
+		d["unique"] = ""
+		var it := Meta.add_item(d)
+		Meta.equipped[d["slot"]] = it["uid"]
+
+
+var gear_stage := 0
+var gear_report := {}
+var gear_base_mods := {}
+var gear_counts := {}
+
+
+## In the run: equipped bonuses show up in the player's stats, the damage reduction cap holds,
+## and ring stats (chain, fork, pierce, extra projectile, burn / bleed boosts) work on
+## projectile weapons while melee weapons are untouched.
+func _drive_gear(w) -> void:
+	var p = w.player
+	if gear_stage == 0 and w.time > 3.0 and w.hud.mode == "":
+		gear_stage = 1
+		var stats_ok: bool = is_equal_approx(p.stats["damage_reduction"], 0.06) and is_equal_approx(p.stats["dodge_dist"], GameData.DODGE_DISTANCE * 1.2) \
+			and is_equal_approx(p.stats["stun"], 1.25) and is_equal_approx(p.stats["powerup"], 1.25) and is_equal_approx(p.stats["dodge_cd"], GameData.DODGE_COOLDOWN * 0.88) \
+			and p.stats["attack_speed"] >= 0.05 - 0.0001
+		# Damage reduction: armor first, then the reduction, never past the cap.
+		gear_base_mods = p.meta_mods.duplicate()
+		p.meta_mods["damage_reduction"] = 0.9
+		p._recalc()
+		var capped: bool = is_equal_approx(p.stats["damage_reduction"], GameData.DAMAGE_REDUCTION_CAP)
+		p.invuln = 0.0
+		p.dodge_t = 0.0
+		var hp0: float = p.hp
+		var shield0: float = p.shield
+		p.shield = 0.0
+		p.take_damage(42.0)
+		var took: float = hp0 - p.hp
+		var want: float = (42.0 - float(p.stats["armor"])) * 0.5
+		p.hp = hp0
+		p.shield = shield0
+		p.meta_mods = gear_base_mods.duplicate()
+		p._recalc()
+		gear_report["stats"] = "stats %s, DR cap %s (took %.1f of 42, want %.1f)" % [stats_ok, capped, took, want]
+		gear_report["stats_ok"] = stats_ok and capped and absf(took - want) < 0.01
+		# Ring stats on: every projectile chains and forks, +1 pierce / projectile, bigger burns.
+		if not p.weapons.has("greataxe") and p.has_slot_for("greataxe"):
+			p.add_weapon("greataxe")
+		var before := {}
+		for wid in p.weapons:
+			before[wid] = p.weapons[wid].count()
+		var ring := {"chain_chance": 1.0, "fork_chance": 1.0, "proj_amount": 1.0, "proj_dot_damage_pct": 0.5, "proj_dot_duration_pct": 0.5}
+		for k in ring:
+			p.meta_mods[k] = ring[k]
+		p._recalc()
+		for wid in p.weapons:
+			var wpn = p.weapons[wid]
+			gear_counts[wid] = [before[wid], wpn.count(), wpn.is_projectile()]
+			wpn.forks = 0
+			wpn.chains = 0
+	elif gear_stage == 1 and w.time > 25.0:
+		gear_stage = 2
+		var rows: PackedStringArray = []
+		var ok := true
+		var some_proj := false
+		var some_melee := false
+		for wid in gear_counts:  # the weapons held when the ring stats went on
+			if not p.weapons.has(wid):
+				continue
+			var wpn = p.weapons[wid]
+			var c: Array = gear_counts.get(wid, [wpn.count(), wpn.count(), wpn.is_projectile()])
+			# Pierce: +1 on projectile weapons' projectiles (checked on one spawned off-screen)
+			p.meta_mods["proj_pierce"] = 1.0
+			p._recalc()
+			var probe = wpn.spawn_projectile(p.position + Vector2(5000, 5000), Vector2.RIGHT, 1.0, 2, 0.01, 1.0, Color.WHITE, 0)
+			var pierce_add: int = probe.pierce - 2
+			probe.queue_free()
+			p.meta_mods.erase("proj_pierce")
+			p._recalc()
+			# A burn applied through this weapon: projectile weapons get +50% dps and duration.
+			var e = null
+			for o in w.enemies:
+				if not o.dead and not o.is_prop:
+					e = o
+					break
+			var dps_ratio := -1.0
+			var t_ratio := -1.0
+			if e != null:
+				e.dot_t = 0.0
+				e.dot_dps = 0.0
+				var prev = w.dmg_source
+				w.dmg_source = wpn
+				wpn.afflict(e, 10.0, 2.0, "")
+				w.dmg_source = prev
+				dps_ratio = e.dot_dps / (10.0 * float(p.stats["burn_damage"]))
+				t_ratio = e.dot_t / 2.0
+				e.dot_t = 0.0
+				e.dot_dps = 0.0
+			if c[2]:
+				some_proj = true
+				var good: bool = c[1] == c[0] + 1 and pierce_add == 1 and wpn.forks > 0 and wpn.chains > 0 and (e == null or (is_equal_approx(dps_ratio, 1.5) and absf(t_ratio - 1.5) < 0.05))
+				ok = ok and good
+				rows.append("%s (projectile): count %d->%d, pierce +%d, forks %d, chains %d, burn x%.2f for x%.2f%s" % [wid, c[0], c[1], pierce_add, wpn.forks, wpn.chains, dps_ratio, t_ratio, "" if good else " BAD"])
+			else:
+				if GameData.is_melee(wid):
+					some_melee = true
+				var good: bool = c[1] == c[0] and pierce_add == 0 and wpn.forks == 0 and wpn.chains == 0 and (e == null or (is_equal_approx(dps_ratio, 1.0) and absf(t_ratio - 1.0) < 0.05))
+				ok = ok and good
+				rows.append("%s (not projectile): count %d->%d, pierce +%d, forks %d, chains %d, burn x%.2f for x%.2f%s" % [wid, c[0], c[1], pierce_add, wpn.forks, wpn.chains, dps_ratio, t_ratio, "" if good else " BAD"])
+		p.meta_mods = gear_base_mods.duplicate()
+		p._recalc()
+		_report("EQUIP IN RUN", bool(gear_report.get("stats_ok", false)) and ok and some_proj and some_melee, "%s; %s" % [gear_report.get("stats", "?"), "; ".join(rows)])
+
+
+## Attack speed: interval = base / (1 + attack speed), floored at 35% of base, and the values
+## converted from the old cooldown sources (attack speed = 1 / cooldown multiplier - 1).
+func _check_attack_speed() -> void:
+	var math_ok := is_equal_approx(GameData.attack_interval(0.0), 1.0) and is_equal_approx(GameData.attack_interval(0.25), 0.8) \
+		and is_equal_approx(GameData.attack_interval(1.0), 0.5) and is_equal_approx(GameData.attack_interval(1.9), 0.35) and GameData.attack_interval(1.8) > 0.35 \
+		and is_equal_approx(GameData.attack_interval(5.0), 0.35)
+	var floor_at := 1.0 / GameData.MIN_INTERVAL - 1.0  # about +186%
+	# [source, new value, old cooldown multiplier at its usual / full stack, stacks]
+	var table := [
+		["Vixen perk", float(GameData.HEROES["vixen"]["perk"]["attack_speed"]), 0.88, 1],
+		["Kairo perk", float(GameData.HEROES["kairo"]["perk"]["attack_speed"]), 0.90, 1],
+		["Tock perk", float(GameData.HEROES["tock"]["perk"]["attack_speed"]), 0.92, 1],
+		["Focus Common", float(GameData.GENERIC_TRAITS["focus"]["tiers"][0]["attack_speed"]), 0.98, 1],
+		["Focus Rare", float(GameData.GENERIC_TRAITS["focus"]["tiers"][1]["attack_speed"]), 0.96, 1],
+		["Focus Epic", float(GameData.GENERIC_TRAITS["focus"]["tiers"][2]["attack_speed"]), 0.94, 1],
+		["Focus Legendary", float(GameData.GENERIC_TRAITS["focus"]["tiers"][3]["attack_speed"]), 0.90, 1],
+		["Overclock", float(GameData.POWERUPS["overclock"]["mods"]["attack_speed"]), 0.60, 1],
+		["Haste x15", float(GameData.PASSIVES["haste"]["mod"]["attack_speed"]), 0.55, 15],
+		["Hourglass x31", float(GameData.RELICS["hourglass"]["per"]["attack_speed"]), GameData.MIN_INTERVAL, 31],
+	]
+	var bad: PackedStringArray = []
+	var rows: PackedStringArray = []
+	for r in table:
+		var total: float = r[1] * r[3]
+		var want: float = minf(1.0 / r[2] - 1.0, floor_at)
+		rows.append("%s %+.1f%% (want %+.1f%%)" % [r[0], total * 100.0, want * 100.0])
+		if absf(total - want) > 0.012 + 0.005 * r[3]:  # rounded to whole (or half) percents
+			bad.append(r[0])
+	var no_old := true
+	for src in [GameData.HEROES, GameData.RELICS, GameData.PASSIVES, GameData.POWERUPS, GameData.GENERIC_TRAITS]:
+		if str(src).contains("cooldown_pct"):
+			no_old = false
+	_report("ATTACK SPEED", math_ok and bad.is_empty() and no_old, "math %s, floor at +%.0f%%, no cooldown_pct left %s, %s%s" % [math_ok, floor_at * 100.0, no_old, ", ".join(rows), (", off: " + ", ".join(bad)) if not bad.is_empty() else ""])
+
+
 func _report(tag: String, ok: bool, detail: String) -> void:
 	print("%s: %s%s" % [tag, detail, "" if ok else "  FAIL"])
 
@@ -606,6 +898,65 @@ func _check_workshop() -> void:
 	_report("WORKSHOP SAVE", reload_ok and old_ok and reset_ok, "reload same=%s (%s), old save defaults=%s, reset clears=%s" % [reload_ok, str(after), old_ok, reset_ok])
 	main.show_menu()
 	await get_tree().process_frame
+	await _check_equipment_save()
+
+
+## Equipment in save.json: items with their rolled values, what is worn, locks, the next uid
+## and the Ingots survive a reload; unknown affix / unique ids are dropped; older saves load
+## with no equipment; Reset clears it all. Also the F12 debug buttons.
+func _check_equipment_save() -> void:
+	Meta.reset()
+	main.open_debug_menu()
+	await get_tree().process_frame
+	var dm = main.debug_menu
+	var added_rnd: int = dm.add_random_items(10)
+	var added_ssr: int = dm.add_ssr_each_slot()
+	var ing_before := [Meta.currency("silver_ingot"), Meta.currency("gold_ingot")]
+	dm.add_ssr_each_slot()
+	Meta.add_currency("silver_ingot", 10)
+	dm._change("gold_ingot", 10)
+	var ingots_ok: bool = Meta.currency("silver_ingot") == ing_before[0] + 10 and Meta.currency("gold_ingot") == ing_before[1] + 10
+	var ssr_ok: bool = Meta.gear.slice(10, 16).all(func(i): return int(i["rarity"]) == 2) and Meta.gear.slice(10, 16).map(func(i): return i["slot"]) == GameData.EQUIP_SLOTS
+	main.close_debug_menu()
+	await get_tree().process_frame
+	var debug_ok: bool = added_rnd == 10 and added_ssr == 6 and ssr_ok and ingots_ok
+	# Wear a few, lock one, then reload
+	Meta.equip_item(int(Meta.gear[10]["uid"]))
+	Meta.equip_item(int(Meta.gear[15]["uid"]))
+	Meta.set_item_locked(int(Meta.gear[3]["uid"]), true)
+	var before := [JSON.stringify(Meta.gear), Meta.equipped.duplicate(), Meta.next_item_uid, Meta.currency("silver_ingot"), Meta.currency("gold_ingot")]
+	Meta.load_game()
+	var after := [JSON.stringify(Meta.gear), Meta.equipped.duplicate(), Meta.next_item_uid, Meta.currency("silver_ingot"), Meta.currency("gold_ingot")]
+	var reload_ok: bool = _sorted_str(before) == _sorted_str(after) and bool(Meta.gear[3]["locked"])
+	# Unknown ids in the file are dropped (the item itself stays)
+	var f := FileAccess.open(Meta.SAVE_PATH, FileAccess.READ)
+	var data: Dictionary = JSON.parse_string(f.get_as_text())
+	f.close()
+	data["gear"][0]["affixes"]["no_such_affix"] = 0.5
+	data["gear"][15]["unique"] = "no_such_unique"
+	data["gear"].append({"uid": 999, "slot": "cape", "rarity": 1, "affixes": {}, "unique": ""})
+	data["equipped"]["cape"] = 999
+	f = FileAccess.open(Meta.SAVE_PATH, FileAccess.WRITE)
+	f.store_string(JSON.stringify(data))
+	f.close()
+	Meta.load_game()
+	var dropped_ok: bool = not Meta.gear[0]["affixes"].has("no_such_affix") and Meta.gear[15]["unique"] == "" and Meta.find_item(999).is_empty() and not Meta.equipped.has("cape") and Meta.gear.size() == 22
+	# An older save: no equipment fields at all (and the old per-hero "equipment" / "items")
+	data.erase("gear")
+	data.erase("equipped")
+	data.erase("next_item_uid")
+	data["equipment"] = {"vixen": {"helmet": "test_helmet"}}
+	data["items"] = {"test_helmet": 3}
+	f = FileAccess.open(Meta.SAVE_PATH, FileAccess.WRITE)
+	f.store_string(JSON.stringify(data))
+	f.close()
+	Meta.load_game()
+	var old_ok: bool = Meta.gear.is_empty() and Meta.equipped.is_empty() and Meta.next_item_uid == 1 and Meta.get_equipment_mods().is_empty()
+	Meta.add_item(GameData.roll_equipment("boots", 1))
+	Meta.equipped["boots"] = 1
+	Meta.reset()
+	var reset_ok: bool = Meta.gear.is_empty() and Meta.equipped.is_empty() and Meta.next_item_uid == 1 and Meta.currency("silver_ingot") == 3 and Meta.currency("gold_ingot") == 1
+	_report("EQUIP SAVE", debug_ok and reload_ok and dropped_ok and old_ok and reset_ok, "debug +%d random, +%d SSR (one per slot %s), +10 Ingots %s; reload same %s; unknown ids dropped %s; old save empty %s; reset clears %s" % [added_rnd, added_ssr, ssr_ok, ingots_ok, reload_ok, dropped_ok, old_ok, reset_ok])
 
 
 func _drive_menus() -> void:
@@ -616,7 +967,7 @@ func _drive_menus() -> void:
 	print("WALLET after run: %s" % str(GameData.CURRENCY_ORDER.map(func(c): return "%s=%d" % [c, Meta.currency(c)])))
 	var g = main.current
 	# Summon x1 and x10 on every banner through the screen, funding each one first.
-	for cat in ["hero", "relic"]:
+	for cat in GameData.BANNER_CATEGORIES:
 		g._select_category(cat)
 		for bid in GameData.BANNER_ORDER[cat]:
 			var b: Dictionary = GameData.BANNERS[bid]
@@ -625,7 +976,7 @@ func _drive_menus() -> void:
 			var meter_before := Meta.starlight_value(cat)
 			g._do_pull(10)
 			g._do_pull(1)
-			print("BANNER %s: wallet %s=%d, starlight %s %d -> %d" % [bid, b["currency"], Meta.currency(b["currency"]), cat, meter_before, Meta.starlight_value(cat)])
+			print("BANNER %s: wallet %s=%d, starlight %s %d -> %d, items %d" % [bid, b["currency"], Meta.currency(b["currency"]), cat, meter_before, Meta.starlight_value(cat), Meta.gear.size()])
 			await get_tree().process_frame
 	print("GACHA: heroes=%s relics=%s" % [str(Meta.heroes), str(Meta.relics)])
 	# Starlight: a full meter opens exactly one free, non-maxed SSR; a maxed category can't open.
@@ -664,7 +1015,12 @@ func _drive_menus() -> void:
 				counts[r] += 1
 			if best >= int(GameData.BANNERS[bid]["guarantee10"]):
 				guaranteed += 1
-		print("RATES %s over 20000 (in 10x): R=%.1f%% SR=%.1f%% SSR=%.1f%%  guarantee met %d/2000" % [bid, counts[0] / 200.0, counts[1] / 200.0, counts[2] / 200.0, guaranteed])
+		var rates: Array = GameData.BANNERS[bid]["rates"]
+		var rates_ok: bool = guaranteed == 2000
+		for k in 3:  # within 2 points of the listed rate (the 10x guarantee lifts SR / SSR a little)
+			rates_ok = rates_ok and absf(counts[k] / 20000.0 - float(rates[k])) < 0.02
+		print("RATES %s over 20000 (in 10x): R=%.1f%% SR=%.1f%% SSR=%.1f%% (listed %d/%d/%d)  guarantee met %d/2000%s" % [bid, counts[0] / 200.0, counts[1] / 200.0, counts[2] / 200.0, roundi(rates[0] * 100), roundi(rates[1] * 100), roundi(rates[2] * 100), guaranteed, "" if rates_ok else "  FAIL"])
+	await _check_equipment_banners(g)
 	await get_tree().create_timer(0.5).timeout
 	print("RECORD %s: %s" % [Meta.selected_hero, str(Meta.get_hero_record(Meta.selected_hero))])
 	for wid in Meta.weapon_stats:
@@ -713,16 +1069,11 @@ func _drive_menus() -> void:
 			ar._view(id)
 			ar_viewed += 1
 			await get_tree().process_frame
-		ar._set_tab("equipment")
-		for id in GameData.EQUIPMENT:
-			ar._view(id)
-			ar_viewed += 1
-			await get_tree().process_frame
 		ar._back()
 		await get_tree().process_frame
 	var ar_back_ok: bool = main.current.get_script() == main.TownScreen
-	var bad_a: bool = not is_armory or ar_tabs != ["relics", "weapons", "equipment"] or ar_viewed != GameData.RELICS.size() + GameData.WEAPONS.size() + GameData.EQUIPMENT.size() or not ar_back_ok
-	print("ARMORY: opened=%s, tabs %s, viewed %d relics+weapons+items, back to Haven %s%s" % [is_armory, str(ar_tabs), ar_viewed, ar_back_ok, "  FAIL" if bad_a else ""])
+	var bad_a: bool = not is_armory or ar_tabs != ["relics", "weapons", "equipment"] or ar_viewed != GameData.RELICS.size() + GameData.WEAPONS.size() or not ar_back_ok
+	print("ARMORY: opened=%s, tabs %s, viewed %d relics+weapons, back to Haven %s%s" % [is_armory, str(ar_tabs), ar_viewed, ar_back_ok, "  FAIL" if bad_a else ""])
 	# The Royal Parlor: opens the summon screen; Esc returns to Haven
 	town = main.current
 	town.buildings["parlor"]._activate()
@@ -766,70 +1117,9 @@ func _drive_menus() -> void:
 	if is_barracks and locked_id != "":
 		br.choose(locked_id)  # locked heroes can't be chosen
 	var picked := Meta.selected_hero
-	var bad_b: bool = not is_barracks or viewed != GameData.HEROES.size() or picked != target or tabs_seen != ["heroes", "equipment"] or br.tab_buttons.size() != 2
+	var bad_b: bool = not is_barracks or viewed != GameData.HEROES.size() or picked != target or tabs_seen != ["main"] or br.tab_buttons.size() != 0
 	print("BARRACKS: opened=%s, tabs %s, viewed %d heroes, chose %s (was %s)%s" % [is_barracks, str(tabs_seen), viewed, picked, before_hero, "  FAIL" if bad_b else ""])
-	# Equipment: the hero page's Equipment button opens the viewed hero's 7 slots; viewing each
-	# slot works; the button returns to the hero; equip rejects bad input; saves round-trip.
-	var eq_ok := false
-	var eq_note := ""
-	if is_barracks:
-		br._view(target)
-		br.equip_button.pressed.emit()
-		await get_tree().process_frame
-		var slot_cards: Array = br.cards.keys()
-		for slot in GameData.EQUIP_SLOTS:
-			br._view(slot)
-			await get_tree().process_frame
-		var on_equip: bool = br.tab == "equipment" and br.viewing_hero == target
-		br.equip_button.pressed.emit()
-		await get_tree().process_frame
-		var back_hero: bool = br.tab == "heroes" and br.cards.has(target)
-		# Test items: all owned at level 1; equip rules, the picker, moving between heroes, saves.
-		var tests_owned := true
-		for iid in GameData.EQUIPMENT:
-			if GameData.EQUIPMENT[iid].get("test", false) and Meta.item_level(iid) != 1:
-				tests_owned = false
-		var bad1 := not Meta.equip(target, "helmet", "test_ring_a")   # wrong slot type
-		var bad2 := not Meta.equip(target, "ring1", "__nothing")       # unknown item
-		var bad3 := locked_id == "" or not Meta.equip(locked_id, "ring1", "test_ring_a")  # locked hero
-		var hp_before := float(Meta.get_start_mods(target).get("max_hp_flat", 0.0))
-		br._set_tab("equipment")
-		br._view("body")
-		var picked_ui: bool = br.equip("test_body")  # the Barracks picker
-		var hp_after := float(Meta.get_start_mods(target).get("max_hp_flat", 0.0))
-		var mods_ok := is_equal_approx(hp_after - hp_before, 8.0)  # Toughness Common tier x level 1
-		var both_rings := Meta.equip(target, "ring1", "test_ring_a") and Meta.equip(target, "ring2", "test_ring_b")
-		var other := "solenne" if target != "solenne" else "wren"
-		Meta.heroes[other] = maxi(1, int(Meta.heroes.get(other, 0)))
-		var moved := Meta.equip(other, "ring1", "test_ring_a") and Meta.equipped(target, "ring1") == "" and Meta.item_holder("test_ring_a") == [other, "ring1"]
-		Meta.load_game()
-		var loaded := Meta.equipped(target, "body") == "test_body" and Meta.equipped(target, "ring2") == "test_ring_b" and Meta.equipped(other, "ring1") == "test_ring_a"
-		for hid in [target, other]:
-			for slot in GameData.EQUIP_SLOTS:
-				Meta.unequip(hid, slot)
-		var cleared := Meta.equipment.is_empty()
-		eq_ok = slot_cards == GameData.EQUIP_SLOTS and on_equip and back_hero and tests_owned and bad1 and bad2 and bad3 and picked_ui and mods_ok and both_rings and moved and loaded and cleared
-		eq_note = "slots %s, opened %s, back %s, test items %s, rejects %s/%s/%s, picker %s, mods %s, rings %s, moved %s, saved %s, cleared %s" % [str(slot_cards), on_equip, back_hero, tests_owned, bad1, bad2, bad3, picked_ui, mods_ok, both_rings, moved, loaded, cleared]
-	print("EQUIPMENT: %s%s" % [eq_note, "" if eq_ok else "  FAIL"])
-	# Armory upgrades: crystals per level, refused when poor or maxed, level 5 = 5x the bonus.
-	main.show_armory()
-	await get_tree().process_frame
-	var arm = main.current
-	arm._set_tab("equipment")
-	arm._view("test_gloves")
-	Meta.crystals = 99
-	var poor: bool = not arm.upgrade_viewed()
-	Meta.crystals = 100 + 200 + 350 + 500 + 7
-	var ups := 0
-	for i in 5:
-		if arm.upgrade_viewed():
-			ups += 1
-	var up_lv := Meta.item_level("test_gloves")
-	var gm := GameData.item_mods("test_gloves", up_lv)
-	var up_ok: bool = poor and ups == 4 and up_lv == 5 and Meta.crystals == 7 and is_equal_approx(float(gm.get("flat_damage", 0.0)), 5.0) and is_equal_approx(float(gm.get("crit_chance", 0.0)), 0.15) and arm.upgrade_button.disabled and arm.upgrade_button.text == "Max level"
-	Meta.load_game()
-	var up_saved := Meta.item_level("test_gloves") == 5
-	print("EQUIP UPGRADE: poor refused %s, %d upgrades to Lv %d, crystals left %d, Lv5 bonus %s, saved %s%s" % [poor, ups, up_lv, Meta.crystals, GameData.describe_mods(gm), up_saved, "" if up_ok and up_saved else "  FAIL"])
+	await _check_equipment_menus()
 	main.show_town()
 	await get_tree().process_frame
 	# Run setup: shows the active hero; Change hero goes to the Barracks and Back returns here
@@ -850,3 +1140,74 @@ func _drive_menus() -> void:
 	Meta.end_test_sandbox()
 	print("SMOKE TEST DONE (save restored)")
 	get_tree().quit()
+
+
+## Equipment banners through Meta.pull: rarity and slot spread over real summons, the 10x
+## guarantee, a full inventory blocking summons (with the Salvage hint), Ingot drops and the
+## one-time Ingot gift for older saves.
+func _check_equipment_banners(g) -> void:
+	var bad: PackedStringArray = []
+	var rows: PackedStringArray = []
+	for bid in GameData.BANNER_ORDER["equipment"]:
+		var b: Dictionary = GameData.BANNERS[bid]
+		var rar := [0, 0, 0]
+		var slots := {}
+		var guar := true
+		for i in 300:  # 3000 real summons per tier
+			Meta.gear.clear()
+			Meta.equipped.clear()
+			Meta.add_currency(b["currency"], int(b["cost10"]))
+			var res: Array = Meta.pull(bid, 10)
+			if res.size() != 10:
+				bad.append("%s pull %d gave %d" % [bid, i, res.size()])
+				break
+			var best := 0
+			for r in res:
+				rar[int(r["rarity"])] += 1
+				best = maxi(best, int(r["rarity"]))
+				slots[r["item"]["slot"]] = int(slots.get(r["item"]["slot"], 0)) + 1
+				if Meta.find_item(int(r["item"]["uid"])).is_empty():
+					bad.append("item not stored")
+			guar = guar and best >= int(b["guarantee10"])
+		for s in GameData.EQUIP_SLOTS:
+			if absf(float(slots.get(s, 0)) / 3000.0 - 1.0 / 6.0) > 0.03:
+				bad.append("%s slot %s at %d" % [bid, s, int(slots.get(s, 0))])
+		for k in 3:
+			if absf(rar[k] / 3000.0 - float(b["rates"][k])) > 0.035:
+				bad.append("%s rarity %d at %.1f%%" % [bid, k, rar[k] / 30.0])
+		if not guar:
+			bad.append("%s guarantee" % bid)
+		rows.append("%s R/SR/SSR %.1f/%.1f/%.1f%%" % [bid, rar[0] / 30.0, rar[1] / 30.0, rar[2] / 30.0])
+	# Full inventory: summons are refused and the screen points to Salvage
+	Meta.gear.clear()
+	for i in GameData.EQUIP_INVENTORY_CAP - 5:
+		Meta.add_item(GameData.roll_equipment("ring", 0))
+	Meta.add_currency("crystals", 2000)
+	var x1_ok := Meta.can_pull("equip_common", 1)
+	var x10_blocked := not Meta.can_pull("equip_common", 10) and Meta.pull("equip_common", 10).is_empty()
+	for i in 5:
+		Meta.add_item(GameData.roll_equipment("ring", 0))
+	var full_blocked := Meta.inventory_full() and not Meta.can_pull("equip_common", 1) and Meta.pull("equip_common", 1).is_empty() and Meta.gear.size() == GameData.EQUIP_INVENTORY_CAP
+	g._select_category("equipment")
+	g._select_banner("equip_common")
+	var ui_blocked: bool = g.pull1.disabled and g.pull10.disabled and g.hint.visible and "Salvage" in g.hint.text
+	if not (x1_ok and x10_blocked and full_blocked and ui_blocked):
+		bad.append("cap: x1 at 195 %s, x10 blocked %s, full blocked %s, screen %s" % [x1_ok, x10_blocked, full_blocked, ui_blocked])
+	Meta.gear.clear()
+	# Drops: elites pick evenly among Sigil, Key and Ingot; every boss adds a Gold Ingot
+	var drops_ok: bool = GameData.ELITE_TOKENS == ["silver_sigil", "silver_key", "silver_ingot"]
+	for sid in GameData.STAGES:
+		drops_ok = drops_ok and int(GameData.STAGES[sid]["victory_tokens"].get("gold_ingot", 0)) == 1
+	# Older saves get 3 Silver and 1 Gold Ingot once
+	Meta.grants = []
+	Meta.tokens.erase("silver_ingot")
+	Meta.tokens.erase("gold_ingot")
+	Meta.save_game()
+	Meta.load_game()
+	var gift1 := Meta.currency("silver_ingot") == 3 and Meta.currency("gold_ingot") == 1
+	Meta.save_game()
+	Meta.load_game()
+	var gift_once := Meta.currency("silver_ingot") == 3 and Meta.currency("gold_ingot") == 1 and "ingots" in Meta.grants
+	if not (drops_ok and gift1 and gift_once):
+		bad.append("drops %s, gift %s, once %s" % [drops_ok, gift1, gift_once])
+	_report("EQUIP BANNERS", bad.is_empty(), "%s; cap blocks at %d (x1 at 195 %s, x10 refused %s, screen hint %s); drops %s; old-save Ingot gift %s, once %s%s" % ["; ".join(rows), GameData.EQUIP_INVENTORY_CAP, x1_ok, x10_blocked, ui_blocked, drops_ok, gift1, gift_once, (", bad: " + ", ".join(bad.slice(0, 6))) if not bad.is_empty() else ""])

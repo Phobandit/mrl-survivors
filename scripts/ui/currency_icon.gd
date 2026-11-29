@@ -34,6 +34,13 @@ static func draw_icon(ci: CanvasItem, id: String, c: Vector2, r: float) -> void:
 			ci.draw_line(c + Vector2(-r * 0.18, -r * 0.03), c + Vector2(r * 0.8, r * 0.75), col, w)
 			ci.draw_line(c + Vector2(r * 0.42, r * 0.39), c + Vector2(r * 0.66, r * 0.15), col, w)
 			ci.draw_line(c + Vector2(r * 0.64, r * 0.6), c + Vector2(r * 0.88, r * 0.36), col, w)
+		"silver_ingot", "gold_ingot":  # one bar with a stamped anvil (equipment banners)
+			var top := PackedVector2Array([c + Vector2(-r * 0.55, -r * 0.42), c + Vector2(r * 0.55, -r * 0.42), c + Vector2(r * 0.95, r * 0.42), c + Vector2(-r * 0.95, r * 0.42)])
+			ci.draw_colored_polygon(top, col.darkened(0.15))
+			ci.draw_colored_polygon(PackedVector2Array([top[2], top[3], c + Vector2(-r * 0.95, r * 0.62), c + Vector2(r * 0.95, r * 0.62)]), col.darkened(0.5))
+			ci.draw_line(top[0], top[1], col.lightened(0.5), maxf(1.0, r * 0.12))
+			var a := c + Vector2(0, r * 0.02)  # anvil stamp
+			ci.draw_colored_polygon(PackedVector2Array([a + Vector2(-r * 0.42, -r * 0.16), a + Vector2(r * 0.42, -r * 0.16), a + Vector2(r * 0.2, r * 0.02), a + Vector2(r * 0.12, r * 0.22), a + Vector2(-r * 0.12, r * 0.22), a + Vector2(-r * 0.2, r * 0.02)]), col.darkened(0.55))
 		"materials":  # GameData.MATERIALS (match needs a literal)
 			# Two stacked bronze ingots with a small cog on top: town-building stock.
 			var ingot := func(y: float, sh: float):

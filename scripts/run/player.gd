@@ -69,6 +69,9 @@ func setup(w, id: String) -> void:
 	_recalc(true)
 	add_weapon(hero["weapon"])
 	_recalc(true)  # include stats granted by the starting weapon
+	if stats["u_opening_gift"]:  # Herald's Gift (necklace unique): a random power-up to start
+		var g: Dictionary = GameData.EQUIPMENT_UNIQUES["opening_gift"]
+		apply_powerup(g["powerups"].pick_random(), float(g["duration"]), false)
 
 
 func _recalc(initial: bool = false) -> void:
@@ -90,7 +93,8 @@ func _recalc(initial: bool = false) -> void:
 		"crit_chance": clampf(GameData.BASE_CRIT_CHANCE + float(m.get("crit_chance", 0.0)), 0.0, 1.0),
 		"crit_damage": GameData.BASE_CRIT_DAMAGE + float(m.get("crit_damage", 0.0)),
 		"proj_speed": maxf(0.3, 1.0 + float(m.get("proj_speed_pct", 0.0))),
-		"cooldown": maxf(0.35, 1.0 + float(m.get("cooldown_pct", 0.0))),
+		"attack_speed": float(m.get("attack_speed", 0.0)),  # bonus, e.g. 0.25 = +25%
+		"interval": GameData.attack_interval(float(m.get("attack_speed", 0.0))),  # x each weapon's interval
 		"area": maxf(0.3, 1.0 + float(m.get("area_pct", 0.0))),
 		"magnet": (BASE_MAGNET + float(m.get("magnet_flat", 0.0))) * (1.0 + float(m.get("magnet_pct", 0.0))),
 		"xp": 1.0 + float(m.get("xp_pct", 0.0)),
@@ -99,13 +103,27 @@ func _recalc(initial: bool = false) -> void:
 		"armor": float(m.get("armor", 0.0)),
 		"amount": int(m.get("amount", 0.0)),
 		"kill_blast": clampf(float(m.get("kill_blast", 0.0)), 0.0, 1.0),
-		"dodge_cd": GameData.DODGE_COOLDOWN * maxf(0.3, 1.0 + float(m.get("dodge_cd_pct", 0.0))),
+		"dodge_cd": maxf(GameData.EQUIP_DODGE_MIN, GameData.DODGE_COOLDOWN * (1.0 + float(m.get("dodge_cd_pct", 0.0)))),
+		"dodge_dist": GameData.DODGE_DISTANCE * maxf(0.3, 1.0 + float(m.get("dodge_dist_pct", 0.0))),
+		"damage_reduction": clampf(float(m.get("damage_reduction", 0.0)), 0.0, GameData.DAMAGE_REDUCTION_CAP),
+		"stun": maxf(0.0, 1.0 + float(m.get("stun_pct", 0.0))),          # x every stun you cause
+		"powerup": maxf(0.1, 1.0 + float(m.get("powerup_pct", 0.0))),     # x timed power-up duration
+		# Ring stats: only weapons that fire projectiles use these (Weapon.is_projectile)
+		"proj_pierce": int(m.get("proj_pierce", 0.0)),
+		"proj_amount": int(m.get("proj_amount", 0.0)),
+		"chain_chance": clampf(float(m.get("chain_chance", 0.0)), 0.0, 1.0),
+		"fork_chance": clampf(float(m.get("fork_chance", 0.0)), 0.0, 1.0),
+		"proj_dot_damage": maxf(0.0, 1.0 + float(m.get("proj_dot_damage_pct", 0.0))),
+		"proj_dot_duration": maxf(0.1, 1.0 + float(m.get("proj_dot_duration_pct", 0.0))),
 		"dot_chance": maxf(0.0, float(m.get("dot_chance", 0.0))),          # added to each trait's chance
 		"dot_damage": maxf(0.0, 1.0 + float(m.get("dot_damage_pct", 0.0))),  # burn / poison / bleed damage
 		"burn_spread": clampf(float(m.get("burn_spread", 0.0)), 0.0, 1.0),  # Ember Brazier
 		"poison_cloud": float(m.get("poison_cloud", 0.0)) > 0.0,            # Plague Censer
 		"bleed_burst": float(m.get("bleed_burst", 0.0)) > 0.0,              # Crimson Chalice
 	}
+	for uid in GameData.EQUIPMENT_UNIQUES:  # unique effects from equipment: on/off
+		var key: String = GameData.EQUIPMENT_UNIQUES[uid]["mod"]
+		stats[key] = float(m.get(key, 0.0)) > 0.0
 	# Per kind: the shared bonus (Virulence, Agony) plus that kind's own (its relics).
 	for kind in GameData.DOT_KINDS:
 		stats[kind + "_chance"] = stats["dot_chance"] + maxf(0.0, float(m.get(kind + "_chance", 0.0)))
@@ -130,7 +148,7 @@ func _physics_process(delta: float) -> void:
 	if dodge_dash > 0.0:
 		var step := minf(dodge_dash, delta)
 		dodge_dash -= step
-		position += dodge_dir * GameData.DODGE_DISTANCE / GameData.DODGE_TIME * step
+		position += dodge_dir * float(stats["dodge_dist"]) / GameData.DODGE_TIME * step
 		walk_t += delta
 		ghosts.append([position, 0.0])
 	elif moving:
@@ -159,8 +177,12 @@ func _physics_process(delta: float) -> void:
 	queue_redraw()
 
 
-func apply_powerup(id: String) -> void:
+## A power-up picked up (or granted). duration < 0 = the power-up's own; either way it is
+## scaled by Power-up Duration (helmets).
+func apply_powerup(id: String, duration: float = -1.0, picked_up: bool = true) -> void:
 	var def: Dictionary = GameData.POWERUPS[id]
+	if picked_up and stats["u_powerup_heal"]:  # Vital Spark (necklace unique)
+		heal(max_hp * float(GameData.EQUIPMENT_UNIQUES["powerup_heal"]["heal_pct"]))
 	match id:
 		"shield":
 			Sfx.play("shield")
@@ -170,7 +192,8 @@ func apply_powerup(id: String) -> void:
 			world.magnet_all()
 		_:
 			Sfx.play("powerup")
-			buffs[id] = float(def["duration"])  # picking it up again refreshes the timer
+			var t: float = float(def["duration"]) if duration < 0.0 else duration
+			buffs[id] = maxf(float(buffs.get(id, 0.0)), t * float(stats["powerup"]))  # picking it up again refreshes the timer
 			_recalc()
 
 
@@ -184,6 +207,8 @@ func try_dodge() -> bool:
 	dodge_t = GameData.DODGE_TIME + GameData.DODGE_GRACE
 	dodge_cd = float(stats["dodge_cd"])
 	Sfx.play("dodge")
+	if stats["u_dodge_ward"]:  # Dodge Ward (necklace unique): a small overshield
+		shield = minf(shield + max_hp * float(GameData.EQUIPMENT_UNIQUES["dodge_ward"]["shield_pct"]), max_hp)
 	var prev = world.dmg_source
 	for w in weapons.values():
 		world.dmg_source = w
@@ -217,7 +242,8 @@ func chill_mult() -> float:
 func take_damage(amount: float) -> void:
 	if dead or invuln > 0.0 or dodge_t > 0.0 or world.boss_defeated:
 		return
-	var dmg := maxf(1.0, amount - float(stats["armor"]))
+	# Armor removes a flat amount, then damage reduction (body armor) a share of the rest.
+	var dmg := maxf(1.0, (amount - float(stats["armor"])) * (1.0 - float(stats["damage_reduction"])))
 	invuln = HIT_INVULN
 	if shield > 0.0:
 		var absorbed := minf(shield, dmg)

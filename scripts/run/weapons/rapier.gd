@@ -44,7 +44,7 @@ func _width() -> float:
 	return WIDTH * area() * (1.6 if has("longblade") else 1.0)
 
 
-func cooldown() -> float:
+func interval() -> float:
 	return super() / (1.0 + tempo)
 
 

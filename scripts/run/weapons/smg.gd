@@ -28,7 +28,7 @@ var sentry_t := 4.0
 var sentries: Array = []   # {"pos", "t", "shot", "fx"}
 
 
-func cooldown() -> float:
+func interval() -> float:
 	return super() * (0.5 if has("hose") else 1.0) / (1.2 if has("light") else 1.0)
 
 
@@ -60,7 +60,7 @@ func _personal_space() -> void:
 	for i in 24:
 		_round(Vector2.from_angle(off + TAU * i / 24.0), dmg())
 	if queue_left <= 0 and fire():
-		cd_timer = cooldown()
+		cd_timer = interval()
 
 
 func on_projectile_hit(p, e) -> void:

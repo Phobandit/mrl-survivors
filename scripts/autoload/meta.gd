@@ -26,8 +26,10 @@ var base_levels: Dictionary = {}  # Haven building id -> level (1..BASE_MAX_LEVE
 var workshop: Dictionary = {"hopper": 0, "converted": 0, "made": 0}
 var consumables: Dictionary = {}  # consumable id -> crafted stock
 var packing: Dictionary = {}      # consumable id -> how many to take on the next run (see packed_count)
-var equipment: Dictionary = {}    # hero id -> {slot id: item id}; empty slots are left out
-var items: Dictionary = {}        # owned equipment: item id -> level (1..EQUIP_MAX_LEVEL)
+var gear: Array = []              # owned equipment items (records with rolled affixes)
+var equipped: Dictionary = {}      # slot -> uid of the item worn there (any hero)
+var next_item_uid := 1
+var grants: Array = []             # one-time gifts already given to this save (e.g. "ingots")
 var last_workshop: Dictionary = {}  # what the hopper did when the last run ended (not saved)
 
 ## A building was upgraded. Hook for future building effects (see building_effect()).
@@ -104,9 +106,10 @@ func reset() -> void:
 	workshop = {"hopper": 0, "converted": 0, "made": 0}
 	consumables = {}
 	packing = {}
-	equipment = {}
-	items = {}
-	_grant_test_items()
+	gear = []
+	equipped = {}
+	next_item_uid = 1
+	grants = GameData.SAVE_GRANTS.keys()  # a new save already starts with them (STARTER_TOKENS)
 	last_workshop = {}
 	save_game()
 	changed.emit()
@@ -198,9 +201,18 @@ func load_game() -> void:
 			workshop[k] = maxi(0, int(raw_ws.get(k, 0)))
 	consumables = _clean_counts(data.get("consumables", {}))
 	packing = _clean_counts(data.get("packing", {}))
-	items = _clean_items(data.get("items", {}))
-	_grant_test_items()
-	equipment = _clean_equipment(data.get("equipment", {}))
+	# Equipment (older saves, including the old per-hero test items, start with none)
+	gear = _clean_gear(data.get("gear", []))
+	next_item_uid = maxi(1, int(data.get("next_item_uid", 1)))
+	for it in gear:
+		next_item_uid = maxi(next_item_uid, int(it["uid"]) + 1)
+	equipped = _clean_equipped(data.get("equipped", {}))
+	grants = []
+	var raw_grants = data.get("grants", [])
+	if raw_grants is Array:
+		for g in raw_grants:
+			grants.append(str(g))
+	_give_grants()
 	last_workshop = {}
 	selected_stage = str(data.get("selected_stage", "meadow"))
 	if not GameData.STAGES.has(selected_stage) or not is_stage_unlocked(selected_stage):
@@ -236,8 +248,10 @@ func save_game() -> void:
 		"workshop": workshop,
 		"consumables": consumables,
 		"packing": packing,
-		"equipment": equipment,
-		"items": items,
+		"gear": gear,
+		"equipped": equipped,
+		"next_item_uid": next_item_uid,
+		"grants": grants,
 	}, "\t"))
 
 
@@ -323,8 +337,8 @@ func upgrade_building(id: String) -> bool:
 	return true
 
 
-## Hook for what a building's level does. Only the Workshop has effects so far (its hopper
-## rates, read straight from the WORKSHOP_* tables); give other buildings an entry here, or
+## Hook for what a building's level does: the Workshop's hopper rates (WORKSHOP_* tables) and
+## nothing else yet; give other buildings an entry here, or
 ## connect to building_upgraded, when their levels start to matter.
 func building_effect(id: String) -> Dictionary:
 	var lv := building_level(id)
@@ -474,7 +488,14 @@ func pull_cost(banner_id: String, count: int) -> int:
 
 
 func can_pull(banner_id: String, count: int) -> bool:
+	if pull_blocked(banner_id, count):
+		return false
 	return currency(GameData.BANNERS[banner_id]["currency"]) >= pull_cost(banner_id, count)
+
+
+## Equipment summons need room in the inventory for every item (EQUIP_INVENTORY_CAP).
+func pull_blocked(banner_id: String, count: int) -> bool:
+	return GameData.BANNERS[banner_id]["pool"] == "equipment" and gear.size() + count > GameData.EQUIP_INVENTORY_CAP
 
 
 ## Performs 1 or 10 summons on a banner. Returns result dictionaries, or [] if unaffordable.
@@ -492,6 +513,10 @@ func pull(banner_id: String, count: int) -> Array:
 		if count >= 10 and i == count - 1 and best < int(b["guarantee10"]):
 			rarity = maxi(rarity, int(b["guarantee10"]))
 		best = maxi(best, rarity)
+		if b["pool"] == "equipment":  # a random slot, then the item's affixes roll; no Starlight
+			var rec := add_item(GameData.roll_equipment(GameData.EQUIP_SLOTS.pick_random(), rarity))
+			results.append({"kind": "equipment", "id": str(rec["uid"]), "item": rec, "rarity": rarity, "is_new": true, "copies": 1, "refund": 0, "fill": 0})
+			continue
 		var pool: Array = []
 		var defs: Dictionary = GameData.HEROES if b["pool"] == "hero" else GameData.RELICS
 		for id in defs:
@@ -586,128 +611,156 @@ func get_relic_mods() -> Dictionary:
 	return mods
 
 
-## Modifiers a hero starts a run with: all relics, the hero's own perk and their equipment.
+## Modifiers a hero starts a run with: all relics, the hero's own perk and the equipment worn.
 func get_start_mods(hero_id: String) -> Dictionary:
 	var mods := get_relic_mods()
 	GameData.add_mods(mods, GameData.HEROES[hero_id]["perk"])
-	GameData.add_mods(mods, get_equipment_mods(hero_id))
+	GameData.add_mods(mods, get_equipment_mods())
 	return mods
 
 
-# --- Equipment (per hero) ---------------------------------------------------------------
+# --- Equipment (account-wide) -----------------------------------------------------------
+# gear holds every owned item record (see GameData.roll_equipment); equipped maps a slot to the
+# uid of the item in it. Equipment applies to whichever hero is active.
 
-## The item id in a hero's slot, or "" when the slot is empty.
-func equipped(hero_id: String, slot: String) -> String:
-	return str(equipment.get(hero_id, {}).get(slot, ""))
+## A new item into the inventory (gets the next uid). Returns the stored record.
+func add_item(item: Dictionary) -> Dictionary:
+	var rec := item.duplicate(true)
+	rec["uid"] = next_item_uid
+	next_item_uid += 1
+	rec["locked"] = bool(rec.get("locked", false))
+	gear.append(rec)
+	return rec
 
 
-## Puts an item in a hero's slot (saved right away). An item is worn by one hero at a time, so
-## it comes off whoever had it. Fails for unowned heroes or items, unknown ids, or an item that
-## doesn't fit the slot's type.
-func equip(hero_id: String, slot: String, item_id: String) -> bool:
-	if not heroes.has(hero_id) or not GameData.EQUIP_SLOT_INFO.has(slot) or not items.has(item_id):
+func find_item(uid: int) -> Dictionary:
+	for it in gear:
+		if int(it["uid"]) == uid:
+			return it
+	return {}
+
+
+## The item in a slot, or {} when it is empty.
+func equipped_item(slot: String) -> Dictionary:
+	return find_item(int(equipped.get(slot, 0))) if equipped.has(slot) else {}
+
+
+func is_equipped(uid: int) -> bool:
+	for slot in equipped:
+		if int(equipped[slot]) == uid:
+			return true
+	return false
+
+
+## Puts an owned item in its slot (replacing what was there). Saved right away.
+func equip_item(uid: int) -> bool:
+	var it := find_item(uid)
+	if it.is_empty():
 		return false
-	if GameData.EQUIPMENT[item_id]["slot"] != GameData.EQUIP_SLOT_INFO[slot]["type"]:
-		return false
-	var held := item_holder(item_id)
-	if held.size() == 2:
-		equipment[held[0]].erase(held[1])
-		if equipment[held[0]].is_empty():
-			equipment.erase(held[0])
-	if not equipment.has(hero_id):
-		equipment[hero_id] = {}
-	equipment[hero_id][slot] = item_id
+	equipped[it["slot"]] = uid
 	save_game()
 	changed.emit()
 	return true
 
 
-## [hero id, slot] wearing an item, or [] when nobody is.
-func item_holder(item_id: String) -> Array:
-	for hid in equipment:
-		for slot in equipment[hid]:
-			if equipment[hid][slot] == item_id:
-				return [hid, slot]
-	return []
-
-
-## An owned item's level (1..EQUIP_MAX_LEVEL), or 0 when not owned.
-func item_level(item_id: String) -> int:
-	return int(items.get(item_id, 0))
-
-
-func can_upgrade_item(item_id: String) -> bool:
-	var cost := GameData.equip_upgrade_cost(item_level(item_id))
-	return items.has(item_id) and cost > 0 and crystals >= cost
-
-
-## Raises an item one level for crystals (saved right away).
-func upgrade_item(item_id: String) -> bool:
-	if not can_upgrade_item(item_id):
-		return false
-	crystals -= GameData.equip_upgrade_cost(item_level(item_id))
-	items[item_id] = item_level(item_id) + 1
-	save_game()
-	changed.emit()
-	return true
-
-
-## TEST ITEMS: every save owns each item flagged "test" (at level 1 when new).
-func _grant_test_items() -> void:
-	for id in GameData.EQUIPMENT:
-		if GameData.EQUIPMENT[id].get("test", false) and not items.has(id):
-			items[id] = 1
-
-
-func unequip(hero_id: String, slot: String) -> void:
-	if equipment.has(hero_id) and equipment[hero_id].has(slot):
-		equipment[hero_id].erase(slot)
-		if equipment[hero_id].is_empty():
-			equipment.erase(hero_id)
+func unequip_slot(slot: String) -> void:
+	if equipped.has(slot):
+		equipped.erase(slot)
 		save_game()
 		changed.emit()
 
 
-## Combined stat modifiers from everything a hero has equipped.
-func get_equipment_mods(hero_id: String) -> Dictionary:
+func set_item_locked(uid: int, on: bool) -> void:
+	var it := find_item(uid)
+	if not it.is_empty():
+		it["locked"] = on
+		save_game()
+		changed.emit()
+
+
+func inventory_full() -> bool:
+	return gear.size() >= GameData.EQUIP_INVENTORY_CAP
+
+
+## Locked and equipped items can't be salvaged.
+func can_salvage(uid: int) -> bool:
+	var it := find_item(uid)
+	return not it.is_empty() and not bool(it["locked"]) and not is_equipped(uid)
+
+
+## Breaks an item down for crystals (EQUIP_SALVAGE by rarity). Returns the crystals, 0 if refused.
+func salvage_item(uid: int, save: bool = true) -> int:
+	if not can_salvage(uid):
+		return 0
+	var it := find_item(uid)
+	var refund: int = GameData.EQUIP_SALVAGE[int(it["rarity"])]
+	gear.erase(it)
+	crystals += refund
+	if save:
+		save_game()
+		changed.emit()
+	return refund
+
+
+## Salvages every unlocked, unequipped R item. Returns [items, crystals].
+func salvage_all_unlocked_r() -> Array:
+	var count := 0
+	var total := 0
+	for it in gear.duplicate():
+		if int(it["rarity"]) == 0 and can_salvage(int(it["uid"])):
+			total += salvage_item(int(it["uid"]), false)
+			count += 1
+	if count > 0:
+		save_game()
+		changed.emit()
+	return [count, total]
+
+
+## Combined stat modifiers from everything equipped (the same for every hero).
+func get_equipment_mods(_hero_id: String = "") -> Dictionary:
 	var mods := {}
 	for slot in GameData.EQUIP_SLOTS:
-		var item := equipped(hero_id, slot)
-		if item != "":
-			GameData.add_mods(mods, GameData.item_mods(item, item_level(item)))
+		var it := equipped_item(slot)
+		if not it.is_empty():
+			GameData.add_mods(mods, GameData.equipment_mods(it))
 	return mods
 
 
-## Owned items from the save: known ids, levels clamped to 1..EQUIP_MAX_LEVEL.
-func _clean_items(raw) -> Dictionary:
-	var out := {}
-	if raw is Dictionary:
-		for id in raw:
-			if GameData.EQUIPMENT.has(id):
-				out[id] = clampi(int(raw[id]), 1, GameData.EQUIP_MAX_LEVEL)
-	return out
-
-
-## Equipment from the save: known heroes and slots, owned fitting items, each worn once.
-func _clean_equipment(raw) -> Dictionary:
-	var out := {}
-	var worn := {}
-	if raw is Dictionary:
-		for hid in raw:
-			if not GameData.HEROES.has(hid) or not raw[hid] is Dictionary:
+## Items from the save: known slots, unknown affix / unique ids dropped, unique uids.
+func _clean_gear(raw) -> Array:
+	var out: Array = []
+	var seen := {}
+	if raw is Array:
+		for r in raw:
+			var it := GameData.clean_equipment_item(r)
+			if it.is_empty() or int(it["uid"]) <= 0 or seen.has(int(it["uid"])):
 				continue
-			var slots := {}
-			for slot in raw[hid]:
-				var item := str(raw[hid][slot])
-				if GameData.EQUIP_SLOT_INFO.has(slot) and items.has(item) and not worn.has(item) and GameData.EQUIPMENT[item]["slot"] == GameData.EQUIP_SLOT_INFO[slot]["type"]:
-					slots[slot] = item
-					worn[item] = true
-			if not slots.is_empty():
-				out[hid] = slots
+			seen[int(it["uid"])] = true
+			out.append(it)
 	return out
 
 
-## Effective starting stats for a hero (rank + relics + perk), as shown in menus.
+## Equipped slots from the save: an owned item of that slot's type in each.
+func _clean_equipped(raw) -> Dictionary:
+	var out := {}
+	if raw is Dictionary:
+		for slot in raw:
+			var it := find_item(int(raw[slot]))
+			if GameData.EQUIP_SLOTS.has(slot) and not it.is_empty() and it["slot"] == slot:
+				out[slot] = int(raw[slot])
+	return out
+
+## One-time gifts (GameData.SAVE_GRANTS) for saves made before they existed.
+func _give_grants() -> void:
+	for gid in GameData.SAVE_GRANTS:
+		if gid in grants:
+			continue
+		for cur in GameData.SAVE_GRANTS[gid]:
+			tokens[cur] = int(tokens.get(cur, 0)) + int(GameData.SAVE_GRANTS[gid][cur])
+		grants.append(gid)
+
+
+## Effective starting stats for a hero (rank + relics + perk + equipment), as shown in menus.
 func get_hero_stats(hero_id: String) -> Dictionary:
 	var h: Dictionary = GameData.HEROES[hero_id]
 	var m := get_start_mods(hero_id)

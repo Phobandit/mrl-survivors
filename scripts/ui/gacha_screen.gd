@@ -1,12 +1,14 @@
 extends Control
-## Summon screen, opened from The Royal Parlor in Haven (Back and Esc return there): Heroes
-## and Relics categories, each with Common / Rare / Legendary banners.
+## Summon screen, opened from The Royal Parlor in Haven (Back and Esc return there): Heroes,
+## Relics and Equipment categories, each with Common / Rare / Legendary banners. Equipment has
+## no Starlight meter (every item is its own roll); a full inventory blocks equipment summons.
 ## Higher banners cost rarer currency and lean toward SR and SSR results. Pity is per banner.
 
 const UI = preload("res://scripts/ui/ui.gd")
 const Starfield = preload("res://scripts/ui/starfield.gd")
 const Portrait = preload("res://scripts/ui/hero_portrait.gd")
 const RelicIcon = preload("res://scripts/ui/relic_icon.gd")
+const EquipIcon = preload("res://scripts/ui/equipment_icon.gd")
 const TAB_COLOR := Color("7a4fc0")
 
 var main
@@ -52,14 +54,14 @@ func _ready() -> void:
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(titles)
 	titles.add_child(UI.label("THE ROYAL PARLOR", 34, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 5))
-	titles.add_child(UI.label("Summon heroes and relics", 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	titles.add_child(UI.label("Summon heroes, relics and equipment", 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	wallet_slot = UI.hbox()
 	wallet_slot.alignment = BoxContainer.ALIGNMENT_END
 	top.add_child(wallet_slot)
 
 	var tabs := UI.hbox(10)
 	root.add_child(tabs)
-	for c in [["hero", "Hero Banners"], ["relic", "Relic Banners"]]:
+	for c in [["hero", "Hero Banners"], ["relic", "Relic Banners"], ["equipment", "Equipment Banners"]]:
 		var b := UI.button(c[1], 18, TAB_COLOR)
 		b.custom_minimum_size = Vector2(230, 42)
 		b.pressed.connect(func(): _select_category(c[0]))
@@ -132,9 +134,23 @@ func _select_category(c: String) -> void:
 		var card := _banner_card(id)
 		banner_list.add_child(card)
 		banner_buttons[id] = card
-	star_card = _starlight_card()
-	banner_list.add_child(star_card)
-	_show_meter(Meta.starlight_value(category))  # again, now on screen, so a full meter can pulse
+	if c == "equipment":  # no Starlight meter for equipment: the inventory instead
+		star_card = null
+		star_pulsing = false
+		var inv := UI.panel(Color(0.08, 0.09, 0.14, 0.9))
+		inv.custom_minimum_size = Vector2(300, 0)
+		var iv := UI.vbox(4)
+		inv.add_child(iv)
+		iv.add_child(UI.label("Inventory", 18, Color.WHITE))
+		var inv_label := UI.label("", 14, UI.MUTED)
+		inv_label.name = "InvLabel"
+		iv.add_child(inv_label)
+		iv.add_child(UI.wrap_label("No Starlight meter: items don't max out. Salvage spares in the Armory.", 12, Color(0.6, 0.62, 0.72)))
+		banner_list.add_child(inv)
+	else:
+		star_card = _starlight_card()
+		banner_list.add_child(star_card)
+		_show_meter(Meta.starlight_value(category))  # again, now on screen, so a full meter can pulse
 	_select_banner(GameData.BANNER_ORDER[c][0])
 
 
@@ -231,12 +247,14 @@ func _process(delta: float) -> void:
 	pulse_t += delta
 	if tooltip and tooltip.visible:
 		_place_tooltip()
-	if star_pulsing and is_instance_valid(star_card):
+	if star_pulsing and star_card != null and is_instance_valid(star_card):
 		star_card.modulate = Color.WHITE.lerp(Color(1.35, 1.25, 1.0), 0.5 + 0.5 * sin(pulse_t * 5.0))
 
 
 ## Fills the meter from `from` to its current value after the result cards have flipped.
 func _animate_meter(from: int, delay: float) -> void:
+	if star_card == null:
+		return
 	var to := Meta.starlight_value(category)
 	_show_meter(from)
 	if to == from:
@@ -250,7 +268,7 @@ func _animate_meter(from: int, delay: float) -> void:
 
 func _select_banner(id: String) -> void:
 	banner_id = id
-	if star_card:
+	if star_card != null and is_instance_valid(star_card):
 		star_card.add_theme_stylebox_override("normal", UI.style(GameData.STARLIGHT_COLOR.darkened(0.45 if id == "starlight" else 0.72), Color.WHITE if id == "starlight" else GameData.STARLIGHT_COLOR.darkened(0.2), 10, 3 if id == "starlight" else 2))
 	for k in banner_buttons:
 		var btn: Button = banner_buttons[k]
@@ -291,6 +309,30 @@ func _refresh() -> void:
 	for r in [2, 1, 0]:
 		rates.add_child(UI.label("%s %s" % [GameData.RARITY_NAMES[r], _pct(b["rates"][r])], 17, GameData.RARITY_COLORS[r]))
 	var g: int = b["guarantee10"]
+	if b["pool"] == "equipment":
+		_refresh_equipment_info(b, g)
+	else:
+		_refresh_collection_info(b, g)
+	pull1.text = "Summon x1   -   %s" % GameData.currency_text(cur, b["cost"])
+	pull10.text = "Summon x10   -   %s" % GameData.currency_text(cur, b["cost10"])
+	pull1.disabled = not Meta.can_pull(banner_id, 1)
+	pull10.disabled = not Meta.can_pull(banner_id, 10)
+	if Meta.pull_blocked(banner_id, 1) or Meta.pull_blocked(banner_id, 10):
+		hint.visible = true
+		hint.text = "Your inventory is full (%d / %d). Salvage items in the Armory to make room." % [Meta.gear.size(), GameData.EQUIP_INVENTORY_CAP] if Meta.pull_blocked(banner_id, 1) else "Not enough room for 10 items: salvage some in the Armory."
+
+
+func _refresh_equipment_info(_b: Dictionary, g: int) -> void:
+	info.add_child(UI.label("10x summon: at least one %s.    Each item's slot is random; its affixes are rolled." % ("SSR" if g == 2 else "SR or better"), 13, UI.GOLD))
+	info.add_child(UI.label("R: 2 affixes   SR: 3 affixes   SSR: 4 affixes, plus a unique effect on rings and necklaces", 13, UI.MUTED))
+	for ch in banner_list.get_children():
+		var lbl = ch.find_child("InvLabel", true, false)
+		if lbl != null:
+			lbl.text = "%d / %d items" % [Meta.gear.size(), GameData.EQUIP_INVENTORY_CAP]
+			lbl.add_theme_color_override("font_color", Color("ff8a8a") if Meta.inventory_full() else UI.MUTED)
+
+
+func _refresh_collection_info(b: Dictionary, g: int) -> void:
 	info.add_child(UI.label("10x summon: at least one %s.    Maxed duplicates fill the Starlight meter (%d / %d)." % [
 		"SSR" if g == 2 else "SR or better", Meta.starlight_value(category), GameData.STARLIGHT_MAX], 13, UI.GOLD))
 	var defs: Dictionary = GameData.HEROES if b["pool"] == "hero" else GameData.RELICS
@@ -299,11 +341,6 @@ func _refresh() -> void:
 		if defs[id]["rarity"] == 2:
 			ssr_names.append(defs[id]["name"])
 	info.add_child(UI.label("SSR %s:  %s" % ["heroes" if b["pool"] == "hero" else "relics", ", ".join(ssr_names)], 13, UI.MUTED))
-
-	pull1.text = "Summon x1   -   %s" % GameData.currency_text(cur, b["cost"])
-	pull10.text = "Summon x10   -   %s" % GameData.currency_text(cur, b["cost10"])
-	pull1.disabled = not Meta.can_pull(banner_id, 1)
-	pull10.disabled = not Meta.can_pull(banner_id, 10)
 
 
 ## Right panel for the Starlight banner: the meter, what it can give, one free summon.
@@ -366,6 +403,8 @@ func _do_pull(n: int) -> void:
 func _make_card(r: Dictionary) -> Control:
 	var rarity: int = r["rarity"]
 	var col: Color = GameData.RARITY_COLORS[rarity]
+	if r["kind"] == "equipment":
+		return _make_item_card(r["item"], col)
 	var is_hero: bool = r["kind"] == "hero"
 	var def: Dictionary = GameData.HEROES[r["id"]] if is_hero else GameData.RELICS[r["id"]]
 	var card := PanelContainer.new()
@@ -535,3 +574,54 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		main.show_town()
+
+
+## An equipment result: the item icon, its name, slot and rarity. Hover / focus shows its affixes.
+func _make_item_card(it: Dictionary, col: Color) -> Control:
+	var rarity := int(it["rarity"])
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UI.style(col.darkened(0.78), col, 10, 3 if rarity == 2 else 2, 6.0))
+	card.custom_minimum_size = Vector2(124, 138)
+	var v := UI.vbox(0)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	card.add_child(v)
+	v.add_child(UI.label(GameData.RARITY_NAMES[rarity], 17, col, HORIZONTAL_ALIGNMENT_CENTER, 4))
+	var pic := EquipIcon.new()
+	pic.show_item(it)
+	pic.custom_minimum_size = Vector2(0, 44)
+	v.add_child(pic)
+	var name_label := UI.wrap_label(GameData.equipment_name(it), 13, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	name_label.custom_minimum_size.x = 110
+	v.add_child(name_label)
+	v.add_child(UI.label(GameData.EQUIP_SLOT_NAMES[it["slot"]], 12, Color("9fe8a0"), HORIZONTAL_ALIGNMENT_CENTER))
+	card.focus_mode = Control.FOCUS_ALL
+	card.mouse_entered.connect(func(): _show_item_tooltip(card, it))
+	card.mouse_exited.connect(_hide_tooltip.bind(card))
+	card.focus_entered.connect(func(): _show_item_tooltip(card, it))
+	card.focus_exited.connect(_hide_tooltip.bind(card))
+	return card
+
+
+func _show_item_tooltip(card: Control, it: Dictionary) -> void:
+	var col: Color = GameData.RARITY_COLORS[int(it["rarity"])]
+	for c in tooltip.get_children():
+		c.queue_free()
+	tooltip.add_theme_stylebox_override("panel", UI.style(Color(0.04, 0.05, 0.09, 0.97), col, 10, 2, 12.0))
+	tooltip.custom_minimum_size.x = TOOLTIP_W
+	var v := UI.vbox(5)
+	tooltip.add_child(v)
+	v.add_child(UI.label(GameData.equipment_name(it), 20, col, HORIZONTAL_ALIGNMENT_LEFT, 3))
+	v.add_child(UI.label("%s %s" % [GameData.RARITY_NAMES[int(it["rarity"])], GameData.EQUIP_SLOT_NAMES[it["slot"]].to_lower()], 13, UI.GOLD))
+	for aid in GameData.affixes_by_strength(it):
+		v.add_child(UI.label(GameData.describe_affix(aid, float(it["affixes"][aid])), 14, Color.WHITE))
+	if String(it["unique"]) != "":
+		var u: Dictionary = GameData.EQUIPMENT_UNIQUES[it["unique"]]
+		v.add_child(UI.label("Unique: %s" % u["name"], 14, Color("ffe08a")))
+		v.add_child(UI.wrap_label(u["desc"], 12, Color(0.9, 0.88, 0.75)))
+	if is_instance_valid(tooltip_card):
+		tooltip_card.self_modulate = Color.WHITE
+	tooltip_card = card
+	card.self_modulate = Color(1.5, 1.5, 1.5)
+	tooltip.visible = true
+	tooltip.modulate.a = 0.0
+	_place_tooltip()

@@ -128,6 +128,8 @@ func take_damage(amount: float, kb: Vector2 = Vector2.ZERO, can_crit: bool = tru
 	var src = world.dmg_source
 	if src != null and is_instance_valid(src):
 		src.credit(dealt, amount, self)
+	if crit and not dead and src != null and is_instance_valid(src) and src.has_method("on_crit"):
+		src.on_crit(self, amount)  # Searing Rounds (ring unique)
 	if dead:
 		world.on_enemy_killed(self)
 	elif dot_t > 0.0 and dot_kind == "poison" and hp < max_hp * GameData.POISON_CLOUD_HP:
@@ -135,7 +137,7 @@ func take_damage(amount: float, kb: Vector2 = Vector2.ZERO, can_crit: bool = tru
 
 
 func apply_slow(amount: float, duration: float) -> void:
-	if dead:
+	if dead or world.status_blocked:
 		return
 	if is_boss:
 		amount *= 0.5
@@ -149,7 +151,7 @@ func apply_slow(amount: float, duration: float) -> void:
 ## Damage over time: "burn", "poison" or "bleed" (dot_kind). One slot: the stronger effect
 ## takes it over (its kind and source), and the longer time left is kept.
 func apply_dot(dps: float, duration: float, kind: String = "burn") -> void:
-	if dead:
+	if dead or world.status_blocked:
 		return
 	var was_burning := dot_t > 0.0
 	if not was_burning or dps >= dot_dps:
@@ -164,7 +166,7 @@ func apply_dot(dps: float, duration: float, kind: String = "burn") -> void:
 
 
 func apply_vuln(amount: float, duration: float) -> void:
-	if dead:
+	if dead or world.status_blocked:
 		return
 	var was := vuln_t > 0.0
 	vuln_amount = maxf(vuln_amount if was else 0.0, amount)
@@ -175,7 +177,7 @@ func apply_vuln(amount: float, duration: float) -> void:
 
 ## Weaken: the enemy's touch and shots deal less damage. Bosses shrug off half of it.
 func apply_weaken(amount: float, duration: float) -> void:
-	if dead or is_prop:
+	if dead or is_prop or world.status_blocked:
 		return
 	if is_boss:
 		amount *= 0.5
@@ -197,8 +199,10 @@ func hit_damage() -> float:
 
 ## Stuns: the enemy stops and can't hurt you by touch. Elites shrug off half, bosses 75%.
 func apply_stun(duration: float) -> void:
-	if dead or is_prop:
+	if dead or is_prop or world.status_blocked:
 		return
+	if world.player != null:  # Stun Duration (helmets): before the elite / boss reduction
+		duration *= float(world.player.stats.get("stun", 1.0))
 	if is_boss:
 		duration *= 0.25
 	elif elite or champion:

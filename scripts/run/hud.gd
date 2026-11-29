@@ -950,6 +950,10 @@ func show_pause() -> void:
 	v.add_child(UI.label("Time %s    Kills %d    Level %d" % [UI.fmt_time(world.time), world.kills, world.player.level], 17, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	v.add_child(UI.label("Crystals if you leave now: %d" % world.compute_reward(false), 17, Color("ff8ee6"), HORIZONTAL_ALIGNMENT_CENTER))
 	v.add_child(_stats_grid(world.player))
+	var gear := GameData.describe_mods(Meta.get_equipment_mods())  # already included in the stats above
+	var gear_label := UI.wrap_label("Equipment (included above):  %s" % (gear if gear != "" else "none worn"), 13, Color("9fe8a0"), HORIZONTAL_ALIGNMENT_CENTER)
+	gear_label.custom_minimum_size.x = 620
+	v.add_child(gear_label)
 	var resume := UI.button("Resume", 20, Color("3a6fd8"))
 	resume.custom_minimum_size.x = 320
 	resume.pressed.connect(_resume)
@@ -972,20 +976,30 @@ func _stats_grid(p) -> GridContainer:
 		["Damage per hit", "%+d" % roundi(s["flat_damage"])],
 		["Crit chance", "%d%%" % roundi(s["crit_chance"] * 100.0)],
 		["Crit damage", "x%.2f" % s["crit_damage"]],
-		["Cooldown", "%d%%" % roundi(s["cooldown"] * 100.0)],
+		["Attack Speed", "%+d%%" % roundi((1.0 / float(s["interval"]) - 1.0) * 100.0)],
 		["Area", "%d%%" % roundi(s["area"] * 100.0)],
 		["Projectile speed", "%d%%" % roundi(s["proj_speed"] * 100.0)],
 		["Move speed", "%d" % roundi(s["speed"])],
 		["Pickup radius", "%d" % roundi(s["magnet"])],
 		["Armor", "%.1f" % s["armor"]],
 		["Regen", "%.2f/s" % s["regen"]],
+		["Damage reduction", "%d%%" % roundi(s["damage_reduction"] * 100.0)],
+		["Dodge cooldown", "%.2fs" % s["dodge_cd"]],
+		["Dodge distance", "%d" % roundi(s["dodge_dist"])],
+		["Stun duration", "%d%%" % roundi(s["stun"] * 100.0)],
+		["Power-up duration", "%d%%" % roundi(s["powerup"] * 100.0)],
 	]
+	if p.weapons.values().any(func(w): return w.is_projectile()):  # ring stats (projectile weapons)
+		rows.append(["Chain chance", "%d%%" % roundi(s["chain_chance"] * 100.0)])
+		rows.append(["Fork chance", "%d%%" % roundi(s["fork_chance"] * 100.0)])
+		rows.append(["Extra pierce", "+%d" % s["proj_pierce"]])
+		rows.append(["Extra projectiles", "+%d" % s["proj_amount"]])
 	for kind in GameData.DOT_KINDS:  # chance bonus added to each trait's roll, and damage dealt
 		rows.append([kind.capitalize() + " chance", "%+d%%" % roundi(s[kind + "_chance"] * 100.0)])
 		rows.append([kind.capitalize() + " damage", "%d%%" % roundi(s[kind + "_damage"] * 100.0)])
 	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 18)
+	grid.columns = 6  # three stat pairs per row
+	grid.add_theme_constant_override("h_separation", 16)
 	grid.add_theme_constant_override("v_separation", 2)
 	for r in rows:
 		grid.add_child(UI.label(r[0], 14, UI.MUTED))

@@ -53,11 +53,17 @@ func dmg() -> float:
 
 
 func count() -> int:
-	return int(stats.get("count", 1)) + int(player.stats["amount"])
+	return int(stats.get("count", 1)) + int(player.stats["amount"]) + (int(player.stats["proj_amount"]) if is_projectile() else 0)
 
 
-func cooldown() -> float:
-	return float(stats["cooldown"]) * float(player.stats["cooldown"])
+## Fires projectiles: the only kind of weapon Ring affixes and Ring uniques affect.
+func is_projectile() -> bool:
+	return GameData.is_projectile(id)
+
+
+## Seconds between attacks: the weapon's base interval / (1 + attack speed), floored at 35%.
+func interval() -> float:
+	return float(stats["interval"]) * float(player.stats["interval"])
 
 
 func area() -> float:
@@ -102,7 +108,7 @@ func _physics_process(delta: float) -> void:
 	world.dmg_source = self
 	cd_timer -= delta
 	if cd_timer <= 0.0:
-		cd_timer = cooldown() if fire() else 0.15
+		cd_timer = interval() if fire() else 0.15
 	_tick(delta)
 	world.dmg_source = prev
 
@@ -163,9 +169,79 @@ func dot_kind_of(trait_id: String) -> String:
 
 ## Burns, poisons or bleeds an enemy (the kind trait_id causes) for dps over duration,
 ## boosted by the player's damage bonus for that kind (Agony for all; Ember Coal... per kind).
+## Ring affixes add burn / bleed damage and duration for projectile weapons.
 func afflict(e, dps: float, duration: float, trait_id: String) -> void:
 	var kind := dot_kind_of(trait_id)
-	e.apply_dot(dps * float(player.stats[kind + "_damage"]), duration, kind)
+	dps *= float(player.stats[kind + "_damage"])
+	if is_projectile() and kind != "poison":
+		dps *= float(player.stats["proj_dot_damage"])
+		duration *= float(player.stats["proj_dot_duration"])
+	e.apply_dot(dps, duration, kind)
+
+
+# --- Ring affixes and uniques (projectile weapons only) -------------------------------------
+
+var shots_fired := 0  # Seeker Rounds: every Nth projectile homes
+
+
+## Called by Enemy.take_damage after a crit this weapon caused. Searing Rounds (ring unique):
+## the target burns for a share of the hit. Burn ticks never crit, so this can't loop.
+func on_crit(e, amount: float) -> void:
+	if not is_projectile() or not player.stats["u_crit_burn"] or e.is_prop or e.dead:
+		return
+	var u: Dictionary = GameData.EQUIPMENT_UNIQUES["searing_crits"]
+	var dps: float = amount * float(u["burn_pct"]) * float(player.stats["burn_damage"]) * float(player.stats["proj_dot_damage"])
+	e.apply_dot(dps, float(u["burn_time"]) * float(player.stats["proj_dot_duration"]), "burn")
+
+
+## Fork (ring affix): on a projectile's first hit, it may split into two weaker projectiles at
+## +-FORK_ANGLE. Forks and chains never fork or chain again, so one shot can't multiply.
+func try_fork(p) -> void:
+	if not is_projectile() or p.tags.has("ring_child") or p.hit.size() != 1:
+		return
+	if randf() >= float(player.stats["fork_chance"]):
+		return
+	for side in [-1.0, 1.0]:
+		var q = Projectile.new()
+		q.setup(world, p.position, p.velocity.rotated(deg_to_rad(GameData.FORK_ANGLE * side)), p.damage * GameData.FORK_DAMAGE, 1, maxf(p.life, 0.35), p.radius, p.color, p.shape)
+		q.weapon = self
+		q.knockback = p.knockback * 0.5
+		q.hit = p.hit.duplicate()
+		q.tags = {"ring_child": true, "forked": true}
+		world.add_projectile(q)
+	forks += 1
+
+
+## Chain (ring affix): when a projectile is used up on a hit, it may redirect to one nearby
+## enemy it hasn't hit, at CHAIN_DAMAGE of its damage. Returns true if it chained.
+func try_chain(p) -> bool:
+	if not is_projectile() or p.tags.has("ring_child"):
+		return false
+	if randf() >= float(player.stats["chain_chance"]):
+		return false
+	var best = null
+	var best_d := GameData.CHAIN_RANGE * GameData.CHAIN_RANGE
+	for e in world.query_enemies(p.position, GameData.CHAIN_RANGE):
+		if e.dead or e.is_prop or p.hit.has(e.get_instance_id()):
+			continue
+		var d: float = p.position.distance_squared_to(e.position)
+		if d < best_d:
+			best_d = d
+			best = e
+	if best == null:
+		return false
+	p.velocity = (best.position - p.position).normalized() * maxf(p.velocity.length(), 300.0)
+	p.damage *= GameData.CHAIN_DAMAGE
+	p.pierce = 1
+	p.life = maxf(p.life, 0.5)
+	p.tags["ring_child"] = true
+	p.tags["chained"] = true
+	chains += 1
+	return true
+
+
+var forks := 0   # counted for tests
+var chains := 0
 
 
 ## Marks e so that if it dies while still burning / poisoned, the effect bursts onto every
@@ -199,8 +275,16 @@ func on_projectile_tick(_p, _delta: float) -> void:
 
 func spawn_projectile(pos: Vector2, vel: Vector2, damage: float, pierce: int, life: float, r: float, col: Color, shape: int):
 	var p = Projectile.new()
+	if is_projectile():
+		pierce += int(player.stats["proj_pierce"])  # Ring: +1 pierce
 	p.setup(world, pos, vel * float(player.stats["proj_speed"]), damage, pierce, life, r, col, shape)
 	p.weapon = self
+	if is_projectile() and player.stats["u_seeker"]:  # Seeker Rounds: every Nth projectile homes
+		shots_fired += 1
+		var u: Dictionary = GameData.EQUIPMENT_UNIQUES["seeker"]
+		if shots_fired % int(u["every"]) == 0:
+			p.homing = maxf(p.homing, float(u["turn"]))
+			p.tags["seeker"] = true
 	world.add_projectile(p)
 	return p
 

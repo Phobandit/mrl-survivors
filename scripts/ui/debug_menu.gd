@@ -1,6 +1,6 @@
 extends CanvasLayer
-## Developer debug panel (F12, debug builds only): add or clear any currency (Materials too),
-## add Workshop consumables, and set Haven building levels for self-testing.
+## Developer debug panel (F12, debug builds only): add or clear any currency (Materials and
+## Ingots too), add Workshop consumables and equipment, and set Haven building levels.
 ## Changes save immediately. Works on any screen, including mid-run (the game stays paused
 ## while it is open).
 
@@ -11,6 +11,7 @@ const TOKEN_STEPS := [1, 10, 100]
 var main
 var amount_labels := {}  # currency id -> Label
 var stock_label: Label = null  # consumable stock
+var gear_label: Label = null   # equipment inventory size
 var was_paused := false
 
 
@@ -29,32 +30,32 @@ func _ready() -> void:
 	shade.add_child(center)
 	var panel := UI.panel(Color(0.08, 0.06, 0.06, 0.97), Color("ff8a3d"))
 	center.add_child(panel)
-	var v := UI.vbox(12)
+	var v := UI.vbox(8)
 	panel.add_child(v)
 
-	v.add_child(UI.label("DEBUG", 34, Color("ff8a3d"), HORIZONTAL_ALIGNMENT_CENTER, 4))
+	v.add_child(UI.label("DEBUG", 28, Color("ff8a3d"), HORIZONTAL_ALIGNMENT_CENTER, 4))
 	v.add_child(UI.label("Add currency for testing. Changes save immediately.", 14, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 
 	var grid := GridContainer.new()
-	grid.columns = 6
+	grid.columns = 12  # two currencies per row
 	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
+	grid.add_theme_constant_override("v_separation", 4)
 	v.add_child(grid)
 	for id in GameData.CURRENCY_ORDER + GameData.TOWN_CURRENCIES:
-		var chip := UI.currency_chip(id, GameData.CURRENCIES[id]["plural"], 17)
-		chip.custom_minimum_size.x = 170
+		var chip := UI.currency_chip(id, GameData.CURRENCIES[id]["plural"], 15)
+		chip.custom_minimum_size.x = 150
 		grid.add_child(chip)
 		var amount := UI.label("", 17, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
-		amount.custom_minimum_size.x = 80
+		amount.custom_minimum_size.x = 56
 		amount_labels[id] = amount
 		grid.add_child(amount)
 		for step in (CRYSTAL_STEPS if id == "crystals" else TOKEN_STEPS):
-			var b := UI.button("+%s" % _short(step), 15, Color("3d6b5c"))
-			b.custom_minimum_size = Vector2(84, 38)
+			var b := UI.button("+%s" % _short(step), 13, Color("3d6b5c"))
+			b.custom_minimum_size = Vector2(62, 32)
 			b.pressed.connect(func(): _change(id, step))
 			grid.add_child(b)
-		var clear := UI.button("Set 0", 15, Color("6b3d3d"))
-		clear.custom_minimum_size = Vector2(84, 38)
+		var clear := UI.button("Set 0", 13, Color("6b3d3d"))
+		clear.custom_minimum_size = Vector2(62, 32)
 		clear.pressed.connect(func(): _change(id, -Meta.currency(id)))
 		grid.add_child(clear)
 
@@ -113,6 +114,25 @@ func _ready() -> void:
 	stock_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	ws_row.add_child(stock_label)
 
+	# Equipment: items and Ingots for testing the Armory and the Equipment Banners
+	var eq_row := UI.hbox(12)
+	eq_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(eq_row)
+	var rnd := UI.button("+10 random items", 15, Color("3a6a8a"))
+	rnd.pressed.connect(func(): add_random_items(10))
+	eq_row.add_child(rnd)
+	var ssr := UI.button("+1 SSR of each slot", 15, GameData.RARITY_COLORS[2].darkened(0.5))
+	ssr.pressed.connect(add_ssr_each_slot)
+	eq_row.add_child(ssr)
+	var ingots := UI.button("+10 of each Ingot", 15, Color("6a6f88"))
+	ingots.pressed.connect(func():
+		Meta.add_currency("silver_ingot", 10)
+		_change("gold_ingot", 10))
+	eq_row.add_child(ingots)
+	gear_label = UI.label("", 14, UI.MUTED)
+	gear_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	eq_row.add_child(gear_label)
+
 	var row := UI.hbox(12)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
@@ -138,6 +158,40 @@ func _spawn_event(w, id: String) -> void:
 	main.close_debug_menu()
 
 
+## Adds up to n rolled items (random slot and rarity, at banner-like odds), within the
+## inventory cap. Returns how many were added.
+func add_random_items(n: int) -> int:
+	var added := 0
+	for i in n:
+		if Meta.inventory_full():
+			break
+		var roll := randf()
+		var rarity := 2 if roll < 0.1 else (1 if roll < 0.4 else 0)
+		Meta.add_item(GameData.roll_equipment(GameData.EQUIP_SLOTS.pick_random(), rarity))
+		added += 1
+	_saved_gear()
+	return added
+
+
+## One SSR item for every slot (rings and necklaces with a unique effect), within the cap.
+func add_ssr_each_slot() -> int:
+	var added := 0
+	for slot in GameData.EQUIP_SLOTS:
+		if Meta.inventory_full():
+			break
+		Meta.add_item(GameData.roll_equipment(slot, 2))
+		added += 1
+	_saved_gear()
+	return added
+
+
+func _saved_gear() -> void:
+	Meta.save_game()
+	Meta.changed.emit()
+	Sfx.play("sparkle")
+	_update_amounts()
+
+
 func _short(n: int) -> String:
 	@warning_ignore("integer_division")
 	return "%dk" % (n / 1000) if n >= 1000 else str(n)
@@ -154,6 +208,8 @@ func _change(id: String, amount: int) -> void:
 func _update_amounts() -> void:
 	for id in amount_labels:
 		amount_labels[id].text = str(Meta.currency(id))
+	if gear_label != null:
+		gear_label.text = "Items %d / %d" % [Meta.gear.size(), GameData.EQUIP_INVENTORY_CAP]
 	if stock_label != null:
 		stock_label.text = "Stock: " + "  ".join(GameData.CONSUMABLE_ORDER.map(func(c): return "%s %d" % [GameData.CONSUMABLES[c]["short"], Meta.consumable_count(c)]))
 

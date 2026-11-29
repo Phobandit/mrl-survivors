@@ -34,7 +34,7 @@ var phalanx_left := 0.0
 var phalanx_angle := 0.0
 
 
-func cooldown() -> float:
+func interval() -> float:
 	return super() * (1.15 if has("tower") else 1.0)
 
 

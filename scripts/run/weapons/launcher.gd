@@ -28,7 +28,7 @@ var orbital_t := 9.0
 var strikes: Array = []  # Orbital Strike: {"pos", "t"}
 
 
-func cooldown() -> float:
+func interval() -> float:
 	return super() / (1.35 if has("loader") else 1.0)
 
 

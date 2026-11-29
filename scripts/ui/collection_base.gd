@@ -9,6 +9,7 @@ extends Control
 ##   _tabs()             tab ids, in order (one tab = no tab row)
 ##   _tab_text(t)        a tab button's label
 ##   _fill_grid(t)       adds the cards for tab t (use _card_button / _card_box)
+##   _fill_grid_header(t) optional controls above the grid for tab t (in grid_header)
 ##   _viewing() / _set_viewing(id)   which card's details are shown on the current tab
 ##   _style_cards()      highlights the cards
 ##   _fill_detail()      fills `detail` for the current tab
@@ -27,6 +28,7 @@ var tab_buttons := {}
 var cards := {}           # id -> Button, for the current tab
 var grid: GridContainer
 var grid_scroll: ScrollContainer
+var grid_header: VBoxContainer  # above the grid; filled per tab by _fill_grid_header
 var detail: VBoxContainer
 var detail_scroll: ScrollContainer
 var subtitle_label: Label
@@ -75,10 +77,15 @@ func _ready() -> void:
 	root.add_child(body)
 	var grid_panel := UI.panel()
 	body.add_child(grid_panel)
+	var gv := UI.vbox(8)
+	grid_panel.add_child(gv)
+	grid_header = UI.vbox(6)
+	gv.add_child(grid_header)
 	grid_scroll = ScrollContainer.new()
+	grid_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	grid_scroll.custom_minimum_size.x = 4 * 136 + 3 * 10 + 14
-	grid_panel.add_child(grid_scroll)
+	gv.add_child(grid_scroll)
 	grid = GridContainer.new()
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 10)
@@ -116,6 +123,10 @@ func _tab_text(t: String) -> String:
 
 
 func _fill_grid(_t: String) -> void:
+	pass
+
+
+func _fill_grid_header(_t: String) -> void:
 	pass
 
 
@@ -160,6 +171,10 @@ func _rebuild() -> void:
 		else:
 			b.add_theme_stylebox_override("normal", UI.style(accent.darkened(0.7), accent.darkened(0.3), 10, 2))
 			b.add_theme_stylebox_override("hover", UI.style(accent.darkened(0.45), accent.lightened(0.2), 10, 2))
+	for c in grid_header.get_children():
+		c.queue_free()
+	_fill_grid_header(tab)
+	grid_header.visible = true
 	for c in grid.get_children():
 		c.queue_free()
 	cards.clear()

@@ -23,11 +23,17 @@ func _ready() -> void:
 		Meta.workshop["hopper"] = 1200
 		Meta.consumables = {"reroll": 4, "banish": 2, "echo": 1}
 		Meta.packing = {"reroll": 3, "banish": 2, "echo": 1}
-	if "gear" in args:  # the selected hero wears every test item, some upgraded (sandboxed)
-		Meta.items["test_gloves"] = 3
-		Meta.items["test_ring_a"] = 5
-		for pair in [["helmet", "test_helmet"], ["necklace", "test_necklace"], ["body", "test_body"], ["gloves", "test_gloves"], ["boots", "test_boots"], ["ring1", "test_ring_a"]]:
-			Meta.equip(Meta.selected_hero, pair[0], pair[1])
+	if "gear" in args:  # an inventory of rolled items, one worn in every slot but the ring (sandboxed)
+		seed(7)
+		for slot in GameData.EQUIP_SLOTS:
+			for rarity in [0, 1, 2]:
+				var it := Meta.add_item(GameData.roll_equipment(slot, rarity))
+				if rarity == (2 if slot in ["necklace", "gloves"] else 1) and slot != "ring":
+					Meta.equipped[slot] = it["uid"]
+		for i in 14:
+			Meta.add_item(GameData.roll_equipment(GameData.EQUIP_SLOTS.pick_random(), [0, 0, 0, 1, 1, 2].pick_random()))
+		Meta.gear[2]["locked"] = true
+		randomize()
 	match screen:
 		"gacha":
 			main.show_gacha()
@@ -38,14 +44,22 @@ func _ready() -> void:
 				for rid in GameData.RELICS:
 					Meta.relics[rid] = maxi(int(Meta.relics.get(rid, 0)), 5)
 			main.show_armory()  # relics and weapons now live in the Armory
-			if "items" in args:  # equipment tab; an optional item id picks the one shown
+			if "items" in args:  # equipment tab: items [view <n>] [filter <slot|rarity>] [do_equip] [do_lock] [do_salvage]
 				await get_tree().process_frame
 				main.current._set_tab("equipment")
-				for a in args:
-					if GameData.EQUIPMENT.has(a):
-						main.current._view(a)
-				if "do_upgrade" in args:  # press Upgrade on the viewed item
-					main.current.upgrade_viewed()
+				await get_tree().process_frame
+				var fi := args.find("filter")
+				if fi >= 0:
+					main.current.set_filter(args[fi + 1])
+				var vi := args.find("view")
+				if vi >= 0 and int(args[vi + 1]) < Meta.gear.size():
+					main.current._view(str(Meta.gear[int(args[vi + 1])]["uid"]))
+				if "do_equip" in args:
+					main.current.equip_viewed()
+				if "do_lock" in args:
+					main.current.toggle_lock()
+				if "do_salvage" in args:
+					main.current.salvage_viewed()
 			if "weapons" in args:  # weapons tab; an optional weapon id picks the one shown
 				await get_tree().process_frame
 				main.current._set_tab("weapons")
@@ -81,17 +95,6 @@ func _ready() -> void:
 				if vi >= 0:
 					await get_tree().process_frame
 					main.current._view(args[vi + 1])
-				var ei := args.find("equip")  # equip [slot]: the Equipment tab, viewing that slot
-				if ei >= 0:
-					await get_tree().process_frame
-					main.current._set_tab("equipment")
-					if ei + 1 < args.size():
-						main.current._view(args[ei + 1])
-					var qi := args.find("do_equip")  # do_equip <item>: press that item's Equip in the picker
-					if qi >= 0:
-						main.current.equip(args[qi + 1])
-					if "do_unequip" in args:  # press Unequip on the viewed slot
-						main.current.unequip(main.current.viewing_slot)
 		"settings":
 			main.show_settings()
 		"debug":  # F12 panel over the main menu, after pressing a few of its buttons
@@ -432,6 +435,8 @@ func _ready() -> void:
 				opts = [{"kind": "weapon", "id": "riot_shield", "level": 1}, {"kind": "weapon", "id": "launcher", "level": 1}, {"kind": "weapon", "id": "rifle", "level": 1}]
 				if screen == "trait":
 					opts[0] = {"kind": "trait", "id": "riot_shield", "level": 15}
+			if "four" in args:  # Fourth Card (necklace unique): four real cards
+				opts = w.player.get_upgrade_options(4)
 			w.offer = opts
 			if screen == "trait":
 				w.hud.show_trait_choice(opts[0], opts)

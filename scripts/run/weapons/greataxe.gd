@@ -30,7 +30,7 @@ func _reach() -> float:
 	return float(stats["radius"]) * area() * (1.0 + 0.1 * momentum)
 
 
-func cooldown() -> float:
+func interval() -> float:
 	return super() * (1.15 if has("heavy") else 1.0) / (1.35 if has("twin") else 1.0) / (1.0 + frenzy) / (1.3 if warcry_left > 0.0 else 1.0)
 
 

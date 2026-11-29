@@ -42,7 +42,7 @@ func fire_rate() -> float:
 	return rate
 
 
-func cooldown() -> float:
+func interval() -> float:
 	return super() / fire_rate()
 
 

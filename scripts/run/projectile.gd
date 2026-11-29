@@ -114,13 +114,21 @@ func _step(delta: float) -> void:
 		hit[key] = true
 		var kb := velocity.normalized() * knockback
 		if weapon != null:
+			# Chained and forked projectiles (ring affixes) deal damage only, unless the player
+			# has Conductive Shots (ring unique): no burns, slows, stuns...
+			var blocked: bool = tags.has("ring_child") and not weapon.player.stats["u_conductive"]
+			world.status_blocked = blocked
 			weapon.deal(e, damage, kb)
 			weapon.on_projectile_hit(self, e)
+			world.status_blocked = false
+			weapon.try_fork(self)
 		else:
 			e.take_damage(damage, kb)
 		pierce -= 1
 		if pierce <= 0:
 			if bounces > 0 and _bounce():
+				return
+			if weapon != null and weapon.try_chain(self):
 				return
 			_expire()
 			return

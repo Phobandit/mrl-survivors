@@ -1,20 +1,14 @@
 extends "res://scripts/ui/collection_base.gd"
 ## Barracks (a Haven building): every hero. The roster shows owned heroes first, then locked
-## ones as silhouettes. A hero's details: effective stats, starting weapon, perk, relic totals
-## and lifetime records. Clicking an owned hero, or "Choose", makes them the hero you take
-## into runs (saved right away); the active hero wears a gold border.
-##
-## The Equipment tab (also opened with the Equipment button under a hero's details) shows
-## the viewed hero's seven slots: helmet, necklace, body armor, gloves, boots and two rings.
-## No items exist yet (relics are meant to become equipment), so every slot is empty.
+## ones as silhouettes. A hero's details: effective stats (rank, perk, relics and the equipment
+## worn), starting weapon, perk, relic and equipment totals and lifetime records. Clicking an
+## owned hero, or "Choose", makes them the hero you take into runs (saved right away); the
+## active hero wears a gold border. Equipment is account-wide and managed in the Armory.
 
 const Portrait = preload("res://scripts/ui/hero_portrait.gd")
-const SlotIcon = preload("res://scripts/ui/equip_slot_icon.gd")
 
 var viewing_hero := ""
-var viewing_slot := "helmet"
 var choose_button: Button
-var equip_button: Button
 
 
 func _init() -> void:
@@ -23,49 +17,28 @@ func _init() -> void:
 	viewing_hero = Meta.selected_hero
 
 
-func _tabs() -> Array:
-	return ["heroes", "equipment"]
-
-
-func _fill_grid(t: String) -> void:
-	if t == "equipment":
-		for slot in GameData.EQUIP_SLOTS:
-			grid.add_child(_slot_card(slot))
-		return
+func _fill_grid(_t: String) -> void:
 	for id in roster():
 		grid.add_child(_hero_card(id))
 
 
 func _viewing() -> String:
-	return viewing_slot if tab == "equipment" else viewing_hero
+	return viewing_hero
 
 
 func _set_viewing(id: String) -> void:
-	if tab == "equipment":
-		viewing_slot = id
-	else:
-		viewing_hero = id
+	viewing_hero = id
 
 
 func _fill_detail() -> void:
-	if tab == "equipment":
-		_equipment_detail(viewing_hero)
-	else:
-		_hero_detail(viewing_hero)
+	_hero_detail(viewing_hero)
 
 
 func _build_footer(box: VBoxContainer) -> void:
-	var row := UI.hbox(10)
-	box.add_child(row)
 	choose_button = UI.button("", 22, Color("3a6fd8"))
 	choose_button.custom_minimum_size = Vector2(0, 52)
-	choose_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	choose_button.pressed.connect(func(): choose(viewing_hero))
-	row.add_child(choose_button)
-	equip_button = UI.button("", 20, accent)
-	equip_button.custom_minimum_size = Vector2(230, 52)
-	equip_button.pressed.connect(func(): _set_tab("heroes" if tab == "equipment" else "equipment"))
-	row.add_child(equip_button)
+	box.add_child(choose_button)
 
 
 func _after_show() -> void:
@@ -73,11 +46,6 @@ func _after_show() -> void:
 
 
 func _style_cards() -> void:
-	if tab == "equipment":
-		var owned := Meta.heroes.has(viewing_hero)
-		for slot in cards:
-			_style_rarity_card(cards[slot], accent, slot == viewing_slot, owned)
-		return
 	for id in cards:
 		_style_rarity_card(cards[id], GameData.RARITY_COLORS[GameData.HEROES[id]["rarity"]], id == viewing_hero, Meta.heroes.has(id), id == Meta.selected_hero)
 
@@ -137,155 +105,14 @@ func _update_active() -> void:
 	else:
 		choose_button.text = "Choose %s" % name_v
 		choose_button.disabled = false
-	equip_button.text = "< Hero details" if tab == "equipment" else "Equipment"
 
 
-func _tab_text(t: String) -> String:
-	return "Equipment" if t == "equipment" else "Heroes"
-
-
-func _slot_card(slot: String) -> Button:
-	var item := Meta.equipped(viewing_hero, slot)
-	var b := _card_button(slot, 152)
-	var v := _card_box(b)
-	var icon := SlotIcon.new()
-	icon.slot = slot
-	icon.item_id = item
-	icon.locked = not Meta.heroes.has(viewing_hero)
-	icon.custom_minimum_size = Vector2(0, 76)
-	v.add_child(icon)
-	v.add_child(UI.label(GameData.EQUIP_SLOT_INFO[slot]["name"], 17, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
-	var sub: String = GameData.EQUIPMENT[item]["name"] if item != "" else "Empty"
-	v.add_child(UI.label(sub, 13, UI.GOLD if item != "" else UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
-	return b
-
-
-## One picker row: the item's icon, name, level and bonus, and an Equip button.
-func _pick_row(hero_id: String, item_id: String, here: bool) -> Control:
-	var def: Dictionary = GameData.EQUIPMENT[item_id]
-	var lv := Meta.item_level(item_id)
-	var row := UI.hbox(10)
-	var icon := SlotIcon.new()
-	icon.item_id = item_id
-	icon.custom_minimum_size = Vector2(44, 44)
-	row.add_child(icon)
-	var v := UI.vbox(0)
-	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(v)
-	v.add_child(UI.label("%s   Lv %d" % [def["name"], lv], 15, GameData.RARITY_COLORS[def["rarity"]].lightened(0.2)))
-	var note := GameData.describe_mods(GameData.item_mods(item_id, lv))
-	var holder := Meta.item_holder(item_id)
-	if holder.size() == 2 and not here:
-		note += "   (worn by %s)" % GameData.HEROES[holder[0]]["name"]
-	v.add_child(UI.wrap_label(note, 13, Color(0.8, 0.83, 0.92)))
-	var b := UI.button("Equipped" if here else "Equip", 15, accent)
-	b.custom_minimum_size = Vector2(104, 36)
-	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	b.disabled = here
-	b.pressed.connect(func(): equip(item_id))
-	row.add_child(b)
-	return row
-
-
-## Puts an item in the viewed slot of the viewed hero (moving it off another hero if needed).
-func equip(item_id: String) -> bool:
-	if tab != "equipment" or not Meta.equip(viewing_hero, viewing_slot, item_id):
-		return false
-	Sfx.play("sparkle")
-	_refresh_slots()
-	return true
-
-
-func unequip(slot: String) -> void:
-	Meta.unequip(viewing_hero, slot)
-	_refresh_slots()
-
-
-## Rebuilds the slot cards (their item lines) and the detail, keeping the viewed slot.
-func _refresh_slots() -> void:
-	for c in grid.get_children():
-		c.queue_free()
-	cards.clear()
-	_fill_grid(tab)
-	_show_detail()
-	if cards.has(viewing_slot):
-		cards[viewing_slot].call_deferred("grab_focus")
-
-
-func _filled_slots(id: String) -> int:
+func _filled_slots() -> int:
 	var n := 0
 	for slot in GameData.EQUIP_SLOTS:
-		if Meta.equipped(id, slot) != "":
+		if not Meta.equipped_item(slot).is_empty():
 			n += 1
 	return n
-
-
-func _equipment_detail(id: String) -> void:
-	var h: Dictionary = GameData.HEROES[id]
-	var col: Color = GameData.RARITY_COLORS[h["rarity"]]
-	var owned := Meta.heroes.has(id)
-	var head := UI.hbox(16)
-	detail.add_child(head)
-	var p := Portrait.new()
-	p.color = h["color"]
-	p.hero_id = id
-	p.locked = not owned
-	p.custom_minimum_size = Vector2(84, 84)
-	head.add_child(p)
-	var names := UI.vbox(2)
-	names.alignment = BoxContainer.ALIGNMENT_CENTER
-	head.add_child(names)
-	names.add_child(UI.label("%s's equipment" % h["name"], 30, col, HORIZONTAL_ALIGNMENT_LEFT, 4))
-	var filled := _filled_slots(id)
-	names.add_child(UI.label("%d / %d slots filled" % [filled, GameData.EQUIP_SLOTS.size()], 16, UI.MUTED))
-	if not owned:
-		names.add_child(UI.label("Not owned  -  summon to unlock", 16, Color("ff8a8a")))
-
-	detail.add_child(HSeparator.new())
-	var info: Dictionary = GameData.EQUIP_SLOT_INFO[viewing_slot]
-	var row := UI.hbox(16)
-	detail.add_child(row)
-	var icon := SlotIcon.new()
-	icon.slot = viewing_slot
-	var item := Meta.equipped(id, viewing_slot)
-	icon.item_id = item
-	icon.locked = not owned
-	icon.custom_minimum_size = Vector2(96, 96)
-	row.add_child(icon)
-	var sv := UI.vbox(4)
-	sv.alignment = BoxContainer.ALIGNMENT_CENTER
-	sv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(sv)
-	sv.add_child(UI.label(info["name"], 26, Color.WHITE))
-	if item != "":
-		var def: Dictionary = GameData.EQUIPMENT[item]
-		sv.add_child(UI.label("%s   Lv %d" % [def["name"], Meta.item_level(item)], 18, GameData.RARITY_COLORS[def["rarity"]]))
-		sv.add_child(UI.wrap_label(GameData.describe_mods(GameData.item_mods(item, Meta.item_level(item))), 15, Color("9fe8a0")))
-	else:
-		sv.add_child(UI.label("Empty", 18, UI.MUTED))
-
-	# The picker: every owned item that fits this slot. Picking one worn by another hero moves it.
-	if owned:
-		var fits: Array = []
-		for iid in GameData.EQUIPMENT:
-			if Meta.items.has(iid) and GameData.EQUIPMENT[iid]["slot"] == info["type"]:
-				fits.append(iid)
-		detail.add_child(UI.label("Choose an item", 18, UI.GOLD))
-		if fits.is_empty():
-			detail.add_child(UI.wrap_label("You don't own any %s equipment yet." % str(info["name"]).to_lower(), 14, UI.MUTED))
-		for iid in fits:
-			detail.add_child(_pick_row(id, iid, iid == item))
-		if item != "":
-			var off := UI.button("Unequip %s" % GameData.EQUIPMENT[item]["name"], 16, Color("8a4b4b"))
-			off.custom_minimum_size = Vector2(0, 36)
-			off.pressed.connect(func(): unequip(viewing_slot))
-			detail.add_child(off)
-
-	detail.add_child(HSeparator.new())
-	var bonus := GameData.describe_mods(Meta.get_equipment_mods(id))
-	detail.add_child(UI.wrap_label("Equipment bonuses:  %s" % (bonus if bonus != "" else "none"), 15))
-	detail.add_child(UI.wrap_label("Equipment belongs to one hero: each hero has their own helmet, necklace, body armor, gloves, boots and two rings. Pick a hero on the Heroes tab to see theirs.", 13, Color(0.5, 0.53, 0.65)))
-
 
 func _hero_detail(id: String) -> void:
 	var h: Dictionary = GameData.HEROES[id]
@@ -327,8 +154,8 @@ func _hero_detail(id: String) -> void:
 	detail.add_child(UI.wrap_label("Perk:  %s" % GameData.describe_mods(h["perk"]), 15, Color("9fe8a0")))
 	var relic_text := GameData.describe_mods(Meta.get_relic_mods())
 	detail.add_child(UI.wrap_label("Relics:  %s" % (relic_text if relic_text != "" else "none yet"), 14))
-	var filled := _filled_slots(id)
-	detail.add_child(UI.wrap_label("Equipment:  %d / %d slots filled  (see the Equipment tab)" % [filled, GameData.EQUIP_SLOTS.size()], 14))
+	var gear_text := GameData.describe_mods(Meta.get_equipment_mods())
+	detail.add_child(UI.wrap_label("Equipment (%d / %d slots, shared by every hero; change it in the Armory):  %s" % [_filled_slots(), GameData.EQUIP_SLOTS.size(), gear_text if gear_text != "" else "none"], 14))
 	detail.add_child(UI.wrap_label("Stats include rank, perk, relic and equipment bonuses.", 13, Color(0.5, 0.53, 0.65)))
 
 	detail.add_child(HSeparator.new())

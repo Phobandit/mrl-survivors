@@ -40,30 +40,36 @@ const HERO_RANK_BONUS := 0.06  # +HP and +damage per extra copy of a hero
 var RARITY_COLORS := [Color("8fb3d9"), Color("c08cff"), Color("ffc94d")]
 
 # Currencies. Crystals are the basic currency (both Common banners share them); every
-# higher banner has its own: Sigils for hero banners, Keys for relic banners.
-const CURRENCY_ORDER := ["crystals", "silver_sigil", "gold_sigil", "silver_key", "gold_key"]
+# higher banner has its own: Sigils for hero banners, Keys for relic banners, Ingots for
+# equipment banners.
+const CURRENCY_ORDER := ["crystals", "silver_sigil", "gold_sigil", "silver_key", "gold_key", "silver_ingot", "gold_ingot"]
 # Materials: the town-upgrade resource, made by the Workshop. Rename it here (the id stays).
 const MATERIALS := "materials"
 const MATERIALS_NAME := "Materials"
 const TOWN_CURRENCIES := [MATERIALS]  # shown in Haven's wallet, not in the banner wallets
-const STARTER_TOKENS := {"silver_sigil": 3, "gold_sigil": 1, "silver_key": 3, "gold_key": 1}
+const STARTER_TOKENS := {"silver_sigil": 3, "gold_sigil": 1, "silver_key": 3, "gold_key": 1, "silver_ingot": 3, "gold_ingot": 1}
 var CURRENCIES := {
 	"crystals": {"name": "Crystals", "plural": "Crystals", "color": Color("ff8ee6"), "source": "Earned from every run"},
 	"silver_sigil": {"name": "Silver Sigil", "plural": "Silver Sigils", "color": Color("c9d3e3"), "source": "Elite chests and crystal clusters"},
 	"gold_sigil": {"name": "Gold Sigil", "plural": "Gold Sigils", "color": Color("ffc94d"), "source": "Defeating the boss"},
 	"silver_key": {"name": "Silver Key", "plural": "Silver Keys", "color": Color("c9d3e3"), "source": "Elite chests and crystal clusters"},
 	"gold_key": {"name": "Gold Key", "plural": "Gold Keys", "color": Color("ffc94d"), "source": "Defeating the boss"},
+	"silver_ingot": {"name": "Silver Ingot", "plural": "Silver Ingots", "color": Color("c9d3e3"), "source": "Elite chests"},
+	"gold_ingot": {"name": "Gold Ingot", "plural": "Gold Ingots", "color": Color("ffc94d"), "source": "Defeating a boss"},
 	MATERIALS: {"name": MATERIALS_NAME, "plural": MATERIALS_NAME, "color": Color("d9a066"), "source": "Made by the Workshop from crystals; pays for building upgrades in Haven"},
 }
 
 # How runs pay out the higher currencies.
-const ELITE_TOKEN_CHANCE := 0.35  # an elite's chest also drops a Silver Sigil or Silver Key
-const VICTORY_TOKENS := {"gold_sigil": 1, "gold_key": 1}
+const ELITE_TOKEN_CHANCE := 0.35  # an elite's chest also drops a Silver Sigil, Key or Ingot (evenly)
+const ELITE_TOKENS := ["silver_sigil", "silver_key", "silver_ingot"]
+const VICTORY_TOKENS := {"gold_sigil": 1, "gold_key": 1, "gold_ingot": 1}
 
 # Banners: each category (heroes, relics) has three tiers; higher tiers cost rarer currency
 # and lean toward better rewards. rates = [R, SR, SSR], fixed per summon.
 # guarantee10 = the minimum rarity a 10x summon always contains.
-const BANNER_ORDER := {"hero": ["hero_common", "hero_rare", "hero_legend"], "relic": ["relic_common", "relic_rare", "relic_legend"]}
+const BANNER_ORDER := {"hero": ["hero_common", "hero_rare", "hero_legend"], "relic": ["relic_common", "relic_rare", "relic_legend"],
+	"equipment": ["equip_common", "equip_rare", "equip_legend"]}
+const BANNER_CATEGORIES := ["hero", "relic", "equipment"]  # Summon screen tabs; equipment has no Starlight meter
 var BANNERS := {
 	"hero_common": {"name": "Common Hero Banner", "pool": "hero", "tier": 0, "currency": "crystals", "cost": 100, "cost10": 900,
 		"rates": [0.80, 0.17, 0.03], "guarantee10": 1,
@@ -83,6 +89,16 @@ var BANNERS := {
 	"relic_legend": {"name": "Legendary Relic Banner", "pool": "relic", "tier": 2, "currency": "gold_key", "cost": 1, "cost10": 9,
 		"rates": [0.10, 0.55, 0.35], "guarantee10": 2,
 		"desc": "The best SSR relic odds. Every 10x summon holds at least one SSR relic."},
+	# Equipment: the slot is uniform at random, then the item's affixes roll (roll_equipment).
+	"equip_common": {"name": "Common Equipment Banner", "pool": "equipment", "tier": 0, "currency": "crystals", "cost": 100, "cost10": 900,
+		"rates": [0.80, 0.17, 0.03], "guarantee10": 1,
+		"desc": "Any slot, with rolled stats. Paid with crystals, like the other Common banners."},
+	"equip_rare": {"name": "Rare Equipment Banner", "pool": "equipment", "tier": 1, "currency": "silver_ingot", "cost": 1, "cost10": 9,
+		"rates": [0.45, 0.47, 0.08], "guarantee10": 1,
+		"desc": "Nearly half of all summons are SR items (3 affixes), and SSR odds are almost triple."},
+	"equip_legend": {"name": "Legendary Equipment Banner", "pool": "equipment", "tier": 2, "currency": "gold_ingot", "cost": 1, "cost10": 9,
+		"rates": [0.10, 0.55, 0.35], "guarantee10": 2,
+		"desc": "The best SSR odds: 4 affixes, and SSR rings and necklaces carry a unique effect. Every 10x summon holds an SSR."},
 }
 
 # Starlight meters (replace pity): one per category. Only duplicates of items that are already
@@ -127,7 +143,7 @@ var MOD_LABELS := {
 	"max_hp_pct": ["Max HP", true],
 	"speed_pct": ["Move Speed", true],
 	"might_pct": ["Damage", true],
-	"cooldown_pct": ["Cooldown", true],
+	"attack_speed": ["Attack Speed", true],  # weapon interval = base / (1 + attack speed)
 	"area_pct": ["Area", true],
 	"magnet_pct": ["Pickup Radius", true],
 	"xp_pct": ["XP Gain", true],
@@ -144,6 +160,24 @@ var MOD_LABELS := {
 	"speed_flat": ["Move Speed", false],
 	"magnet_flat": ["Pickup Radius", false],
 	"dodge_cd_pct": ["Dodge Cooldown", true],
+	"dodge_dist_pct": ["Dodge Distance", true],
+	"damage_reduction": ["Damage Reduction", true],  # after armor; capped (DAMAGE_REDUCTION_CAP)
+	"stun_pct": ["Stun Duration", true],
+	"powerup_pct": ["Power-up Duration", true],
+	"proj_pierce": ["Pierce (projectile weapons)", false],
+	"proj_amount": ["Projectiles (projectile weapons)", false],
+	"chain_chance": ["Chain Chance (projectile weapons)", true],
+	"fork_chance": ["Fork Chance (projectile weapons)", true],
+	"proj_dot_damage_pct": ["Burn/Bleed Damage (projectile weapons)", true],
+	"proj_dot_duration_pct": ["Burn/Bleed Duration (projectile weapons)", true],
+	"u_crit_burn": ["Searing Rounds", false, true],
+	"u_kill_lightning": ["Stormcaller", false, true],
+	"u_seeker": ["Seeker Rounds", false, true],
+	"u_conductive": ["Conductive Shots", false, true],
+	"u_opening_gift": ["Herald's Gift", false, true],
+	"u_dodge_ward": ["Dodge Ward", false, true],
+	"u_fourth_card": ["Fourth Card", false, true],
+	"u_powerup_heal": ["Vital Spark", false, true],
 	"dot_chance": ["Burn/Poison/Bleed Chance", true],  # added to each trait's dot_chance
 	"dot_damage_pct": ["Burn/Poison/Bleed Damage", true],
 	"burn_chance": ["Burn Chance", true],  # added to burn traits' dot_chance only
@@ -181,7 +215,7 @@ var HEROES := {
 	},
 	"kairo": {
 		"name": "Kairo", "title": "Starblade", "rarity": 2, "color": Color("ff6f91"),
-		"hp": 110, "speed": 225.0, "weapon": "smg", "perk": {"amount": 1, "cooldown_pct": -0.10},
+		"hp": 110, "speed": 225.0, "weapon": "smg", "perk": {"amount": 1, "attack_speed": 0.11},
 	},
 	"mirela": {
 		"name": "Mirela", "title": "Plague Alchemist", "rarity": 0, "color": Color("4fd1a5"),
@@ -189,7 +223,7 @@ var HEROES := {
 	},
 	"tock": {
 		"name": "Tock", "title": "Clockwork Sapper", "rarity": 0, "color": Color("c9a35a"),
-		"hp": 105, "speed": 200.0, "weapon": "rifle", "perk": {"cooldown_pct": -0.08},
+		"hp": 105, "speed": 200.0, "weapon": "rifle", "perk": {"attack_speed": 0.09},
 	},
 	"lumi": {
 		"name": "Lumi", "title": "Spirit Caller", "rarity": 1, "color": Color("ffa8d8"),
@@ -206,57 +240,203 @@ var HEROES := {
 	# "sprite" = hand-drawn art used instead of the drawn circle body (menus and in runs).
 	"vixen": {
 		"name": "Vixen Voss", "title": "Foxfire Gunslinger", "rarity": 2, "color": Color("b98cf0"),
-		"hp": 100, "speed": 245.0, "weapon": "pistol", "perk": {"speed_pct": 0.15, "cooldown_pct": -0.12},
+		"hp": 100, "speed": 245.0, "weapon": "pistol", "perk": {"speed_pct": 0.15, "attack_speed": 0.14},
 		"sprite": "res://assets/heroes/vixen_voss.png",
 	},
 }
 
-# --- Equipment (per hero, Barracks > Equipment) ---------------------------------
-# Each hero has these seven slots. Relics are meant to become equipment later.
-# An item is EQUIPMENT[id] = {"name", "slot" (a slot type below), "rarity", "traits" (generic
-# trait ids)}. Each trait gives its Common-tier bonus once per item level (item_mods), and
-# items are upgraded in the Armory with crystals, up to EQUIP_MAX_LEVEL. An item can be worn by
-# one hero at a time. "mods" (optional) adds a flat bonus that doesn't scale with level.
-const EQUIP_SLOTS := ["helmet", "necklace", "body", "gloves", "boots", "ring1", "ring2"]
-const EQUIP_SLOT_INFO := {
-	"helmet": {"name": "Helmet", "type": "helmet"},
-	"necklace": {"name": "Necklace", "type": "necklace"},
-	"body": {"name": "Body Armor", "type": "body"},
-	"gloves": {"name": "Gloves", "type": "gloves"},
-	"boots": {"name": "Boots", "type": "boots"},
-	"ring1": {"name": "Ring", "type": "ring"},
-	"ring2": {"name": "Ring", "type": "ring"},
+# --- Equipment (account-wide, Armory > Equipment; summoned on Equipment Banners) -----------
+# Every item is its own record with rolled stats (see roll_equipment), so items never stack as
+# copies the way relics do. One item per slot, worn by whichever hero is active; the bonuses go
+# in the same bucket as relics: base x (rank bonus + relics + perk + equipment).
+# An item record: {"uid": int, "slot", "rarity" (0 R, 1 SR, 2 SSR), "affixes": {affix id: value},
+# "unique": EQUIPMENT_UNIQUES id or "", "locked": bool}. Names are generated (equipment_name).
+const EQUIP_SLOTS := ["helmet", "necklace", "body", "gloves", "boots", "ring"]
+const EQUIP_SLOT_NAMES := {"helmet": "Helmet", "necklace": "Necklace", "body": "Body Armor", "gloves": "Gloves", "boots": "Boots", "ring": "Ring"}
+const EQUIP_SLOT_NOUNS := {"helmet": "Helm", "necklace": "Necklace", "body": "Armor", "gloves": "Gloves", "boots": "Boots", "ring": "Ring"}
+const EQUIP_AFFIX_COUNT := [2, 3, 4]        # affixes per item, by rarity (R, SR, SSR)
+const EQUIP_UNIQUE_SLOTS := ["ring", "necklace"]  # an SSR in these slots also gets a unique effect
+const EQUIP_INVENTORY_CAP := 200            # summoning is blocked when the inventory is full
+const EQUIP_SALVAGE := [10, 30, 100]        # crystals for salvaging an item, by rarity
+const EQUIP_DODGE_MIN := 1.0                # the dodge cooldown never drops below this (seconds)
+const DAMAGE_REDUCTION_CAP := 0.5           # total damage reduction (applied after armor)
+const CHAIN_DAMAGE := 0.7                   # a chaining projectile's damage after it redirects
+const CHAIN_RANGE := 260.0                  # how far a chain can jump (px)
+const FORK_DAMAGE := 0.5                    # each of the two forks, x the original's damage
+const FORK_ANGLE := 30.0                    # degrees either side of the original's heading
+# One-time gifts for existing saves: grant id -> {currency: amount}. New saves count as given.
+const SAVE_GRANTS := {"ingots": {"silver_ingot": 3, "gold_ingot": 1}}
+
+# Affix pools. "slots" = where the affix can roll (necklaces roll from every slot's pool);
+# "mod" = the stat key it adds (see MOD_LABELS); "values" = [min, max] per rarity [R, SR, SSR]
+# (null = can't roll at that rarity); "step" = rolled values are rounded to this; "prefix" /
+# "suffix" name items ("Fleetstep Boots", "Ring of Forking"). Ring affixes (the proj_* stats)
+# only affect weapons that fire projectiles ("projectile": true in WEAPONS).
+var EQUIPMENT_AFFIXES := {
+	# Boots
+	"move_speed": {"slots": ["boots"], "mod": "speed_pct", "values": [[0.03, 0.04], [0.05, 0.06], [0.07, 0.09]], "step": 0.01, "prefix": "Fleetstep", "suffix": "Swiftness"},
+	"dodge_cd": {"slots": ["boots"], "mod": "dodge_cd_pct", "values": [[-0.05, -0.05], [-0.08, -0.08], [-0.12, -0.12]], "step": 0.01, "prefix": "Quickstep", "suffix": "Evasion"},
+	"dodge_dist": {"slots": ["boots"], "mod": "dodge_dist_pct", "values": [[0.08, 0.08], [0.12, 0.12], [0.20, 0.20]], "step": 0.01, "prefix": "Longstride", "suffix": "Leaping"},
+	# Body Armor
+	"max_hp": {"slots": ["body"], "mod": "max_hp_pct", "values": [[0.05, 0.05], [0.08, 0.08], [0.12, 0.12]], "step": 0.01, "prefix": "Stalwart", "suffix": "Vitality"},
+	"max_hp_flat": {"slots": ["body"], "mod": "max_hp_flat", "values": [[10.0, 10.0], [20.0, 20.0], [35.0, 35.0]], "step": 1.0, "prefix": "Sturdy", "suffix": "Endurance"},
+	"regen": {"slots": ["body"], "mod": "regen", "values": [[0.2, 0.2], [0.4, 0.4], [0.7, 0.7]], "step": 0.1, "prefix": "Mending", "suffix": "Renewal"},
+	"armor": {"slots": ["body"], "mod": "armor", "values": [[0.5, 0.5], [1.0, 1.0], [2.0, 2.0]], "step": 0.5, "prefix": "Ironbound", "suffix": "Plating"},
+	"damage_reduction": {"slots": ["body"], "mod": "damage_reduction", "values": [[0.02, 0.02], [0.04, 0.04], [0.06, 0.06]], "step": 0.01, "prefix": "Warded", "suffix": "Warding"},
+	# Gloves
+	"attack_speed": {"slots": ["gloves"], "mod": "attack_speed", "values": [[0.03, 0.03], [0.05, 0.05], [0.08, 0.08]], "step": 0.01, "prefix": "Quickdraw", "suffix": "Haste"},
+	"flat_damage": {"slots": ["gloves"], "mod": "flat_damage", "values": [[0.3, 0.3], [0.6, 0.6], [1.0, 1.0]], "step": 0.1, "prefix": "Spiked", "suffix": "Impact"},
+	"weapon_damage": {"slots": ["gloves"], "mod": "might_pct", "values": [[0.04, 0.04], [0.07, 0.07], [0.11, 0.11]], "step": 0.01, "prefix": "Brutal", "suffix": "Power"},
+	"crit_chance": {"slots": ["gloves"], "mod": "crit_chance", "values": [[0.01, 0.01], [0.02, 0.02], [0.03, 0.03]], "step": 0.01, "prefix": "Keen", "suffix": "Precision"},
+	"crit_damage": {"slots": ["gloves"], "mod": "crit_damage", "values": [[0.05, 0.05], [0.10, 0.10], [0.15, 0.15]], "step": 0.01, "prefix": "Vicious", "suffix": "Ruin"},
+	# Helmet
+	"xp_gain": {"slots": ["helmet"], "mod": "xp_pct", "values": [[0.03, 0.03], [0.06, 0.06], [0.10, 0.10]], "step": 0.01, "prefix": "Sage's", "suffix": "Insight"},
+	"crystal_gain": {"slots": ["helmet"], "mod": "crystal_pct", "values": [[0.05, 0.05], [0.08, 0.08], [0.12, 0.12]], "step": 0.01, "prefix": "Gilded", "suffix": "Fortune"},
+	"pickup_radius": {"slots": ["helmet"], "mod": "magnet_pct", "values": [[0.08, 0.08], [0.15, 0.15], [0.25, 0.25]], "step": 0.01, "prefix": "Magnetic", "suffix": "Attraction"},
+	"area": {"slots": ["helmet"], "mod": "area_pct", "values": [[0.03, 0.03], [0.05, 0.05], [0.08, 0.08]], "step": 0.01, "prefix": "Sweeping", "suffix": "Reach"},
+	"stun_duration": {"slots": ["helmet"], "mod": "stun_pct", "values": [[0.08, 0.08], [0.15, 0.15], [0.25, 0.25]], "step": 0.01, "prefix": "Thundering", "suffix": "Stunning"},
+	"powerup_duration": {"slots": ["helmet"], "mod": "powerup_pct", "values": [[0.08, 0.08], [0.15, 0.15], [0.25, 0.25]], "step": 0.01, "prefix": "Charged", "suffix": "Empowerment"},
+	# Ring (projectile weapons only)
+	"pierce": {"slots": ["ring"], "mod": "proj_pierce", "values": [null, [1.0, 1.0], [1.0, 1.0]], "step": 1.0, "prefix": "Piercing", "suffix": "Piercing"},
+	"chain_chance": {"slots": ["ring"], "mod": "chain_chance", "values": [[0.05, 0.05], [0.10, 0.10], [0.15, 0.15]], "step": 0.01, "prefix": "Arcing", "suffix": "Chaining"},
+	"fork_chance": {"slots": ["ring"], "mod": "fork_chance", "values": [[0.05, 0.05], [0.10, 0.10], [0.15, 0.15]], "step": 0.01, "prefix": "Splitting", "suffix": "Forking"},
+	"dot_damage": {"slots": ["ring"], "mod": "proj_dot_damage_pct", "values": [[0.08, 0.08], [0.14, 0.14], [0.22, 0.22]], "step": 0.01, "prefix": "Searing", "suffix": "Agony"},
+	"dot_duration": {"slots": ["ring"], "mod": "proj_dot_duration_pct", "values": [[0.10, 0.10], [0.15, 0.15], [0.25, 0.25]], "step": 0.01, "prefix": "Lingering", "suffix": "Smoldering"},
+	"extra_projectile": {"slots": ["ring"], "mod": "proj_amount", "values": [null, null, [1.0, 1.0]], "step": 1.0, "prefix": "Twinned", "suffix": "Multitudes"},
 }
-const EQUIP_MAX_LEVEL := 5
-const EQUIP_UPGRADE_COST := [100, 200, 350, 500]  # crystals for level 1->2, 2->3, 3->4, 4->5
 
-# TEST ITEMS: placeholders until relics become equipment. Every one has "test" in its id and
-# name and is given to every save (Meta._grant_test_items), so they are easy to find and remove.
-# Between them they carry each generic trait once.
-var EQUIPMENT := {
-	"test_helmet": {"name": "Test Helmet", "slot": "helmet", "rarity": 1, "test": true, "traits": ["focus", "insight"]},
-	"test_necklace": {"name": "Test Necklace", "slot": "necklace", "rarity": 1, "test": true, "traits": ["attraction", "crit_damage"]},
-	"test_body": {"name": "Test Body Armor", "slot": "body", "rarity": 1, "test": true, "traits": ["toughness", "bulwark"]},
-	"test_gloves": {"name": "Test Gloves", "slot": "gloves", "rarity": 1, "test": true, "traits": ["might", "crit_chance"]},
-	"test_boots": {"name": "Test Boots", "slot": "boots", "rarity": 1, "test": true, "traits": ["fleet", "vigor"]},
-	"test_ring_a": {"name": "Test Ring A", "slot": "ring", "rarity": 1, "test": true, "traits": ["proj_speed", "expanse"]},
-	"test_ring_b": {"name": "Test Ring B", "slot": "ring", "rarity": 1, "test": true, "traits": ["virulence", "agony"]},
+# Unique effects: one per SSR Ring or Necklace. "mod" is an on/off stat key the run reads;
+# "adds_projectiles" keeps the Extra projectile affix off the same item. Numbers live here.
+var EQUIPMENT_UNIQUES := {
+	"searing_crits": {"slot": "ring", "name": "Searing Rounds", "title": "Emberstrike", "mod": "u_crit_burn",
+		"desc": "Crits from projectile weapons set the target burning for 25% of the hit per second for 2 s.",
+		"burn_pct": 0.25, "burn_time": 2.0},
+	"storm_kills": {"slot": "ring", "name": "Stormcaller", "title": "Stormcaller", "mod": "u_kill_lightning",
+		"desc": "Kills by projectile weapons release chain lightning at the 2 nearest enemies within 180 px, for 60% of the weapon's damage each. Shares the 3-deep chain limit.",
+		"targets": 2, "range": 180.0, "damage_pct": 0.6},
+	"seeker": {"slot": "ring", "name": "Seeker Rounds", "title": "Seeker's", "mod": "u_seeker",
+		"desc": "Every 6th projectile from projectile weapons homes in on its target.", "every": 6, "turn": 7.0},
+	"conductive": {"slot": "ring", "name": "Conductive Shots", "title": "Conduit", "mod": "u_conductive",
+		"desc": "Chained and forked projectiles can apply burns, slows, stuns and other status effects."},
+	"opening_gift": {"slot": "necklace", "name": "Herald's Gift", "title": "Herald's", "mod": "u_opening_gift",
+		"desc": "Start every run with a random 12 s power-up (Berserk, Overclock or Swiftness).", "duration": 12.0,
+		"powerups": ["berserk", "overclock", "swift"]},
+	"dodge_ward": {"slot": "necklace", "name": "Dodge Ward", "title": "Warding", "mod": "u_dodge_ward",
+		"desc": "Dodging grants an overshield worth 6% of max HP (stacking up to max HP).", "shield_pct": 0.06},
+	"fourth_card": {"slot": "necklace", "name": "Fourth Card", "title": "Oracle's", "mod": "u_fourth_card",
+		"desc": "Level-ups offer 4 cards instead of 3."},
+	"powerup_heal": {"slot": "necklace", "name": "Vital Spark", "title": "Lifespark", "mod": "u_powerup_heal",
+		"desc": "Picking up a power-up heals 10% of max HP.", "heal_pct": 0.10},
 }
 
 
-## An item's stat bonus at a level: each generic trait's Common-tier bonus x level, plus "mods".
-func item_mods(item_id: String, level: int) -> Dictionary:
-	var def: Dictionary = EQUIPMENT[item_id]
+## Affix ids an item in `slot` can roll at `rarity` (a necklace rolls from every slot's pool).
+func equipment_pool(slot: String, rarity: int) -> Array:
+	var out: Array = []
+	for aid in EQUIPMENT_AFFIXES:
+		var a: Dictionary = EQUIPMENT_AFFIXES[aid]
+		if a["values"][rarity] == null:
+			continue
+		if slot == "necklace" or slot in a["slots"]:
+			out.append(aid)
+	return out
+
+
+## Rolls a new item: EQUIP_AFFIX_COUNT[rarity] different affixes from the slot's pool, each
+## within its rarity's range, plus a unique effect on an SSR Ring or Necklace. No uid yet.
+func roll_equipment(slot: String, rarity: int) -> Dictionary:
+	var unique := ""
+	if rarity == 2 and slot in EQUIP_UNIQUE_SLOTS:
+		var ids: Array = EQUIPMENT_UNIQUES.keys().filter(func(u): return EQUIPMENT_UNIQUES[u]["slot"] == slot)
+		unique = ids.pick_random()
+	var pool := equipment_pool(slot, rarity)
+	if unique != "" and EQUIPMENT_UNIQUES[unique].get("adds_projectiles", false):
+		pool.erase("extra_projectile")
+	pool.shuffle()
+	var affixes := {}
+	for aid in pool.slice(0, mini(EQUIP_AFFIX_COUNT[rarity], pool.size())):
+		affixes[aid] = roll_affix(aid, rarity)
+	return {"slot": slot, "rarity": rarity, "affixes": affixes, "unique": unique, "locked": false}
+
+
+func roll_affix(aid: String, rarity: int) -> float:
+	var a: Dictionary = EQUIPMENT_AFFIXES[aid]
+	var r: Array = a["values"][rarity]
+	return snappedf(randf_range(float(r[0]), float(r[1])), float(a["step"]))
+
+
+## How strong an affix roll is, 0..1 of the best value it can ever have (for naming).
+func affix_strength(aid: String, value: float) -> float:
+	var best := 0.0
+	for r in EQUIPMENT_AFFIXES[aid]["values"]:
+		if r != null:
+			best = maxf(best, absf(float(r[1])))
+	return absf(value) / best if best > 0.0 else 0.0
+
+
+## Affix ids of an item, strongest first.
+func affixes_by_strength(item: Dictionary) -> Array:
+	var ids: Array = item["affixes"].keys()
+	ids.sort_custom(func(a, b): return affix_strength(a, item["affixes"][a]) > affix_strength(b, item["affixes"][b]))
+	return ids
+
+
+## "Fleetstep Boots" (R), "Boots of Swiftness" (SR), "Fleetstep Boots of Evasion" (SSR) or,
+## with a unique effect, "Stormcaller Ring".
+func equipment_name(item: Dictionary) -> String:
+	var noun: String = EQUIP_SLOT_NOUNS[item["slot"]]
+	if String(item.get("unique", "")) != "":
+		return "%s %s" % [EQUIPMENT_UNIQUES[item["unique"]]["title"], noun]
+	var ids := affixes_by_strength(item)
+	if ids.is_empty():
+		return noun
+	var top: Dictionary = EQUIPMENT_AFFIXES[ids[0]]
+	match int(item["rarity"]):
+		0:
+			return "%s %s" % [top["prefix"], noun]
+		1:
+			return "%s of %s" % [noun, top["suffix"]]
+	var second: String = EQUIPMENT_AFFIXES[ids[1]]["suffix"] if ids.size() > 1 else top["suffix"]
+	return "%s %s of %s" % [top["prefix"], noun, second]
+
+
+## The stat mods an item gives (its affixes, plus its unique effect's on/off key).
+func equipment_mods(item: Dictionary) -> Dictionary:
 	var mods := {}
-	for tid in def.get("traits", []):
-		add_mods(mods, GENERIC_TRAITS[tid]["tiers"][0], level)
-	add_mods(mods, def.get("mods", {}))
+	for aid in item["affixes"]:
+		add_mods(mods, {EQUIPMENT_AFFIXES[aid]["mod"]: float(item["affixes"][aid])})
+	if String(item.get("unique", "")) != "":
+		mods[EQUIPMENT_UNIQUES[item["unique"]]["mod"]] = 1.0
 	return mods
 
 
-## Crystals to raise an item from `level` to the next, or -1 at max level.
-func equip_upgrade_cost(level: int) -> int:
-	return EQUIP_UPGRADE_COST[level - 1] if level >= 1 and level < EQUIP_MAX_LEVEL else -1
+## "+8% Move Speed" for one affix roll.
+func describe_affix(aid: String, value: float) -> String:
+	return describe_mods({EQUIPMENT_AFFIXES[aid]["mod"]: value})
+
+
+## A saved item made safe: unknown slots give {}, unknown affix and unique ids are dropped,
+## rolled values are clamped to their rarity's range. Keeps the uid and lock.
+func clean_equipment_item(raw) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY or not EQUIP_SLOTS.has(String(raw.get("slot", ""))):
+		return {}
+	var rarity := clampi(int(raw.get("rarity", 0)), 0, 2)
+	var slot := String(raw["slot"])
+	var affixes := {}
+	var raw_aff = raw.get("affixes", {})
+	if typeof(raw_aff) == TYPE_DICTIONARY:
+		for aid in raw_aff:
+			if EQUIPMENT_AFFIXES.has(aid) and aid in equipment_pool(slot, rarity):
+				var r: Array = EQUIPMENT_AFFIXES[aid]["values"][rarity]
+				var lo := minf(float(r[0]), float(r[1]))
+				var hi := maxf(float(r[0]), float(r[1]))
+				affixes[aid] = clampf(float(raw_aff[aid]), lo, hi)
+	var unique := String(raw.get("unique", ""))
+	if not EQUIPMENT_UNIQUES.has(unique) or EQUIPMENT_UNIQUES[unique]["slot"] != slot or rarity != 2:
+		unique = ""
+	return {"uid": int(raw.get("uid", 0)), "slot": slot, "rarity": rarity, "affixes": affixes,
+		"unique": unique, "locked": bool(raw.get("locked", false))}
+
 
 # --- Relics (gacha, permanent passive bonuses) --------------------------------
 # "base" applies once when owned, "per" applies per copy.
@@ -267,7 +447,7 @@ var RELICS := {
 	"whetstone": {"name": "Whetstone", "rarity": 1, "base": {}, "per": {"might_pct": 0.06}, "desc": "Every edge cuts a little deeper."},
 	"lodestone": {"name": "Lodestone", "rarity": 1, "base": {}, "per": {"magnet_pct": 0.15}, "desc": "Draws scattered treasure toward whoever carries it."},
 	"lens": {"name": "Scholar's Lens", "rarity": 1, "base": {}, "per": {"xp_pct": 0.06}, "desc": "Reveals the lesson hidden in every fight."},
-	"hourglass": {"name": "Hourglass", "rarity": 2, "base": {}, "per": {"cooldown_pct": -0.05}, "desc": "Steals a sliver of time back from every cooldown."},
+	"hourglass": {"name": "Hourglass", "rarity": 2, "base": {}, "per": {"attack_speed": 0.06}, "desc": "Steals a sliver of time back for every weapon."},
 	"ember_heart": {"name": "Ember Heart", "rarity": 2, "base": {"kill_blast": 0.05}, "per": {"kill_blast": 0.01}, "desc": "Still beating, still burning. Slain enemies may explode, dealing 30% of their max HP to everything around them."},
 	# Relics for the stats added with generic traits (crits, projectile speed, flat damage...).
 	# Per-copy values are sized for the 30-copy limit.
@@ -297,42 +477,42 @@ var RELICS := {
 # Weapons level 1..WEAPON_MAX_LEVEL. Every TRAIT_EVERY-th level (3, 6, 9, 12, 15) is a
 # trait level: the player picks one of three traits from that tier, changing how the weapon
 # works. Every other level applies the next entry of "steps" to "base" (additive, except
-# "cooldown", which multiplies). There are 9 steps, one per non-trait level 2..15.
+# "interval", which multiplies). There are 9 steps, one per non-trait level 2..15.
 const WEAPON_MAX_LEVEL := 15
 const TRAIT_EVERY := 3
 
 var WEAPONS := {
 	"pistol": {
-		"name": "Foxfire Pistol", "desc": "Rapid-fire shots at the nearest enemy. Low damage per shot, very high fire rate.", "unit": "barrel",
-		"base": {"damage": 4.0, "count": 1, "cooldown": 0.4, "pierce": 1},
+		"name": "Foxfire Pistol", "projectile": true, "desc": "Rapid-fire shots at the nearest enemy. Low damage per shot, very high attack speed.", "unit": "barrel",
+		"base": {"damage": 4.0, "count": 1, "interval": 0.4, "pierce": 1},
 		"steps": [
-			{"cooldown": 0.88}, {"damage": 3.0}, {"count": 1}, {"cooldown": 0.88}, {"pierce": 1},
-			{"damage": 4.0}, {"cooldown": 0.88}, {"count": 1}, {"damage": 5.0},
+			{"interval": 0.88}, {"damage": 3.0}, {"count": 1}, {"interval": 0.88}, {"pierce": 1},
+			{"damage": 4.0}, {"interval": 0.88}, {"count": 1}, {"damage": 5.0},
 		],
 		"traits": [
 			[{"id": "piercing", "name": "Piercing Rounds", "desc": "Bullets pierce 2 more enemies and hit 20% harder for each enemy they pass through."},
 			 {"id": "quickdraw", "name": "Quickdraw", "desc": "Every 6th shot is a charged round: 3x damage, pierces everything."},
-			 {"id": "magnum", "name": "Magnum Rounds", "desc": "+60% damage and heavy knockback, but 20% slower fire rate."}],
+			 {"id": "magnum", "name": "Magnum Rounds", "desc": "+60% damage and heavy knockback, but -20% attack speed."}],
 			[{"id": "hot", "name": "Hot Rounds", "dot_chance": 0.3, "dot_kind": "burn", "desc": "Hits have a 30% chance to set enemies ablaze for 50% of the damage over 2s. Burning enemies that die spread the flames to everything around them."},
 			 {"id": "ricochet", "name": "Ricochet", "desc": "Bullets bounce to 2 more enemies after their last hit."},
 			 {"id": "shock", "name": "Shock Rounds", "desc": "Every 5th hit arcs lightning to 3 more enemies nearby for 60% damage."}],
 			[{"id": "akimbo", "name": "Akimbo", "desc": "A second pistol fires at the second-nearest enemy every shot."},
 			 {"id": "fan", "name": "Fan the Hammer", "desc": "Every 3s, unload 10 rapid shots, each at a different nearby enemy."},
 			 {"id": "triple", "name": "Triple Tap", "desc": "Every shot also fires 2 extra bullets in a narrow spread for 60% damage."}],
-			[{"id": "adrenaline", "name": "Adrenaline", "desc": "Each kill gives +3% fire rate for 4s, stacking up to +45%."},
+			[{"id": "adrenaline", "name": "Adrenaline", "desc": "Each kill gives +3% attack speed for 4s, stacking up to +45%."},
 			 {"id": "bounty", "name": "Bounty Hunter", "priority": true, "desc": "Shots aim at elites and bosses first and deal +50% damage to them."},
 			 {"id": "steady", "name": "Steady Hand", "desc": "Each second without taking a hit adds +5% damage, up to +50%. Getting hit resets it."}],
-			[{"id": "overdrive", "name": "Overdrive", "desc": "Every 10s, fire 3x as fast for 4s."},
+			[{"id": "overdrive", "name": "Overdrive", "desc": "Every 10s, +200% attack speed for 4s."},
 			 {"id": "foxfire", "name": "Foxfire Spirit", "dot_chance": 0.5, "dot_kind": "burn", "desc": "Every 4th shot also looses a homing foxfire that explodes in a wide blast for 200% damage, with a 50% chance to burn each enemy caught."},
 			 {"id": "lucky", "name": "Lucky Sevens", "desc": "Every 7th shot also fires a ring of 14 bullets all around you, each bouncing to 1 more enemy."}],
 		],
 	},
 	"shotgun": {
-		"name": "Breacher Shotgun", "desc": "Blasts a short-range spread of pellets with heavy knockback.", "unit": "pellet",
-		"base": {"damage": 5.0, "count": 5, "cooldown": 1.2, "pierce": 1},
+		"name": "Breacher Shotgun", "projectile": true, "desc": "Blasts a short-range spread of pellets with heavy knockback.", "unit": "pellet",
+		"base": {"damage": 5.0, "count": 5, "interval": 1.2, "pierce": 1},
 		"steps": [
-			{"count": 1}, {"damage": 3.0}, {"cooldown": 0.88}, {"count": 1}, {"damage": 4.0},
-			{"pierce": 1}, {"cooldown": 0.88}, {"count": 2}, {"damage": 5.0},
+			{"count": 1}, {"damage": 3.0}, {"interval": 0.88}, {"count": 1}, {"damage": 4.0},
+			{"pierce": 1}, {"interval": 0.88}, {"count": 2}, {"damage": 5.0},
 		],
 		"traits": [
 			[{"id": "slug", "name": "Slug Rounds", "desc": "Fire one heavy slug instead of pellets: all the pellets' damage x1.2, piercing everything."},
@@ -353,20 +533,20 @@ var WEAPONS := {
 		],
 	},
 	"smg": {
-		"name": "Viper SMG", "desc": "Sprays quick bursts of inaccurate rounds at the nearest enemy.", "unit": "round",
-		"base": {"damage": 3.0, "count": 5, "cooldown": 1.0, "pierce": 1},
+		"name": "Viper SMG", "projectile": true, "desc": "Sprays quick bursts of inaccurate rounds at the nearest enemy.", "unit": "round",
+		"base": {"damage": 3.0, "count": 5, "interval": 1.0, "pierce": 1},
 		"steps": [
-			{"count": 2}, {"damage": 2.0}, {"cooldown": 0.88}, {"count": 2}, {"damage": 2.0},
-			{"pierce": 1}, {"cooldown": 0.88}, {"count": 2}, {"damage": 3.0},
+			{"count": 2}, {"damage": 2.0}, {"interval": 0.88}, {"count": 2}, {"damage": 2.0},
+			{"pierce": 1}, {"interval": 0.88}, {"count": 2}, {"damage": 3.0},
 		],
 		"traits": [
 			[{"id": "mag", "name": "Extended Mag", "desc": "+4 rounds per burst."},
 			 {"id": "tracer", "name": "Tracer Rounds", "priority": true, "desc": "Bursts lock onto elites and bosses first. Hits mark enemies: they take 15% more damage from everything for 2s."},
-			 {"id": "light", "name": "Light Rounds", "desc": "Rounds fly 40% faster and bursts come 20% more often."}],
+			 {"id": "light", "name": "Light Rounds", "desc": "Rounds fly 40% faster, and +20% attack speed."}],
 			[{"id": "spray", "name": "Spray and Pray", "desc": "Bursts spread across up to 5 different targets."},
 			 {"id": "laser", "name": "Laser Sight", "desc": "A tight spread and +1 pierce."},
 			 {"id": "suppressor", "name": "Suppressor", "desc": "Hits slow enemies by 25% for 1.5s."}],
-			[{"id": "hose", "name": "Bullet Hose", "desc": "Bursts come twice as often, at 25% less damage per round."},
+			[{"id": "hose", "name": "Bullet Hose", "desc": "+100% attack speed, at 25% less damage per round."},
 			 {"id": "hot", "name": "Hot Barrel", "desc": "Each round in a burst deals 8% more than the last."},
 			 {"id": "twin", "name": "Twin SMGs", "desc": "Every round is matched by a round from a second SMG at the second-nearest enemy, for 50% damage."}],
 			[{"id": "toxic", "name": "Toxic Rounds", "dot_chance": 0.3, "dot_kind": "poison", "desc": "Hits have a 30% chance to poison enemies for 50% of the damage over 3s. Poisoned enemies that die burst, poisoning everything around them."},
@@ -378,11 +558,11 @@ var WEAPONS := {
 		],
 	},
 	"rifle": {
-		"name": "Vanguard Rifle", "desc": "Fires accurate 3-round bursts that pierce, at long range.", "unit": "round",
-		"base": {"damage": 8.0, "count": 3, "cooldown": 1.2, "pierce": 2},
+		"name": "Vanguard Rifle", "projectile": true, "desc": "Fires accurate 3-round bursts that pierce, at long range.", "unit": "round",
+		"base": {"damage": 8.0, "count": 3, "interval": 1.2, "pierce": 2},
 		"steps": [
-			{"damage": 4.0}, {"count": 1}, {"cooldown": 0.88}, {"pierce": 1}, {"damage": 5.0},
-			{"count": 1}, {"cooldown": 0.88}, {"damage": 6.0}, {"pierce": 1},
+			{"damage": 4.0}, {"count": 1}, {"interval": 0.88}, {"pierce": 1}, {"damage": 5.0},
+			{"count": 1}, {"interval": 0.88}, {"damage": 6.0}, {"pierce": 1},
 		],
 		"traits": [
 			[{"id": "marksman", "name": "Marksman", "desc": "Fire one heavy round per burst that deals the whole burst's damage x1.5, with +3 pierce."},
@@ -404,10 +584,10 @@ var WEAPONS := {
 	},
 	"launcher": {
 		"name": "40mm Launcher", "desc": "Fires 40mm shells that explode and knock enemies back. Traits load crowd-control shells.", "unit": "shell",
-		"base": {"damage": 22.0, "count": 1, "cooldown": 2.0, "radius": 55.0},
+		"base": {"damage": 22.0, "count": 1, "interval": 2.0, "radius": 55.0},
 		"steps": [
-			{"damage": 10.0}, {"radius": 10.0}, {"cooldown": 0.88}, {"count": 1}, {"damage": 12.0},
-			{"radius": 10.0}, {"cooldown": 0.88}, {"damage": 14.0}, {"count": 1},
+			{"damage": 10.0}, {"radius": 10.0}, {"interval": 0.88}, {"count": 1}, {"damage": 12.0},
+			{"radius": 10.0}, {"interval": 0.88}, {"damage": 14.0}, {"count": 1},
 		],
 		"traits": [
 			[{"id": "concussion", "name": "Concussion Shells", "desc": "Blasts stun enemies for 1.2s."},
@@ -415,7 +595,7 @@ var WEAPONS := {
 			 {"id": "cryo", "name": "Cryo Shells", "desc": "Blasts slow enemies by 50% for 2.5s."}],
 			[{"id": "bunker", "name": "Bunker Buster", "priority": true, "desc": "Shells aim at elites and bosses first and deal +60% damage to them."},
 			 {"id": "shock", "name": "Shock Shells", "desc": "Blasts arc to 5 more enemies nearby for 60% damage, stunning them for 0.5s."},
-			 {"id": "loader", "name": "Autoloader", "desc": "Fire 35% faster, at 15% less damage per shell."}],
+			 {"id": "loader", "name": "Autoloader", "desc": "+35% attack speed, at 15% less damage per shell."}],
 			[{"id": "cluster", "name": "Cluster Shells", "desc": "Blasts scatter 4 bomblets that explode for 40% damage."},
 			 {"id": "gravity", "name": "Gravity Shells", "desc": "Blasts pull enemies in toward the center."},
 			 {"id": "skip", "name": "Skip Shells", "desc": "Shells bounce on after landing and explode again a little farther on, for 60% damage."}],
@@ -429,15 +609,15 @@ var WEAPONS := {
 	},
 	"riot_shield": {
 		"name": "Riot Shield", "desc": "Blocks enemy shots from the front and bashes nearby enemies, knocking them back and stunning them. +2 armor.", "unit": "bash", "melee": true,
-		"base": {"damage": 14.0, "cooldown": 2.2, "radius": 95.0, "stun": 0.5},
+		"base": {"damage": 14.0, "interval": 2.2, "radius": 95.0, "stun": 0.5},
 		"steps": [
-			{"damage": 8.0}, {"radius": 12.0}, {"stun": 0.2}, {"cooldown": 0.88}, {"damage": 10.0},
-			{"radius": 12.0}, {"stun": 0.2}, {"cooldown": 0.88}, {"damage": 12.0},
+			{"damage": 8.0}, {"radius": 12.0}, {"stun": 0.2}, {"interval": 0.88}, {"damage": 10.0},
+			{"radius": 12.0}, {"stun": 0.2}, {"interval": 0.88}, {"damage": 12.0},
 		],
 		"traits": [
 			[{"id": "charge", "name": "Shield Charge", "priority": true, "desc": "The shield turns toward elites and bosses first. Bashes lunge you forward, deal +50% damage, and double damage to elites and bosses."},
 			 {"id": "wall", "name": "Riot Wall", "desc": "Bashes hit all around you, and the shield blocks shots from every side."},
-			 {"id": "tower", "name": "Tower Shield", "desc": "Bashes reach 30% farther in a wider cone and the shield blocks a wider arc, but bashes come 15% slower."}],
+			 {"id": "tower", "name": "Tower Shield", "desc": "Bashes reach 30% farther in a wider cone and the shield blocks a wider arc, but -13% attack speed."}],
 			[{"id": "spikes", "name": "Spiked Shield", "desc": "Enemies touching you take 60% bash damage every 0.5s and are shoved away."},
 			 {"id": "reinforced", "name": "Reinforced", "desc": "+4 armor and +15% max HP."},
 			 {"id": "second_wind", "name": "Second Wind", "desc": "Each bash heals 0.5 HP for every enemy it hits (up to 3 HP)."}],
@@ -454,35 +634,35 @@ var WEAPONS := {
 	},
 	"greataxe": {
 		"name": "Great-Axe", "desc": "Slow, crushing swings that cleave through everything in a wide arc in front of you.", "unit": "swing", "melee": true,
-		"base": {"damage": 26.0, "cooldown": 1.8, "radius": 115.0},
+		"base": {"damage": 26.0, "interval": 1.8, "radius": 115.0},
 		"steps": [
-			{"damage": 10.0}, {"radius": 12.0}, {"cooldown": 0.88}, {"damage": 12.0}, {"radius": 12.0},
-			{"cooldown": 0.88}, {"damage": 14.0}, {"radius": 14.0}, {"damage": 16.0},
+			{"damage": 10.0}, {"radius": 12.0}, {"interval": 0.88}, {"damage": 12.0}, {"radius": 12.0},
+			{"interval": 0.88}, {"damage": 14.0}, {"radius": 14.0}, {"damage": 16.0},
 		],
 		"traits": [
 			[{"id": "whirlwind", "name": "Whirlwind", "desc": "Swings spin all the way around you, at 85% damage."},
-			 {"id": "heavy", "name": "Heavy Head", "desc": "+60% damage and huge knockback, but swings are 15% slower."},
-			 {"id": "twin", "name": "Twin Axes", "desc": "Swings come 35% faster, at 25% less damage."}],
+			 {"id": "heavy", "name": "Heavy Head", "desc": "+60% damage and huge knockback, but -13% attack speed."},
+			 {"id": "twin", "name": "Twin Axes", "desc": "+35% attack speed, at 25% less damage."}],
 			[{"id": "rend", "name": "Rending Edge", "dot_chance": 0.5, "dot_kind": "bleed", "desc": "Hits have a 50% chance to make enemies bleed for 60% of the damage over 3s. Bleeding enemies that die spread it to everything around them."},
 			 {"id": "headsman", "name": "Headsman", "priority": true, "desc": "Swings turn toward elites and bosses first and deal +60% damage to them. Non-boss enemies left under 15% HP are executed."},
 			 {"id": "bloodthirst", "name": "Bloodthirst", "desc": "Each swing heals 0.25 HP for every enemy it hits (up to 2 HP)."}],
 			[{"id": "wave", "name": "Cleaving Wave", "desc": "Each swing also sends a piercing crescent flying forward for 60% damage."},
 			 {"id": "backswing", "name": "Backswing", "desc": "Every swing is followed by a backswing 0.25s later for 70% damage."},
 			 {"id": "chop", "name": "Overhead Chop", "desc": "Every 3rd swing is an overhead chop: a narrow strike with double the reach for 250% damage."}],
-			[{"id": "frenzy", "name": "Blood Frenzy", "desc": "Each kill gives +4% swing speed for 4s, stacking up to +40%."},
+			[{"id": "frenzy", "name": "Blood Frenzy", "desc": "Each kill gives +4% attack speed for 4s, stacking up to +40%."},
 			 {"id": "sunder", "name": "Sunder", "desc": "Hits make enemies take 25% more damage from everything for 3s."},
 			 {"id": "cripple", "name": "Hamstring", "desc": "Hits slow enemies by 40% for 2s."}],
 			[{"id": "earthsplitter", "name": "Earthsplitter", "desc": "Every 4th swing slams the ground: a shockwave all around you with double the reach, 200% damage and a 1s stun."},
 			 {"id": "harvest", "name": "Reaper's Harvest", "desc": "Kills heal 0.5 HP. Every 25 kills, unleash a huge spinning sweep with triple the reach for 300% damage."},
-			 {"id": "warcry", "name": "War Cry", "desc": "Every 10s, roar: enemies around you are stunned for 1.2s and take 30% more damage for 4s, and you swing 30% faster for 4s."}],
+			 {"id": "warcry", "name": "War Cry", "desc": "Every 10s, roar: enemies around you are stunned for 1.2s and take 30% more damage for 4s, and you get +30% attack speed for 4s."}],
 		],
 	},
 	"rapier": {
 		"name": "Duelist's Rapier", "desc": "Lightning-fast thrusts that pierce everything in a narrow line toward the nearest enemies.", "unit": "thrust", "melee": true,
-		"base": {"damage": 9.0, "count": 1, "cooldown": 0.7, "length": 135.0},
+		"base": {"damage": 9.0, "count": 1, "interval": 0.7, "length": 135.0},
 		"steps": [
-			{"damage": 4.0}, {"cooldown": 0.88}, {"count": 1}, {"damage": 5.0}, {"length": 20.0},
-			{"cooldown": 0.88}, {"damage": 6.0}, {"count": 1}, {"damage": 7.0},
+			{"damage": 4.0}, {"interval": 0.88}, {"count": 1}, {"damage": 5.0}, {"length": 20.0},
+			{"interval": 0.88}, {"damage": 6.0}, {"count": 1}, {"damage": 7.0},
 		],
 		"traits": [
 			[{"id": "riposte", "name": "Riposte", "desc": "When you're hit, instantly counter with 5 thrusts at nearby enemies for 150% damage (at most once per second)."},
@@ -504,10 +684,10 @@ var WEAPONS := {
 	},
 	"grenade": {
 		"name": "Tactical Grenades", "desc": "Lobs grenades into the thickest crowds. Blasts weaken enemies (they deal 30% less damage) and slow them by 20%.", "unit": "grenade",
-		"base": {"damage": 10.0, "count": 1, "cooldown": 2.4, "radius": 70.0, "duration": 2.5},
+		"base": {"damage": 10.0, "count": 1, "interval": 2.4, "radius": 70.0, "duration": 2.5},
 		"steps": [
-			{"radius": 10.0}, {"duration": 0.5}, {"cooldown": 0.88}, {"count": 1}, {"damage": 6.0},
-			{"radius": 10.0}, {"duration": 0.5}, {"cooldown": 0.88}, {"count": 1},
+			{"radius": 10.0}, {"duration": 0.5}, {"interval": 0.88}, {"count": 1}, {"damage": 6.0},
+			{"radius": 10.0}, {"duration": 0.5}, {"interval": 0.88}, {"count": 1},
 		],
 		"traits": [
 			[{"id": "flashbang", "name": "Flashbang", "desc": "Blasts stun enemies for 1s."},
@@ -624,7 +804,7 @@ var EVENT_TRAITS := {
 	"pistol": [
 		{"id": "ev_trick", "name": "Trick Shot", "desc": "Kills fire a free bullet at the nearest other enemy. Trick shots can chain."},
 		{"id": "ev_hair", "name": "Hair Trigger", "desc": "Firing nonstop heats the trigger: each shot adds +6% damage, up to +90%, until you go 1s without shooting."},
-		{"id": "ev_streak", "name": "Kill Streak", "desc": "Every 20 kills, fire a ring of 16 bullets all around you and double your fire rate for 3s."},
+		{"id": "ev_streak", "name": "Kill Streak", "desc": "Every 20 kills, fire a ring of 16 bullets all around you and +100% attack speed for 3s."},
 		{"id": "ev_hollow", "name": "Hollow Points", "desc": "Every 5th bullet explodes on hit, dealing 60% damage around the target."},
 	],
 	"shotgun": [
@@ -666,7 +846,7 @@ var EVENT_TRAITS := {
 	"rapier": [
 		{"id": "ev_cuts", "name": "Thousand Cuts", "desc": "Every thrust that hits an enemy leaves a cut. At 8 cuts, it bursts for 300% damage around the enemy."},
 		{"id": "ev_parry", "name": "Parry", "desc": "Thrusts cut down enemy shots along their line, and every shot parried sends a thrust back at the nearest enemy."},
-		{"id": "ev_tempo", "name": "Tempo", "desc": "Each attack that kills something speeds the rapier up by 10%, up to +50%. Resets after 2s without a kill."},
+		{"id": "ev_tempo", "name": "Tempo", "desc": "Each attack that kills something gives the rapier +10% attack speed, up to +50%. Resets after 2s without a kill."},
 		{"id": "ev_crescent", "name": "Crescent Cut", "desc": "Every 4th attack ends with a full-circle slash for 150% damage."},
 	],
 	"grenade": [
@@ -693,7 +873,7 @@ var PASSIVES := {
 	"vitality": {"name": "Vitality", "mod": {"max_hp_pct": 0.07}, "max": PASSIVE_MAX_LEVEL},
 	"swiftness": {"name": "Swiftness", "mod": {"speed_pct": 0.03}, "max": PASSIVE_MAX_LEVEL},
 	"power": {"name": "Power", "mod": {"might_pct": 0.05}, "max": PASSIVE_MAX_LEVEL},
-	"haste": {"name": "Haste", "mod": {"cooldown_pct": -0.03}, "max": PASSIVE_MAX_LEVEL},
+	"haste": {"name": "Haste", "mod": {"attack_speed": 0.055}, "max": PASSIVE_MAX_LEVEL},
 	"reach": {"name": "Reach", "mod": {"area_pct": 0.05}, "max": PASSIVE_MAX_LEVEL},
 	"magnetism": {"name": "Magnetism", "mod": {"magnet_pct": 0.12}, "max": PASSIVE_MAX_LEVEL},
 	"wisdom": {"name": "Wisdom", "mod": {"xp_pct": 0.04}, "max": PASSIVE_MAX_LEVEL},
@@ -725,7 +905,7 @@ var GENERIC_TRAITS := {
 	"might": {"name": "Might", "tiers": [
 		{"flat_damage": 1}, {"flat_damage": 2}, {"might_pct": 0.06}, {"flat_damage": 3, "might_pct": 0.10}]},
 	"focus": {"name": "Focus", "tiers": [
-		{"cooldown_pct": -0.02}, {"cooldown_pct": -0.04}, {"cooldown_pct": -0.06}, {"cooldown_pct": -0.10}]},
+		{"attack_speed": 0.02}, {"attack_speed": 0.04}, {"attack_speed": 0.06}, {"attack_speed": 0.11}]},
 	"expanse": {"name": "Expanse", "tiers": [
 		{"area_pct": 0.03}, {"area_pct": 0.06}, {"area_pct": 0.10}, {"area_pct": 0.16}]},
 	"fleet": {"name": "Fleet Foot", "tiers": [
@@ -776,7 +956,7 @@ var PROPS := {
 # Overshield absorbs damage before HP and never recharges; Magnet pulls in every item.
 var POWERUPS := {
 	"berserk": {"name": "Berserk", "desc": "+60% damage, +20% crit chance", "color": Color("ff5a4f"), "duration": 12.0, "mods": {"might_pct": 0.60, "crit_chance": 0.20}},
-	"overclock": {"name": "Overclock", "desc": "-40% cooldown", "color": Color("4fd8ff"), "duration": 12.0, "mods": {"cooldown_pct": -0.40}},
+	"overclock": {"name": "Overclock", "desc": "+67% attack speed", "color": Color("4fd8ff"), "duration": 12.0, "mods": {"attack_speed": 0.67}},
 	"swift": {"name": "Swiftness", "desc": "+50% move and projectile speed", "color": Color("7dff8a"), "duration": 12.0, "mods": {"speed_pct": 0.50, "proj_speed_pct": 0.50}},
 	"shield": {"name": "Overshield", "desc": "Shield worth 50% of max HP. Doesn't recharge.", "color": Color("8fb8ff"), "amount_pct": 0.5},
 	"magnet": {"name": "Magnet", "desc": "Pulls in every item on the map", "color": Color("ffd36b")},
@@ -899,7 +1079,7 @@ var STAGES := {
 		"boss": "gloomwarden", "enemies": ["slime", "bat", "skeleton", "brute", "wraith"],
 		"hp_mult": 1.0, "hp_growth": 150.0, "spawn_mult": 1.0, "damage_mult": 1.0,
 		"elite_interval": 60.0, "swarm_interval": 45.0,
-		"reward_mult": 1.0, "victory_tokens": {"gold_sigil": 1, "gold_key": 1},
+		"reward_mult": 1.0, "victory_tokens": {"gold_sigil": 1, "gold_key": 1, "gold_ingot": 1},
 		"ground": Color("17211d"), "grid": Color(1, 1, 1, 0.035), "decor": "meadow", "accent": Color("8fb3d9"),
 	},
 	"emberfall": {
@@ -908,7 +1088,7 @@ var STAGES := {
 		"boss": "ember_tyrant", "enemies": ["ember_slime", "imp", "ash_knight", "magma_brute", "flame_wraith"],
 		"hp_mult": 1.15, "hp_growth": 140.0, "spawn_mult": 1.1, "damage_mult": 1.1,
 		"elite_interval": 50.0, "swarm_interval": 40.0,
-		"reward_mult": 1.35, "victory_tokens": {"gold_sigil": 2, "gold_key": 2},
+		"reward_mult": 1.35, "victory_tokens": {"gold_sigil": 2, "gold_key": 2, "gold_ingot": 1},
 		"ground": Color("1f1513"), "grid": Color(1.0, 0.55, 0.35, 0.04), "decor": "ember", "accent": Color("ff7a3d"),
 	},
 	"frostveil": {
@@ -917,7 +1097,7 @@ var STAGES := {
 		"boss": "rime_sovereign", "enemies": ["frost_slime", "snow_wisp", "rime_archer", "yeti", "ice_wraith"],
 		"hp_mult": 1.3, "hp_growth": 130.0, "spawn_mult": 1.2, "damage_mult": 1.2,
 		"elite_interval": 45.0, "swarm_interval": 36.0,
-		"reward_mult": 1.7, "victory_tokens": {"gold_sigil": 3, "gold_key": 3},
+		"reward_mult": 1.7, "victory_tokens": {"gold_sigil": 3, "gold_key": 3, "gold_ingot": 1},
 		"ground": Color("141c24"), "grid": Color(0.7, 0.9, 1.0, 0.045), "decor": "frost", "accent": Color("8fe3ff"),
 	},
 }
@@ -926,6 +1106,11 @@ var STAGES := {
 ## Melee weapons only fit the melee slot (the third weapon slot).
 func is_melee(weapon_id: String) -> bool:
 	return bool(WEAPONS.get(weapon_id, {}).get("melee", false))
+
+
+## Weapons that fire projectiles: the only ones Ring affixes and Ring uniques affect.
+func is_projectile(weapon_id: String) -> bool:
+	return bool(WEAPONS.get(weapon_id, {}).get("projectile", false))
 
 
 func is_trait_level(level: int) -> bool:
@@ -966,7 +1151,7 @@ func weapon_stats(weapon_id: String, level: int) -> Dictionary:
 		var step: Dictionary = w["steps"][k]
 		k += 1
 		for key in step:
-			if key == "cooldown":
+			if key == "interval":
 				stats[key] = float(stats[key]) * float(step[key])
 			else:
 				stats[key] = stats.get(key, 0) + step[key]
@@ -985,8 +1170,8 @@ func describe_step(weapon_id: String, step: Dictionary) -> String:
 				parts.append("+%d damage" % roundi(v))
 			"pierce":
 				parts.append("+%d pierce" % v)
-			"cooldown":
-				parts.append("-%d%% cooldown" % roundi((1.0 - v) * 100.0))
+			"interval":
+				parts.append("+%d%% attack speed" % roundi((1.0 / v - 1.0) * 100.0))
 			"radius":
 				parts.append("+%d radius" % roundi(v))
 			"speed":
@@ -1000,6 +1185,13 @@ func describe_step(weapon_id: String, step: Dictionary) -> String:
 			"stun":
 				parts.append("+%.1fs stun" % v)
 	return ", ".join(parts)
+
+
+## Attack speed: a weapon attacks every base_interval / (1 + attack speed) seconds, but never
+## faster than MIN_INTERVAL of its base (about +186% attack speed). Returns that multiplier.
+const MIN_INTERVAL := 0.35
+func attack_interval(attack_speed: float) -> float:
+	return maxf(MIN_INTERVAL, 1.0 / maxf(0.01, 1.0 + attack_speed))
 
 
 func add_mods(into: Dictionary, mods: Dictionary, mult: float = 1.0) -> void:
@@ -1018,7 +1210,7 @@ func describe_mods(mods: Dictionary) -> String:
 		if info.size() > 2 and info[2]:  # an on/off effect: just say what it does
 			parts.append(info[0])
 		elif info[1]:
-			parts.append("%s%d%% %s" % [prefix, roundi(v * 100.0), info[0]])
+			parts.append("%s%s%% %s" % [prefix, _num(snappedf(v * 100.0, 0.1)), info[0]])
 		else:
 			parts.append("%s%s %s" % [prefix, _num(v), info[0]])
 	return ", ".join(parts)

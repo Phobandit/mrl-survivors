@@ -1,19 +1,19 @@
 extends "res://scripts/ui/collection_base.gd"
-## Armory (a Haven building): relics and weapons, in two tabs.
+## Armory (a Haven building): relics, weapons and equipment, in three tabs.
 ##   Relics: an icon per relic and its numbers (per copy, current, next copy, at max, odds).
 ##   Weapons: each gun's stats, full upgrade path and event traits.
-##   Equipment: owned items, their generic traits and level; Upgrade raises one a level for crystals.
+##   Equipment: the six worn slots around the active hero, the inventory (filter by slot and
+##   rarity), an item's affixes compared with what is worn, Equip / Lock / Salvage.
 
 const RelicIcon = preload("res://scripts/ui/relic_icon.gd")
 const WeaponIcon = preload("res://scripts/ui/weapon_icon.gd")
-const ItemIcon = preload("res://scripts/ui/equip_slot_icon.gd")
-const STAT_NAMES := {"damage": "Damage", "count": "", "cooldown": "Cooldown", "pierce": "Pierce", "radius": "Radius",
+const EquipIcon = preload("res://scripts/ui/equipment_icon.gd")
+const Portrait = preload("res://scripts/ui/hero_portrait.gd")
+const STAT_NAMES := {"damage": "Damage", "count": "", "interval": "Attack interval", "pierce": "Pierce", "radius": "Radius",
 	"speed": "Speed", "length": "Length", "width": "Width", "duration": "Duration", "stun": "Stun"}
 
 var viewing_relic := ""
 var viewing_weapon := ""
-var viewing_item := ""
-var upgrade_button: Button
 
 
 func _init() -> void:
@@ -21,7 +21,6 @@ func _init() -> void:
 	accent = GameData.BASE_BUILDINGS["armory"]["color"]
 	viewing_relic = _sorted_ids(GameData.RELICS)[0]
 	viewing_weapon = _weapon_ids()[0]
-	viewing_item = GameData.EQUIPMENT.keys()[0] if not GameData.EQUIPMENT.is_empty() else ""
 
 
 func _ready() -> void:
@@ -36,7 +35,7 @@ func _tab_text(t: String) -> String:
 	if t == "relics":
 		return "Relics   %d / %d" % [Meta.relics.size(), GameData.RELICS.size()]
 	if t == "equipment":
-		return "Equipment   %d" % Meta.items.size()
+		return "Equipment   %d" % Meta.gear.size()
 	return "Weapons   %d" % GameData.WEAPONS.size()
 
 
@@ -45,8 +44,11 @@ func _fill_grid(t: String) -> void:
 		for id in _sorted_ids(GameData.RELICS):
 			grid.add_child(_relic_card(id))
 	elif t == "equipment":
-		for id in _item_ids():
-			grid.add_child(_item_card(id))
+		var ids := _item_uids()
+		if not viewing_item.begins_with("slot:") and Meta.find_item(int(viewing_item)).is_empty():
+			viewing_item = ids[0] if not ids.is_empty() else ""
+		for uid in ids:
+			grid.add_child(_item_card(uid))
 	else:
 		for id in _weapon_ids():
 			grid.add_child(_weapon_card(id))
@@ -59,19 +61,23 @@ func _viewing() -> String:
 
 
 func _set_viewing(id: String) -> void:
-	if tab == "weapons":
-		viewing_weapon = id
-	elif tab == "equipment":
+	if tab == "equipment":
 		viewing_item = id
+		last_message = ""
+		for c in grid_header.get_children():  # the doll shows which slot is viewed
+			c.queue_free()
+		_fill_grid_header(tab)
+	elif tab == "weapons":
+		viewing_weapon = id
 	else:
 		viewing_relic = id
 
 
 func _fill_detail() -> void:
-	if tab == "weapons":
+	if tab == "equipment":
+		_item_detail()
+	elif tab == "weapons":
 		_weapon_detail(viewing_weapon)
-	elif tab == "equipment":
-		_item_detail(viewing_item)
 	else:
 		_relic_detail(viewing_relic)
 
@@ -79,7 +85,9 @@ func _fill_detail() -> void:
 func _style_cards() -> void:
 	for id in cards:
 		var b: Button = cards[id]
-		if tab == "weapons":
+		if tab == "equipment":
+			_style_item_card(id, b)
+		elif tab == "weapons":
 			var col: Color = WeaponIcon.color_of(id)
 			if id == viewing_weapon:
 				b.add_theme_stylebox_override("normal", UI.style(col.darkened(0.55), Color.WHITE, 10, 3))
@@ -87,8 +95,6 @@ func _style_cards() -> void:
 			else:
 				b.add_theme_stylebox_override("normal", UI.style(col.darkened(0.82), col.darkened(0.4), 10, 2))
 				b.add_theme_stylebox_override("hover", UI.style(col.darkened(0.7), col.lightened(0.1), 10, 2))
-		elif tab == "equipment":
-			_style_rarity_card(b, GameData.RARITY_COLORS[GameData.EQUIPMENT[id]["rarity"]], id == viewing_item, Meta.items.has(id))
 		else:
 			_style_rarity_card(b, GameData.RARITY_COLORS[GameData.RELICS[id]["rarity"]], id == viewing_relic, Meta.relics.has(id))
 
@@ -397,8 +403,8 @@ func _describe_stats(id: String, s: Dictionary) -> String:
 		match key:
 			"count":
 				parts.append("%d %s%s" % [v, unit, "s" if int(v) != 1 else ""])
-			"cooldown":
-				parts.append("%.2fs cooldown" % v)
+			"interval":
+				parts.append("%.2fs between attacks" % v)
 			"duration", "stun":
 				parts.append("%.1fs %s" % [v, key])
 			_:
@@ -407,148 +413,385 @@ func _describe_stats(id: String, s: Dictionary) -> String:
 
 
 # --- Equipment -------------------------------------------------------------------------------
+# Above the grid: the active hero's portrait with the six worn slots around it, and filters.
+# The grid is the inventory (ids are item uids as strings; "slot:<slot>" is a worn slot).
+# The detail shows an item's affixes, its unique effect and a green / red comparison with
+# what is worn in its slot. The footer: Equip / Unequip, Lock, Salvage, Salvage all unlocked R.
 
-## Items in slot order (helmet first, rings last), then data order.
-func _item_ids() -> Array:
-	var order := ["helmet", "necklace", "body", "gloves", "boots", "ring"]
-	var ids := GameData.EQUIPMENT.keys()
-	ids.sort_custom(func(a, b):
-		var sa := order.find(GameData.EQUIPMENT[a]["slot"])
-		var sb := order.find(GameData.EQUIPMENT[b]["slot"])
-		return sa < sb if sa != sb else ids.find(a) < ids.find(b))
-	return ids
-
-
-func _slot_type_name(type: String) -> String:
-	for slot in GameData.EQUIP_SLOT_INFO:
-		if GameData.EQUIP_SLOT_INFO[slot]["type"] == type:
-			return GameData.EQUIP_SLOT_INFO[slot]["name"]
-	return type.capitalize()
+var viewing_item := ""        # str(uid), or "slot:<slot>" for an empty worn slot
+var slot_filter := ""         # "" = every slot
+var rarity_filter := -1       # -1 = every rarity
+var equip_button: Button
+var lock_button: Button
+var salvage_button: Button
+var salvage_r_button: Button
+var gear_footer: Control
+var last_message := ""        # shown under the detail (e.g. what Salvage gave)
 
 
-func _item_card(id: String) -> Button:
-	var def: Dictionary = GameData.EQUIPMENT[id]
-	var lv := Meta.item_level(id)
-	var col: Color = GameData.RARITY_COLORS[def["rarity"]]
-	var b := _card_button(id, 150)
-	var v := _card_box(b)
-	var icon := ItemIcon.new()
-	icon.item_id = id
-	icon.locked = lv == 0
-	icon.custom_minimum_size = Vector2(0, 70)
-	v.add_child(icon)
-	var name_label := UI.wrap_label(def["name"], 15, Color.WHITE if lv > 0 else Color(0.55, 0.55, 0.62), HORIZONTAL_ALIGNMENT_CENTER)
-	name_label.custom_minimum_size.x = 120
-	v.add_child(name_label)
-	v.add_child(UI.label("Lv %d / %d" % [lv, GameData.EQUIP_MAX_LEVEL] if lv > 0 else "Not owned", 13, col if lv > 0 else col.darkened(0.5), HORIZONTAL_ALIGNMENT_CENTER))
+## Inventory uids shown with the current filters: worn first, then by rarity, slot and newest.
+func _item_uids() -> Array:
+	var out: Array = []
+	for it in Meta.gear:
+		if (slot_filter == "" or it["slot"] == slot_filter) and (rarity_filter < 0 or int(it["rarity"]) == rarity_filter):
+			out.append(it)
+	out.sort_custom(func(a, b):
+		var ea := Meta.is_equipped(int(a["uid"]))
+		var eb := Meta.is_equipped(int(b["uid"]))
+		if ea != eb:
+			return ea
+		if int(a["rarity"]) != int(b["rarity"]):
+			return int(a["rarity"]) > int(b["rarity"])
+		var sa := GameData.EQUIP_SLOTS.find(a["slot"])
+		var sb := GameData.EQUIP_SLOTS.find(b["slot"])
+		return sa < sb if sa != sb else int(a["uid"]) > int(b["uid"]))
+	return out.map(func(it): return str(it["uid"]))
+
+
+## The item record being viewed ({} for an empty slot or nothing).
+func viewed_item() -> Dictionary:
+	if viewing_item == "" or viewing_item.begins_with("slot:"):
+		return {}
+	return Meta.find_item(int(viewing_item))
+
+
+func _fill_grid_header(t: String) -> void:
+	if t != "equipment":
+		grid_header.visible = false
+		return
+	# The paper doll: three slots either side of the active hero.
+	var doll := UI.hbox(8)
+	doll.alignment = BoxContainer.ALIGNMENT_CENTER
+	grid_header.add_child(doll)
+	var left := UI.vbox(4)
+	var right := UI.vbox(4)
+	doll.add_child(left)
+	var mid := UI.vbox(2)
+	mid.alignment = BoxContainer.ALIGNMENT_CENTER
+	var portrait := Portrait.new()
+	var h: Dictionary = GameData.HEROES[Meta.selected_hero]
+	portrait.color = h["color"]
+	portrait.hero_id = Meta.selected_hero
+	portrait.custom_minimum_size = Vector2(120, 112)
+	mid.add_child(portrait)
+	mid.add_child(UI.label(h["name"], 14, GameData.RARITY_COLORS[h["rarity"]], HORIZONTAL_ALIGNMENT_CENTER))
+	doll.add_child(mid)
+	doll.add_child(right)
+	for i in GameData.EQUIP_SLOTS.size():
+		var slot: String = GameData.EQUIP_SLOTS[i]
+		(left if i < 3 else right).add_child(_doll_slot(slot))
+	# Filters
+	var f1 := UI.hbox(4)
+	grid_header.add_child(f1)
+	for sl in [""] + GameData.EQUIP_SLOTS:
+		f1.add_child(_filter_chip("All slots" if sl == "" else GameData.EQUIP_SLOT_NAMES[sl], sl == slot_filter, func(): set_filter(sl if sl != "" else "all_slots")))
+	var f2 := UI.hbox(4)
+	grid_header.add_child(f2)
+	for r in [-1, 0, 1, 2]:
+		f2.add_child(_filter_chip("All rarities" if r < 0 else GameData.RARITY_NAMES[r], r == rarity_filter, func(): set_filter(["all_rarities", "R", "SR", "SSR"][r + 1])))
+	f2.add_child(UI.label("   %d / %d items" % [Meta.gear.size(), GameData.EQUIP_INVENTORY_CAP], 13, Color("ff8a8a") if Meta.inventory_full() else UI.MUTED))
+
+
+func _doll_slot(slot: String) -> Button:
+	var it := Meta.equipped_item(slot)
+	var id := str(it["uid"]) if not it.is_empty() else "slot:" + slot
+	var b := UI.button("", 12, Color.GRAY)
+	b.custom_minimum_size = Vector2(196, 36)
+	var view := func(): _view(id)
+	b.pressed.connect(view)
+	b.mouse_entered.connect(view)
+	b.focus_entered.connect(view)
+	var row := UI.hbox(6)
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 4
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(row)
+	var icon := EquipIcon.new()
+	icon.show_item(it, slot)
+	icon.custom_minimum_size = Vector2(32, 32)
+	row.add_child(icon)
+	var nm := GameData.equipment_name(it) if not it.is_empty() else "Empty %s" % GameData.EQUIP_SLOT_NAMES[slot].to_lower()
+	var lab := UI.label(nm, 12, GameData.RARITY_COLORS[int(it["rarity"])].lightened(0.2) if not it.is_empty() else UI.MUTED)
+	lab.clip_text = true
+	lab.custom_minimum_size.x = 150
+	lab.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(lab)
+	var col: Color = GameData.RARITY_COLORS[int(it["rarity"])] if not it.is_empty() else Color(0.3, 0.32, 0.4)
+	var viewed := viewing_item == id
+	b.add_theme_stylebox_override("normal", UI.style(col.darkened(0.75), Color.WHITE if viewed else col.darkened(0.2), 8, 2))
+	b.add_theme_stylebox_override("hover", UI.style(col.darkened(0.6), col.lightened(0.2), 8, 2))
 	return b
 
 
-func _item_detail(id: String) -> void:
-	if id == "":
-		detail.add_child(UI.label("No equipment exists yet.", 16, UI.MUTED))
-		return
-	var def: Dictionary = GameData.EQUIPMENT[id]
-	var rarity: int = def["rarity"]
-	var col: Color = GameData.RARITY_COLORS[rarity]
-	var lv := Meta.item_level(id)
+func _filter_chip(text: String, on: bool, action: Callable) -> Button:
+	var b := UI.button(text, 12, accent)
+	b.custom_minimum_size = Vector2(0, 26)
+	b.add_theme_stylebox_override("normal", UI.style(accent.darkened(0.25) if on else accent.darkened(0.75), Color.WHITE if on else accent.darkened(0.3), 6, 1))
+	b.pressed.connect(action)
+	return b
 
+
+## Filters: a slot id, "R" / "SR" / "SSR", "all_slots", "all_rarities" or "all".
+func set_filter(f: String) -> void:
+	if f in GameData.EQUIP_SLOTS:
+		slot_filter = f
+	elif f in GameData.RARITY_NAMES:
+		rarity_filter = GameData.RARITY_NAMES.find(f)
+	elif f == "all_slots":
+		slot_filter = ""
+	elif f == "all_rarities":
+		rarity_filter = -1
+	else:
+		slot_filter = ""
+		rarity_filter = -1
+	_refresh_equipment()
+
+
+func _item_card(uid: String) -> Button:
+	var it := Meta.find_item(int(uid))
+	var rarity := int(it["rarity"])
+	var col: Color = GameData.RARITY_COLORS[rarity]
+	var b := _card_button(uid, 128)
+	var v := _card_box(b)
+	var icon := EquipIcon.new()
+	icon.show_item(it)
+	icon.custom_minimum_size = Vector2(0, 50)
+	v.add_child(icon)
+	var nm := UI.wrap_label(GameData.equipment_name(it), 12, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	nm.custom_minimum_size.x = 124
+	v.add_child(nm)
+	var tags: PackedStringArray = ["%s %s" % [GameData.RARITY_NAMES[rarity], GameData.EQUIP_SLOT_NAMES[it["slot"]]]]
+	if Meta.is_equipped(int(uid)):
+		tags.append("Worn")
+	if bool(it["locked"]):
+		tags.append("Locked")
+	v.add_child(UI.label("  ".join(tags), 11, col, HORIZONTAL_ALIGNMENT_CENTER))
+	return b
+
+
+func _style_item_card(uid: String, b: Button) -> void:
+	var it := Meta.find_item(int(uid))
+	if it.is_empty():
+		return
+	_style_rarity_card(b, GameData.RARITY_COLORS[int(it["rarity"])], uid == viewing_item, true, Meta.is_equipped(int(uid)))
+
+
+## One "stat: value" row, with an optional colored difference after it.
+func _mod_row(text: String, diff: String, good: bool) -> Control:
+	var row := UI.hbox(10)
+	var col := Color.WHITE if diff == "" else (Color("7ee08a") if good else Color("ff7a7a"))
+	row.add_child(UI.label(text, 15, col))
+	if diff != "":
+		row.add_child(UI.label(diff, 14, Color("7ee08a") if good else Color("ff7a7a")))
+	return row
+
+
+func _item_detail() -> void:
+	var it := viewed_item()
+	if it.is_empty():
+		_empty_slot_detail(viewing_item.trim_prefix("slot:") if viewing_item.begins_with("slot:") else "")
+		return
+	var rarity := int(it["rarity"])
+	var col: Color = GameData.RARITY_COLORS[rarity]
+	var uid := int(it["uid"])
 	var head := UI.hbox(16)
 	detail.add_child(head)
-	var icon := ItemIcon.new()
-	icon.item_id = id
-	icon.locked = lv == 0
-	icon.custom_minimum_size = Vector2(104, 104)
+	var icon := EquipIcon.new()
+	icon.show_item(it)
+	icon.custom_minimum_size = Vector2(96, 96)
 	head.add_child(icon)
 	var names := UI.vbox(2)
 	names.alignment = BoxContainer.ALIGNMENT_CENTER
 	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(names)
-	names.add_child(UI.label(def["name"], 34, col, HORIZONTAL_ALIGNMENT_LEFT, 4))
-	names.add_child(UI.label("%s %s" % [GameData.RARITY_NAMES[rarity], _slot_type_name(def["slot"]).to_lower()], 17, UI.MUTED))
-	if lv > 0:
-		names.add_child(UI.label("Level %d / %d" % [lv, GameData.EQUIP_MAX_LEVEL], 16, UI.GOLD))
+	names.add_child(UI.label(GameData.equipment_name(it), 28, col, HORIZONTAL_ALIGNMENT_LEFT, 4))
+	names.add_child(UI.label("%s %s" % [GameData.RARITY_NAMES[rarity], GameData.EQUIP_SLOT_NAMES[it["slot"]].to_lower()], 16, UI.MUTED))
+	var state: PackedStringArray = []
+	state.append("Worn (applies to every hero)" if Meta.is_equipped(uid) else "In the inventory")
+	if bool(it["locked"]):
+		state.append("Locked")
+	names.add_child(UI.label("   -   ".join(state), 15, UI.GOLD))
+	detail.add_child(HSeparator.new())
+
+	# Affixes, then the unique effect
+	detail.add_child(UI.label("Affixes", 19, UI.GOLD))
+	for aid in GameData.affixes_by_strength(it):
+		detail.add_child(_mod_row(GameData.describe_affix(aid, float(it["affixes"][aid])), "", true))
+	if GameData.EQUIP_SLOTS.has(it["slot"]) and it["slot"] == "ring":
+		detail.add_child(UI.wrap_label("Ring stats only affect weapons that fire projectiles (pistol, shotgun, SMG, rifle).", 12, UI.MUTED))
+	if String(it["unique"]) != "":
+		var u: Dictionary = GameData.EQUIPMENT_UNIQUES[it["unique"]]
+		detail.add_child(UI.label("Unique:  %s" % u["name"], 17, Color("ffe08a")))
+		detail.add_child(UI.wrap_label(u["desc"], 14, Color(0.9, 0.88, 0.75)))
+
+	# Comparison with what is worn in that slot
+	detail.add_child(HSeparator.new())
+	var worn := Meta.equipped_item(it["slot"])
+	if not worn.is_empty() and int(worn["uid"]) == uid:
+		detail.add_child(UI.wrap_label("This is the %s you are wearing." % GameData.EQUIP_SLOT_NAMES[it["slot"]].to_lower(), 14, UI.MUTED))
 	else:
-		names.add_child(UI.label("Not owned", 16, Color("ff8a8a")))
-	var holder := Meta.item_holder(id)
-	var worn := "Worn by %s (%s slot)" % [GameData.HEROES[holder[0]]["name"], GameData.EQUIP_SLOT_INFO[holder[1]]["name"]] if holder.size() == 2 else "Not worn  -  equip it from a hero's Equipment tab in the Barracks"
-	detail.add_child(UI.wrap_label(worn, 15, Color(0.85, 0.87, 0.95)))
-	if def.get("test", false):
-		detail.add_child(UI.wrap_label("Test item: a placeholder until relics become equipment.", 13, Color("ffb86b")))
-	detail.add_child(HSeparator.new())
+		var other := GameData.equipment_mods(worn) if not worn.is_empty() else {}
+		var mine := GameData.equipment_mods(it)
+		detail.add_child(UI.label("Compared with %s" % (GameData.equipment_name(worn) if not worn.is_empty() else "an empty slot"), 17, Color(0.85, 0.87, 0.95)))
+		var keys: Array = mine.keys()
+		for k in other:
+			if not k in keys:
+				keys.append(k)
+		var any := false
+		for k in keys:
+			var d := float(mine.get(k, 0.0)) - float(other.get(k, 0.0))
+			if is_zero_approx(d):
+				continue
+			any = true
+			var label: String = GameData.describe_mods({k: d})
+			var info: Array = GameData.MOD_LABELS.get(k, [k, false])
+			var on_off: bool = info.size() > 2 and info[2]
+			if on_off:
+				label = ("Gain: " if d > 0.0 else "Lose: ") + str(info[0])
+			var good := d > 0.0
+			if k == "dodge_cd_pct":
+				good = d < 0.0  # less dodge cooldown is better
+			detail.add_child(_mod_row(label, "(better)" if good else "(worse)", good))
+		if not any:
+			detail.add_child(UI.label("No difference.", 14, UI.MUTED))
+	if last_message != "":
+		detail.add_child(UI.label(last_message, 14, Color("ff8ee6")))
 
-	detail.add_child(UI.label("Generic traits", 20, UI.GOLD))
-	detail.add_child(UI.wrap_label("Each trait gives its Common-tier bonus once per item level.", 13, UI.MUTED))
-	for tid in def.get("traits", []):
-		var g: Dictionary = GameData.GENERIC_TRAITS[tid]
-		var row := UI.hbox(12)
-		detail.add_child(row)
-		var nm := UI.label(g["name"], 15, GameData.GENERIC_TIER_COLORS[0].lightened(0.4))
-		nm.custom_minimum_size.x = 130
-		row.add_child(nm)
-		row.add_child(UI.label("%s per level" % GameData.describe_mods(g["tiers"][0]), 15, Color.WHITE))
 
+func _empty_slot_detail(slot: String) -> void:
+	if slot == "":
+		detail.add_child(UI.label("No equipment yet.", 20, UI.GOLD))
+		detail.add_child(UI.wrap_label("Summon equipment on the Equipment Banners in The Royal Parlor. Items are shared by every hero: whatever you wear here applies to whichever hero you take into a run.", 15, UI.MUTED))
+	else:
+		var n := Meta.gear.filter(func(i): return i["slot"] == slot).size()
+		detail.add_child(UI.label("Empty %s slot" % GameData.EQUIP_SLOT_NAMES[slot].to_lower(), 24, UI.GOLD))
+		detail.add_child(UI.wrap_label("You own %d %s item%s. Pick one in the inventory and press Equip." % [n, GameData.EQUIP_SLOT_NAMES[slot].to_lower(), "" if n == 1 else "s"], 15, UI.MUTED))
+	var bonus := GameData.describe_mods(Meta.get_equipment_mods())
 	detail.add_child(HSeparator.new())
-	var rows: Array = []
-	rows.append(["Current bonus", GameData.describe_mods(GameData.item_mods(id, lv)) if lv > 0 else "None"])
-	if lv > 0 and lv < GameData.EQUIP_MAX_LEVEL - 1:
-		rows.append(["Level %d" % (lv + 1), GameData.describe_mods(GameData.item_mods(id, lv + 1))])
-	if lv < GameData.EQUIP_MAX_LEVEL:
-		rows.append(["At level %d" % GameData.EQUIP_MAX_LEVEL, GameData.describe_mods(GameData.item_mods(id, GameData.EQUIP_MAX_LEVEL))])
-	var costs: PackedStringArray = []
-	for i in GameData.EQUIP_UPGRADE_COST.size():
-		costs.append("%d>%d: %d" % [i + 1, i + 2, GameData.EQUIP_UPGRADE_COST[i]])
-	rows.append(["Upgrade costs", "  ".join(costs) + " crystals"])
-	var g2 := GridContainer.new()
-	g2.columns = 2
-	g2.add_theme_constant_override("h_separation", 22)
-	g2.add_theme_constant_override("v_separation", 6)
-	for row in rows:
-		g2.add_child(UI.label(row[0], 15, UI.MUTED))
-		var value := UI.wrap_label(row[1], 15, Color.WHITE)
-		value.custom_minimum_size.x = 300
-		g2.add_child(value)
-	detail.add_child(g2)
+	detail.add_child(UI.wrap_label("Equipment bonuses:  %s" % (bonus if bonus != "" else "none"), 15, Color("9fe8a0")))
+	if last_message != "":
+		detail.add_child(UI.label(last_message, 14, Color("ff8ee6")))
 
 
 func _build_footer(box: VBoxContainer) -> void:
-	upgrade_button = UI.button("", 22, Color("3a9d5a"))
-	upgrade_button.custom_minimum_size = Vector2(0, 52)
-	upgrade_button.pressed.connect(upgrade_viewed)
-	box.add_child(upgrade_button)
+	var v := UI.vbox(6)
+	gear_footer = v
+	box.add_child(v)
+	var row := UI.hbox(8)
+	v.add_child(row)
+	equip_button = UI.button("", 18, Color("3a9d5a"))
+	lock_button = UI.button("", 18, Color("6a6f88"))
+	salvage_button = UI.button("", 18, Color("a05a40"))
+	for b in [equip_button, lock_button, salvage_button]:
+		b.custom_minimum_size = Vector2(0, 44)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(b)
+	equip_button.pressed.connect(equip_viewed)
+	lock_button.pressed.connect(toggle_lock)
+	salvage_button.pressed.connect(salvage_viewed)
+	salvage_r_button = UI.button("", 15, Color("7a4a3a"))
+	salvage_r_button.custom_minimum_size = Vector2(0, 34)
+	salvage_r_button.pressed.connect(salvage_all_r)
+	v.add_child(salvage_r_button)
 
 
 func _after_show() -> void:
 	subtitle_label.text = "Relics, weapons and equipment   -   %d crystals" % Meta.crystals
-	tab_buttons["equipment"].text = _tab_text("equipment")
-	upgrade_button.visible = tab == "equipment" and viewing_item != ""
-	if not upgrade_button.visible:
+	if tab_buttons.has("equipment"):
+		tab_buttons["equipment"].text = _tab_text("equipment")
+	gear_footer.visible = tab == "equipment"
+	if tab != "equipment":
 		return
-	var lv := Meta.item_level(viewing_item)
-	var cost := GameData.equip_upgrade_cost(lv)
-	if lv == 0:
-		upgrade_button.text = "Not owned"
-	elif cost < 0:
-		upgrade_button.text = "Max level"
+	var it := viewed_item()
+	var have := not it.is_empty()
+	var uid := int(it["uid"]) if have else 0
+	equip_button.disabled = not have and not viewing_item.begins_with("slot:")
+	if have and Meta.is_equipped(uid):
+		equip_button.text = "Unequip"
+	elif have:
+		equip_button.text = "Equip"
 	else:
-		upgrade_button.text = "Upgrade to level %d   -   %d crystals" % [lv + 1, cost]
-	upgrade_button.disabled = not Meta.can_upgrade_item(viewing_item)
+		equip_button.text = "Equip"
+		equip_button.disabled = true
+	lock_button.disabled = not have
+	lock_button.text = ("Unlock" if have and bool(it["locked"]) else "Lock")
+	salvage_button.disabled = not have or not Meta.can_salvage(uid)
+	if have and bool(it["locked"]):
+		salvage_button.text = "Salvage (locked)"
+	elif have and Meta.is_equipped(uid):
+		salvage_button.text = "Salvage (worn)"
+	else:
+		salvage_button.text = "Salvage  +%d crystals" % (GameData.EQUIP_SALVAGE[int(it["rarity"])] if have else 0)
+	var rs := Meta.gear.filter(func(i): return int(i["rarity"]) == 0 and Meta.can_salvage(int(i["uid"])))
+	salvage_r_button.text = "Salvage all unlocked R  (%d items, +%d crystals)" % [rs.size(), rs.size() * GameData.EQUIP_SALVAGE[0]]
+	salvage_r_button.disabled = rs.is_empty()
 
 
-## Upgrades the viewed item one level, if owned, below max and affordable.
-func upgrade_viewed() -> bool:
-	if tab != "equipment" or not Meta.upgrade_item(viewing_item):
+## Equips the viewed item, or takes it off if it is worn.
+func equip_viewed() -> bool:
+	var it := viewed_item()
+	if tab != "equipment" or it.is_empty():
 		return false
-	Sfx.play("sparkle")
-	if cards.has(viewing_item):  # refresh that card's level line
-		var idx: int = cards[viewing_item].get_index()
-		cards[viewing_item].queue_free()
-		var b := _item_card(viewing_item)
-		grid.add_child(b)
-		grid.move_child(b, idx)
-	_show_detail()
+	var uid := int(it["uid"])
+	if Meta.is_equipped(uid):
+		Meta.unequip_slot(it["slot"])
+	else:
+		Meta.equip_item(uid)
+		Sfx.play("sparkle")
+	last_message = ""
+	_refresh_equipment()
 	return true
 
+
+func toggle_lock() -> bool:
+	var it := viewed_item()
+	if tab != "equipment" or it.is_empty():
+		return false
+	Meta.set_item_locked(int(it["uid"]), not bool(it["locked"]))
+	last_message = ""
+	_refresh_equipment()
+	return true
+
+
+## Salvages the viewed item (not locked, not worn). Returns the crystals it gave.
+func salvage_viewed() -> int:
+	var it := viewed_item()
+	if tab != "equipment" or it.is_empty():
+		return 0
+	var refund := Meta.salvage_item(int(it["uid"]))
+	if refund > 0:
+		Sfx.play("chest")
+		last_message = "Salvaged for %d crystals." % refund
+		var ids := _item_uids()
+		viewing_item = ids[0] if not ids.is_empty() else ""
+	_refresh_equipment()
+	return refund
+
+
+func salvage_all_r() -> Array:
+	var res := Meta.salvage_all_unlocked_r()
+	if res[0] > 0:
+		Sfx.play("chest")
+		last_message = "Salvaged %d R items for %d crystals." % res
+		if viewed_item().is_empty() and not viewing_item.begins_with("slot:"):
+			var ids := _item_uids()
+			viewing_item = ids[0] if not ids.is_empty() else ""
+	_refresh_equipment()
+	return res
+
+
+## Rebuilds the doll, filters and inventory, keeping the scroll position and the viewed item.
+func _refresh_equipment() -> void:
+	var scroll := grid_scroll.scroll_vertical
+	for c in grid_header.get_children():
+		c.queue_free()
+	_fill_grid_header(tab)
+	for c in grid.get_children():
+		c.queue_free()
+	cards.clear()
+	_fill_grid(tab)
+	_show_detail()
+	grid_scroll.set_deferred("scroll_vertical", scroll)
 
 func _relic_total(id: String, copies: int) -> String:
 	var rd: Dictionary = GameData.RELICS[id]

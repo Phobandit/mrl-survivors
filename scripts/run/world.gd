@@ -1,4 +1,4 @@
-﻿extends Node2D
+extends Node2D
 ## A single run: owns the player, enemies, pickups and spawning, and reports results to Meta.
 ## Enemy movement, separation and contact damage are processed here in one loop using a
 ## spatial grid, which is far cheaper than per-enemy physics bodies.
@@ -33,6 +33,8 @@ var enemies: Array = []
 var pickups: Array = []
 var enemy_bullets: Array = []
 var burst_depth := 0  # limits death-explosion chain reactions
+var status_blocked := false  # true while a chained / forked projectile hits: no status effects
+var lightning_strikes := 0   # Stormcaller (ring unique) hits, counted for tests
 var grid: Dictionary = {}
 var enemies_dirty := false
 var time := 0.0
@@ -544,6 +546,9 @@ func on_enemy_killed(e) -> void:
 			burst_depth -= 1
 	if burst_depth < 3 and randf() < float(player.stats["kill_blast"]):
 		_ember_blast(e)
+	if burst_depth < 3 and player.stats["u_kill_lightning"] and dmg_source != null and is_instance_valid(dmg_source) \
+			and dmg_source.has_method("is_projectile") and dmg_source.is_projectile():
+		_kill_lightning(e, dmg_source)
 	if e.ability != "" and e.ab["kind"] == "split" and not e.mini:
 		pending_splits.append({"type": e.type_id, "pos": e.position, "max_hp": e.max_hp, "elite": e.elite, "count": int(e.ab["count"]) + (1 if e.elite else 0)})
 		if randf() < float(e.ab.get("fire_chance", 0.0)):
@@ -556,7 +561,7 @@ func on_enemy_killed(e) -> void:
 		spawn_pickup("chest", e.position, 1)
 		spawn_powerup(e.position + Vector2(0, 26))
 		if randf() < GameData.ELITE_TOKEN_CHANCE:
-			spawn_token(e.position + Vector2(24, 8), ["silver_sigil", "silver_key"].pick_random())
+			spawn_token(e.position + Vector2(24, 8), GameData.ELITE_TOKENS.pick_random())  # Sigil, Key or Ingot, evenly
 	else:
 		spawn_pickup("xp", e.position, e.xp)
 	var roll := randf()
@@ -595,6 +600,25 @@ func _ember_blast(e) -> void:
 	for o in query_enemies(e.position, r):
 		if o != e and not o.dead and not o.is_prop and e.position.distance_to(o.position) <= r + o.radius:
 			o.take_damage(dmg, (o.position - e.position).normalized() * 120.0, false)
+	burst_depth -= 1
+
+
+## Stormcaller (ring unique): a kill by a projectile weapon arcs lightning to the nearest
+## enemies. Credited to that weapon; the hits don't crit and count toward the 3-deep chain limit.
+func _kill_lightning(e, src) -> void:
+	var u: Dictionary = GameData.EQUIPMENT_UNIQUES["storm_kills"]
+	var dmg: float = src.dmg() * float(u["damage_pct"])
+	var targets: Array = []
+	for o in query_enemies(e.position, float(u["range"])):
+		if o != e and not o.dead and not o.is_prop and e.position.distance_to(o.position) <= float(u["range"]):
+			targets.append(o)
+	targets.sort_custom(func(a, b): return a.position.distance_squared_to(e.position) < b.position.distance_squared_to(e.position))
+	burst_depth += 1
+	for o in targets.slice(0, int(u["targets"])):
+		var fx = spawn_effect("arc", e.position, Color("9fd8ff"), 0.0, 0.18)
+		fx.target = o.position - e.position
+		lightning_strikes += 1
+		o.take_damage(dmg, Vector2.ZERO, false)
 	burst_depth -= 1
 
 
@@ -886,7 +910,7 @@ func request_level_up() -> void:
 
 func _show_level_up() -> void:
 	get_tree().paused = true
-	offer = player.get_upgrade_options()
+	offer = player.get_upgrade_options(4 if player.stats["u_fourth_card"] else 3)  # Fourth Card (necklace unique)
 	hud.show_level_up(offer)
 
 
