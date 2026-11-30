@@ -18,14 +18,6 @@ func _ready() -> void:
 	var li := args.find("lang")
 	var lang: String = args[li + 1] if li >= 0 and li + 1 < args.size() else "zh_CN"
 	Meta.begin_test_sandbox()
-	for hid in GameData.HEROES:
-		Meta.heroes[hid] = 1
-	Meta.crystals = 5000
-	Meta.tools = {"reroll": 2, "banish": 1}
-	for slot in GameData.EQUIP_SLOTS:
-		for rarity in 3:
-			Meta.add_item(GameData.roll_equipment(slot, rarity))
-	Meta.equipped["ring"] = Meta.gear.back()["uid"]
 	Loc.set_language(lang, false)
 	main = MainScript.new()
 	add_child(main)
@@ -42,6 +34,19 @@ func _ready() -> void:
 	print("LOCCHECK SWITCH: back to English restores the data %s, and back again translates it %s" % [en_ok, back_ok])
 	print("LOCCHECK DONE: %d untranslated" % n)
 	get_tree().quit()
+
+
+## A save with a bit of everything, so every screen shows its full text: all heroes, crystals,
+## Workshop tools, and an item of each slot and rarity (a ring worn).
+func _stock() -> void:
+	for hid in GameData.HEROES:
+		Meta.heroes[hid] = 1
+	Meta.crystals = 5000
+	Meta.tools = {"reroll": 2, "banish": 1}
+	for slot in GameData.EQUIP_SLOTS:
+		for rarity in 3:
+			Meta.add_item(GameData.roll_equipment(slot, rarity))
+	Meta.equipped["ring"] = Meta.gear.back()["uid"]
 
 
 func _frames(n: int = 2) -> void:
@@ -80,7 +85,8 @@ func _check(n: Node, text: String, where: String) -> void:
 func _walk() -> void:
 	main.show_pc("login")
 	await _scan("select user")
-	preload("res://scripts/ui/pc/save_slot_manager.gd").log_in(0)
+	preload("res://scripts/ui/pc/save_slot_manager.gd").log_in(0, "测试员")  # a name the check won't mistake for untranslated English
+	_stock()  # after logging in, which loads that user's own (sandboxed, fresh) save
 	main.show_pc("desktop")
 	await _frames()
 	main.current.page.open_start_menu()

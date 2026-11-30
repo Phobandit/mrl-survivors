@@ -136,7 +136,8 @@ func _build_taskbar() -> void:
 	start_button.custom_minimum_size = Vector2(96, 36)
 	start_button.pressed.connect(toggle_start_menu)
 	row.add_child(start_button)
-	var user := UI.label(SaveSlots.slot_name(maxi(SaveSlots.active_slot, 0)), 15, UI.MUTED)
+	var user := UI.label(SaveSlots.display_name(), 15, UI.MUTED)
+	user.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED  # the player's name
 	user.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(user)
 	var spacer := Control.new()
@@ -163,7 +164,9 @@ func _build_start_menu() -> void:
 	add_child(start_menu)
 	var v := UI.vbox(8)
 	start_menu.add_child(v)
-	v.add_child(UI.label(SaveSlots.slot_name(maxi(SaveSlots.active_slot, 0)), 18, Color.WHITE))
+	var who := UI.label(SaveSlots.display_name(), 18, Color.WHITE)
+	who.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED  # the player's name
+	v.add_child(who)
 	v.add_child(HSeparator.new())
 	var settings := UI.button("Settings", 16, Color("3d6b5c"))
 	settings.custom_minimum_size.y = 40

@@ -105,7 +105,7 @@ func _run() -> void:
 	_check(Meta.crystals == 0 and Meta.tokens.values().all(func(v): return int(v) == 0), "fresh save has no currency (crystals %d, tokens %s)" % [Meta.crystals, Meta.tokens])
 	_check(Tutorial.is_active() and Meta.tutorial == "yukiko", "fresh save starts the tutorial")
 
-	SaveSlots.log_in(0)
+	SaveSlots.log_in(0, "Tutee")
 	main.show_pc("desktop")
 	await _frames(5)
 	_check(Tutorial.step_id() == "yukiko", "desktop plays Yukiko's messages")
@@ -135,9 +135,21 @@ func _run() -> void:
 	_check(_desktop().window != null and _desktop().window.get_script() == ParleyWindow and _desktop().window.thread == "dm_yukiko",
 		"clicking the notification opens Parley on Yukiko's DM")
 
-	_check(await _wait_step("yukiko_dm"), "step: read the DM and close Parley")
+	# Reading: the messages are lit (not dimmed), the X is blocked, and Got it waits for the last
+	# message before it can be pressed.
+	_check(await _wait_step("yukiko_read"), "step: read Yukiko's messages")
+	var msgs: Control = Tutorial._target
+	_check(msgs != null and msgs.get_meta("tutorial_id") == "parley_messages", "the highlight is on the messages")
+	_check(Tutorial._bubble_ok.disabled, "Got it waits while Yukiko is still writing")
+	_check(not Tutorial._bubble.get_global_rect().intersects(msgs.get_global_rect()), "the hint bubble doesn't cover the messages")
+	var x0: Control = _desktop().window.find_children("*", "Button", true, false).filter(func(b): return b.get_meta("tutorial_id", "") == "window_close")[0]
+	await _click_control(x0)
+	_check(_desktop().window != null, "the X is blocked while reading")
 	await get_tree().create_timer(0.5).timeout
 	_check(store.messages("dm_yukiko").size() == 5, "Yukiko's DM follow-up arrived (%d)" % store.messages("dm_yukiko").size())
+	_check(not Tutorial._bubble_ok.disabled, "Got it is ready once every message is in")
+	await _key("ui_accept")
+	_check(await _wait_step("yukiko_close"), "Got it moves on to closing Parley")
 	await _key("ui_cancel")
 	_check(_desktop().window != null, "Esc can't close Parley here")
 	var x: Control = Tutorial._target
@@ -175,8 +187,11 @@ func _run() -> void:
 	_check(await _wait_step("abby_toast"), "Abby's messages, then her notification (%s)" % Tutorial.step_id())
 	_check(Meta.crystals == before + 900, "Abby gave 900 crystals (%d -> %d)" % [before, Meta.crystals])
 	await _click_control(_desktop().toast)
-	_check(await _wait_step("abby_dm"), "notification opens Abby's DM")
-	await get_tree().create_timer(0.3).timeout
+	_check(await _wait_step("abby_read"), "notification opens Abby's DM, messages lit")
+	await get_tree().create_timer(0.4).timeout
+	_check(not Tutorial._bubble_ok.disabled and store.messages("dm_abby").size() == 4, "Abby's last message is in, Got it ready")
+	await _key("ui_accept")
+	_check(await _wait_step("abby_close"), "then close Parley")
 	await _click_control(Tutorial._target)
 	_check(await _wait_step("parlor"), "step: open The Royal Parlor")
 	await _click_control(_icon("parlor"), true)
@@ -202,6 +217,22 @@ func _run() -> void:
 	_check(store.messages("dm_abby").size() == 5, "Abby's closing message arrived (%d)" % store.messages("dm_abby").size())
 	await _click_control(_icon("haven"), true)
 	_check(main.current.get_script() != main.PcScreen, "after the tutorial the desktop is free again")
+
+	# Users: the chat history, read state and story flags are saved in the user's own file, so a
+	# restart (reloading the file) keeps them; another user has none of it; switching back
+	# brings it all back.
+	var read_before := SaveSlots.read_count("dm_yukiko")
+	Meta.use_slot(0)  # as a restart would: everything comes from the file
+	_check(store.messages("dm_abby").size() == 5 and SaveSlots.has_flag("event:tutorial_done") and SaveSlots.read_count("dm_yukiko") == read_before and read_before > 0,
+		"chat, read state and story flags survive a reload (%d msgs, read %d)" % [store.messages("dm_abby").size(), SaveSlots.read_count("dm_yukiko")])
+	var me := Meta.profile_name
+	SaveSlots.log_off()
+	SaveSlots.log_in(1, "  Second   User ")
+	_check(Meta.profile_name == "Second User" and store.messages("dm_abby").is_empty() and not SaveSlots.has_flag("event:tutorial_done") and Meta.crystals == 0 and Meta.tutorial == "yukiko",
+		"a second user starts fresh, with their own name and no chat")
+	SaveSlots.log_off()
+	SaveSlots.log_in(0)
+	_check(store.messages("dm_abby").size() == 5 and Meta.tutorial == "done" and Meta.profile_name == me, "back to the first user: all of it is still there")
 
 	# A save from before the tutorial skips it; a restart resumes from the checkpoint.
 	Meta.tutorial = "parlor"

@@ -1,10 +1,10 @@
 extends Node
 ## Persistent meta-progression: crystals, gacha collection, pity and run history.
-## Saved to user://save.json.
+## Holds the logged-in PC user's progress, saved to their own file (save_path,
+## user://save_slot_<n>.json); volume and language are shared settings (user://settings.json).
 
 signal changed
 
-const SAVE_PATH := "user://save.json"
 const STARTER_HERO := "vixen"
 
 var crystals := 0
@@ -47,11 +47,159 @@ const WEAPON_RECORD_KEYS := ["runs", "wins", "play_time", "damage", "kills", "el
 
 
 func _ready() -> void:
-	# A test that was killed mid-run leaves its backup behind: put the real save back first.
-	if FileAccess.file_exists(TEST_BACKUP_PATH):
-		_restore_test_backup()
+	_clean_old_sandboxes()
 	_migrate_old_save()
+	_migrate_to_users()
+	load_settings()
+	use_slot(0)  # until someone logs in (tests and sims work on this one)
+
+
+# --- Users: one save file per PC user (save_slot_manager.gd) ------------------------------
+# Each user's progress, name, Parley history and story flags live in their own file. Volume,
+# language and the last user picked are device settings, shared by every user (settings.json).
+# Every file lives in data_dir: user:// for the game, a private folder per test process.
+
+const SLOT_COUNT := 3
+
+var data_dir := "user://"
+var save_path := ""      # the active user's save file
+var slot_index := 0      # whose save is loaded
+var profile_name := ""   # the user's name ("" = not chosen yet: Select User asks for one)
+var last_user := 0       # the user picked last time (preselected on Select User)
+# The user's PC state: Parley read counts {thread -> n}, story flags {flag -> true} and the
+# messages that arrived during play [[thread, message]].
+var pc: Dictionary = {"read": {}, "flags": {}, "posted": []}
+
+var SETTINGS_PATH: String:
+	get: return data_dir.path_join("settings.json")
+var LEGACY_SAVE_PATH: String:  # the single save from before users existed
+	get: return data_dir.path_join("save.json")
+var LEGACY_BACKUP_PATH: String:  # the same, kept after it was moved into User 1
+	get: return data_dir.path_join("save.pre_users.json")
+
+
+func slot_path(i: int) -> String:
+	return data_dir.path_join("save_slot_%d.json" % (i + 1))
+
+
+## Makes user i the active one: their save is loaded (a user with no file yet gets a fresh
+## save in memory, written on the first save).
+func use_slot(i: int) -> void:
+	slot_index = clampi(i, 0, SLOT_COUNT - 1)
+	save_path = slot_path(slot_index)
 	load_game()
+
+
+## Deletes user i's save file for good (Select User > Delete User): their progress, name, chats
+## and story flags. If that save is the one loaded, a fresh one replaces it in memory. Nothing
+## is deleted while saving is off (sims). Returns whether a file was removed.
+func delete_slot(i: int) -> bool:
+	var path := slot_path(clampi(i, 0, SLOT_COUNT - 1))
+	if no_save or not FileAccess.file_exists(path):
+		return false
+	var err := DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	if err != OK:
+		push_error("Could not delete %s (error %d)" % [path, err])
+		return false
+	if path == save_path:
+		load_game()  # no file now: a fresh save in memory
+	return true
+
+
+## What Select User shows for user i without loading it: {"exists", "name"}.
+func slot_summary(i: int) -> Dictionary:
+	var path := slot_path(i)
+	if not FileAccess.file_exists(path):
+		return {"exists": false, "name": ""}
+	var f := FileAccess.open(path, FileAccess.READ)
+	var data = JSON.parse_string(f.get_as_text()) if f else null
+	return {"exists": true, "name": String(data.get("name", "")) if data is Dictionary else ""}
+
+
+## Reads (and with `changes`, rewrites) another user's PC state in their file, for story
+## events still running after that user logged off.
+func slot_pc_state(i: int, changes: Callable = Callable()) -> Dictionary:
+	var path := slot_path(i)
+	if path == save_path:
+		if changes.is_valid():
+			changes.call(pc)
+			save_game()
+		return pc
+	var data = {}
+	if FileAccess.file_exists(path):
+		var f := FileAccess.open(path, FileAccess.READ)
+		data = JSON.parse_string(f.get_as_text()) if f else {}
+	if not data is Dictionary:
+		data = {}
+	var state := _clean_pc(data.get("pc", {}))
+	if changes.is_valid() and not no_save:
+		changes.call(state)
+		data["pc"] = state
+		var w := FileAccess.open(path, FileAccess.WRITE)
+		if w != null:
+			w.store_string(JSON.stringify(data, "\t"))
+	return state
+
+
+func _clean_pc(raw) -> Dictionary:
+	var out := {"read": {}, "flags": {}, "posted": []}
+	if not raw is Dictionary:
+		return out
+	if raw.get("read") is Dictionary:
+		for k in raw["read"]:
+			out["read"][String(k)] = maxi(0, int(raw["read"][k]))
+	if raw.get("flags") is Dictionary:
+		for k in raw["flags"]:
+			out["flags"][String(k)] = true
+	if raw.get("posted") is Array:
+		for p in raw["posted"]:
+			if p is Array and p.size() == 2 and p[1] is Dictionary:
+				out["posted"].append([String(p[0]), p[1]])
+	return out
+
+
+func load_settings() -> void:
+	var data = null
+	if FileAccess.file_exists(SETTINGS_PATH):
+		var f := FileAccess.open(SETTINGS_PATH, FileAccess.READ)
+		data = JSON.parse_string(f.get_as_text()) if f else null
+	if not data is Dictionary:
+		data = {}
+	volume = clampf(float(data.get("volume", 0.8)), 0.0, 1.0)
+	language = String(data.get("language", "en"))
+	last_user = clampi(int(data.get("last_user", 0)), 0, SLOT_COUNT - 1)
+
+
+func save_settings() -> void:
+	if no_save:
+		return
+	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
+	if f == null:
+		push_error("Could not write settings: %s" % SETTINGS_PATH)
+		return
+	f.store_string(JSON.stringify({"volume": volume, "language": language, "last_user": last_user}, "\t"))
+
+
+## The single save from before users existed becomes User 1 (its name is asked for at the next
+## log in); its volume and language become the shared settings. The old file is kept, renamed.
+func _migrate_to_users() -> void:
+	if not FileAccess.file_exists(LEGACY_SAVE_PATH):
+		return
+	for i in SLOT_COUNT:
+		if FileAccess.file_exists(slot_path(i)):
+			return  # already migrated
+	var f := FileAccess.open(LEGACY_SAVE_PATH, FileAccess.READ)
+	var data = JSON.parse_string(f.get_as_text()) if f else null
+	f = null
+	if data is Dictionary and not FileAccess.file_exists(SETTINGS_PATH):
+		var default_volume := 0.8 if bool(data.get("sound_on", true)) else 0.0  # oldest saves had an on/off flag
+		volume = clampf(float(data.get("volume", default_volume)), 0.0, 1.0)
+		language = String(data.get("language", "en"))
+		last_user = 0
+		save_settings()
+	var legacy := ProjectSettings.globalize_path(LEGACY_SAVE_PATH)
+	DirAccess.copy_absolute(legacy, ProjectSettings.globalize_path(slot_path(0)))
+	DirAccess.rename_absolute(legacy, ProjectSettings.globalize_path(LEGACY_BACKUP_PATH))
 
 
 # Godot names the user:// folder after the project, so each rename moved it: "ClaudeTest",
@@ -60,39 +208,76 @@ const OLD_USER_DIR_NAMES := ["MRL Survivors", "ClaudeTest"]  # newest first
 
 
 func _migrate_old_save() -> void:
-	if FileAccess.file_exists(SAVE_PATH):
-		return
+	for p in [LEGACY_SAVE_PATH, LEGACY_BACKUP_PATH, SETTINGS_PATH, slot_path(0), slot_path(1), slot_path(2)]:
+		if FileAccess.file_exists(p):
+			return
 	for dir_name in OLD_USER_DIR_NAMES:
 		var old_save: String = OS.get_user_data_dir().get_base_dir().path_join(dir_name).path_join("save.json")
 		if FileAccess.file_exists(old_save):
-			DirAccess.copy_absolute(old_save, ProjectSettings.globalize_path(SAVE_PATH))
+			DirAccess.copy_absolute(old_save, ProjectSettings.globalize_path(LEGACY_SAVE_PATH))
 			return
 
 
-# --- Test sandbox: tests call these so they can never destroy real progress -------------
-# The backup lives on disk (not in memory), so even if a test process is killed, the next
-# launch of the game or any test restores it in _ready() above.
-const TEST_BACKUP_PATH := "user://save.test_backup.json"
+# --- Test sandbox: tests call these so they can never touch real progress -----------------
+# From begin_test_sandbox() on, every file this process reads or writes lives in its own folder
+# (user://test_sandbox/<process id>/), so the real saves are never opened for writing, and
+# several tests can run side by side. What was already loaded stays in memory (screenshots
+# show the real save's content), but saving goes to the private folder. The folder is deleted
+# at the end, or at the next launch if the test was killed.
+const SANDBOX_ROOT := "user://test_sandbox"
 
 
 func begin_test_sandbox() -> void:
 	no_tutorial = true
-	if not FileAccess.file_exists(TEST_BACKUP_PATH) and FileAccess.file_exists(SAVE_PATH):
-		DirAccess.copy_absolute(ProjectSettings.globalize_path(SAVE_PATH), ProjectSettings.globalize_path(TEST_BACKUP_PATH))
+	if data_dir != "user://":
+		return  # already sandboxed
+	data_dir = SANDBOX_ROOT.path_join(str(OS.get_process_id()))
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(data_dir))
+	save_path = slot_path(slot_index)
 
 
 func end_test_sandbox() -> void:
-	if FileAccess.file_exists(TEST_BACKUP_PATH):
-		_restore_test_backup()
+	if data_dir == "user://":
+		return
+	no_save = true  # whatever happens next (the process is quitting) never reaches the real saves
+	_remove_dir(data_dir)
 
 
-func _restore_test_backup() -> void:
-	var backup := ProjectSettings.globalize_path(TEST_BACKUP_PATH)
-	DirAccess.copy_absolute(backup, ProjectSettings.globalize_path(SAVE_PATH))
-	DirAccess.remove_absolute(backup)
+func _remove_dir(path: String) -> void:
+	var d := DirAccess.open(path)
+	if d == null:
+		return
+	for f in d.get_files():
+		d.remove(f)
+	for sub in d.get_directories():
+		_remove_dir(path.path_join(sub))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
+## Removes sandbox folders left by test processes that were killed (and that aren't running).
+func _clean_old_sandboxes() -> void:
+	var d := DirAccess.open(SANDBOX_ROOT)
+	if d == null:
+		return
+	for sub in d.get_directories():
+		if not sub.is_valid_int() or not OS.is_process_running(int(sub)):
+			_remove_dir(SANDBOX_ROOT.path_join(sub))
+
+
+## Erases this user's progress (tests, the balance sim): a fresh save, with the tutorial from
+## the start. The user's name and the shared settings stay. (Players delete a whole user on
+## Select User instead: delete_slot.)
 func reset() -> void:
+	_reset_state()
+	save_game()
+	changed.emit()
+	var t := get_node_or_null("/root/Tutorial")
+	if t != null:  # (at the very first launch it starts itself once loaded)
+		t.restart()
+
+
+## A fresh save in memory (nothing written).
+func _reset_state() -> void:
 	crystals = GameData.STARTING_CRYSTALS  # 0: a fresh save starts with no currency at all
 	heroes = {STARTER_HERO: 1}
 	relics = {}
@@ -116,22 +301,23 @@ func reset() -> void:
 	next_item_uid = 1
 	grants = GameData.SAVE_GRANTS.keys()  # catch-up gifts for old saves: a new save never gets them
 	last_workshop = {}
-	save_game()
-	changed.emit()
-	var t := get_node_or_null("/root/Tutorial")
-	if t != null:  # (at the very first launch it starts itself once loaded)
-		t.restart()
+	pc = {"read": {}, "flags": {}, "posted": []}
 
 
+## Loads the active user's save (save_path). No file, or a broken one: a fresh save in memory
+## (the user's name, if the file had one, is kept).
 func load_game() -> void:
-	if not FileAccess.file_exists(SAVE_PATH):
-		reset()
-		return
-	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
-	var data = JSON.parse_string(f.get_as_text()) if f else null
+	var data = null
+	if FileAccess.file_exists(save_path):
+		var f := FileAccess.open(save_path, FileAccess.READ)
+		data = JSON.parse_string(f.get_as_text()) if f else null
 	if not data is Dictionary:
-		reset()
+		profile_name = ""
+		_reset_state()
+		changed.emit()
 		return
+	profile_name = String(data.get("name", ""))
+	pc = _clean_pc(data.get("pc", {}))
 	crystals = int(data.get("crystals", 0))
 	heroes = _clean_collection(data.get("heroes", {}), GameData.HEROES, GameData.max_copies("hero"))
 	var raw_relics = data.get("relics", {})
@@ -171,11 +357,7 @@ func load_game() -> void:
 	runs = int(data.get("runs", 0))
 	best_time = float(data.get("best_time", 0.0))
 	best_kills = int(data.get("best_kills", 0))
-	# Older saves stored an on/off "sound_on" flag instead of a volume.
-	var default_volume := 0.8 if bool(data.get("sound_on", true)) else 0.0
-	volume = clampf(float(data.get("volume", default_volume)), 0.0, 1.0)
-	language = String(data.get("language", "en"))
-	hero_stats = {}
+	hero_stats = {}  # (volume and language now live in settings.json, shared by every user)
 	var raw_stats = data.get("hero_stats", {})
 	if raw_stats is Dictionary:
 		for id in raw_stats:
@@ -244,13 +426,15 @@ var no_save := false
 
 
 func save_game() -> void:
-	if no_save:
+	if no_save or save_path == "":
 		return
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f == null:
-		push_error("Could not write save file: %s" % SAVE_PATH)
+		push_error("Could not write save file: %s" % save_path)
 		return
 	f.store_string(JSON.stringify({
+		"name": profile_name,
+		"pc": pc,
 		"crystals": crystals,
 		"heroes": heroes,
 		"relics": relics,
@@ -261,8 +445,6 @@ func save_game() -> void:
 		"runs": runs,
 		"best_time": best_time,
 		"best_kills": best_kills,
-		"volume": volume,
-		"language": language,
 		"hero_stats": hero_stats,
 		"weapon_stats": weapon_stats,
 		"selected_stage": selected_stage,
@@ -280,7 +462,7 @@ func save_game() -> void:
 
 func set_volume(v: float) -> void:
 	volume = clampf(v, 0.0, 1.0)
-	save_game()
+	save_settings()
 	Sfx.apply_volume()
 
 

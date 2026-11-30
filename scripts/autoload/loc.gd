@@ -8,7 +8,8 @@ extends Node
 ##   - Plural "s" endings use Loc.s(n), which is "" in languages without plurals.
 ##   - GameData's tables (names, descriptions, tasks...) are translated in place when the
 ##     language changes; the English originals are kept so switching back restores them.
-## The language is saved with the other settings (Meta.language) and survives a progress reset.
+## The language is a shared setting (Meta.language, settings.json): every user sees it, and it
+## survives a progress reset.
 
 signal language_changed
 
@@ -81,7 +82,7 @@ func set_language(code: String, save: bool = true) -> void:
 		o[0][o[1]] = t(o[2]) if language != "en" else o[2]
 	if save:
 		Meta.language = language
-		Meta.save_game()
+		Meta.save_settings()  # shared by every user
 	language_changed.emit()
 
 

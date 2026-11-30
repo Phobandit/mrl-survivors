@@ -77,8 +77,9 @@ func open_app(app: Dictionary) -> void:
 		push_warning("PC app '%s' has no Main.%s()" % [app.get("id", "?"), method])
 
 
-func _on_logged_in(slot: int) -> void:
-	SaveSlots.log_in(slot)
+## user_name: chosen on Select User for a new user ("" keeps the saved name).
+func _on_logged_in(slot: int, user_name: String) -> void:
+	SaveSlots.log_in(slot, user_name)
 	show_desktop()
 
 

@@ -77,7 +77,7 @@ func _hero_card(id: String) -> Button:
 	p.custom_minimum_size = Vector2(0, 76)
 	v.add_child(p)
 	v.add_child(UI.label(h["name"], 17, Color.WHITE if owned else Color(0.55, 0.55, 0.62), HORIZONTAL_ALIGNMENT_CENTER))
-	var sub := Loc.t("Rank %d") % (int(Meta.heroes[id]) - 1) if owned else "Locked"
+	var sub := Loc.t("Rank %d") % (int(Meta.heroes[id]) - 1) if owned else Loc.t("Locked")
 	v.add_child(UI.label("%s  -  %s" % [GameData.RARITY_NAMES[rarity], sub], 13, col if owned else col.darkened(0.5), HORIZONTAL_ALIGNMENT_CENTER))
 	if owned:
 		b.pressed.connect(func(): choose(id))  # clicking an owned hero picks them
@@ -156,7 +156,7 @@ func _hero_detail(id: String) -> void:
 		var relic_text := GameData.describe_mods(Meta.get_relic_mods())
 		detail.add_child(UI.wrap_label(Loc.t("Toys:  %s") % (relic_text if relic_text != "" else Loc.t("none yet")), 14))
 	var gear_text := GameData.describe_mods(Meta.get_equipment_mods())
-	detail.add_child(UI.wrap_label(Loc.t("Equipment (%d / %d slots, shared by every hero; change it in the Armory):  %s") % [_filled_slots(), GameData.EQUIP_SLOTS.size(), gear_text if gear_text != "" else "none"], 14))
+	detail.add_child(UI.wrap_label(Loc.t("Equipment (%d / %d slots, shared by every hero; change it in the Armory):  %s") % [_filled_slots(), GameData.EQUIP_SLOTS.size(), gear_text if gear_text != "" else Loc.t("none")], 14))
 	detail.add_child(UI.wrap_label("Stats include rank, perk, toy and equipment bonuses." if GameData.RELICS_ENABLED else "Stats include rank, perk and equipment bonuses.", 13, Color(0.5, 0.53, 0.65)))
 
 	detail.add_child(HSeparator.new())

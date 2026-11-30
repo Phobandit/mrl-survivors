@@ -85,7 +85,7 @@ static func text(v) -> String:
 ## A profile with everything filled in: name, color, status, avatar, hero ("" if none).
 func profile(id: String) -> Dictionary:
 	if id == PLAYER:
-		return {"id": id, "name": SaveSlots.slot_name(maxi(SaveSlots.active_slot, 0)), "color": Color("8fb6ff"),
+		return {"id": id, "name": SaveSlots.display_name(), "color": Color("8fb6ff"),
 			"status": "online", "avatar": "", "hero": ""}
 	var p: Dictionary = profiles.get(id, {})
 	var avatar := String(p.get("avatar", ""))

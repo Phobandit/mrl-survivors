@@ -28,6 +28,9 @@ const GROUP := "tutorial_target"
 ##   target      tag of the control to use (see tag()); hint: the bubble's text; who: the NPC
 ##               the bubble speaks for (profiles.json id)
 ##   ok          the bubble has a "Got it" button that finishes the step (an info step)
+##   wait_story  with ok: Got it stays disabled until the step's story has finished (its last
+##               step reports {"tutorial": "story_done"}), so every message is in before
+##               the player acknowledges them
 ##   until       the notify() event that finishes the step ("story_done": its story finished)
 ##   block       while the step waits on the desktop with no target, swallow input anyway
 const STEPS := [
@@ -36,8 +39,10 @@ const STEPS := [
 		"hint": "This is Parley, the chat app. Double-click it any time to open your chats."},
 	{"id": "yukiko_toast", "target": "toast:dm_yukiko", "who": "yukiko", "until": "dm_opened:dm_yukiko", "checkpoint": "yukiko",
 		"hint": "Even quicker: click Yukiko's notification to jump straight to her message."},
-	{"id": "yukiko_dm", "story": "tutorial_yukiko_dm", "target": "window_close", "who": "yukiko", "until": "window_closed",
-		"checkpoint": "survivors", "hint": "Read Yukiko's messages, then close Parley with the X button."},
+	{"id": "yukiko_read", "story": "tutorial_yukiko_dm", "target": "parley_messages", "who": "yukiko", "ok": true, "wait_story": true,
+		"checkpoint": "survivors", "hint": "Read Yukiko's messages, then press Got it."},
+	{"id": "yukiko_close", "target": "window_close", "who": "yukiko", "until": "window_closed", "checkpoint": "survivors",
+		"hint": "Now close Parley with the X button."},
 	{"id": "survivors", "target": "app:survivors", "who": "yukiko", "until": "run_setup_shown", "checkpoint": "survivors",
 		"hint": "Double-click MRL-Survivors to open the game."},
 	{"id": "start_run", "target": "start_run", "who": "yukiko", "until": "run_started", "checkpoint": "survivors",
@@ -48,8 +53,10 @@ const STEPS := [
 	{"id": "abby", "story": "tutorial_abby", "until": "story_done", "block": true, "checkpoint": "abby"},
 	{"id": "abby_toast", "target": "toast:dm_abby", "who": "abby", "until": "dm_opened:dm_abby", "checkpoint": "abby",
 		"hint": "Abby sent you a message. Click the notification to read it."},
-	{"id": "abby_dm", "story": "tutorial_abby_dm", "target": "window_close", "who": "abby", "until": "window_closed",
-		"checkpoint": "parlor", "hint": "Read Abby's messages, then close Parley."},
+	{"id": "abby_read", "story": "tutorial_abby_dm", "target": "parley_messages", "who": "abby", "ok": true, "wait_story": true,
+		"checkpoint": "parlor", "hint": "Read Abby's messages, then press Got it."},
+	{"id": "abby_close", "target": "window_close", "who": "abby", "until": "window_closed", "checkpoint": "parlor",
+		"hint": "Now close Parley."},
 	{"id": "parlor", "target": "app:parlor", "who": "abby", "until": "parlor_opened", "checkpoint": "parlor",
 		"hint": "Double-click Royal Parlor to open the store."},
 	{"id": "box_tab", "target": "parlor_tab:relic", "who": "abby", "until": "parlor_tab:relic", "checkpoint": "parlor",
@@ -64,6 +71,7 @@ signal step_changed(id: String)  # "" when the tutorial is over
 
 var index := -1           # current step in STEPS, -1 when the tutorial isn't running
 var _story_started := ""  # the step whose story already played this session
+var _story_finished := ""  # the step whose story has finished (wait_story steps)
 var _target: Control = null
 var _hole := Rect2()
 var _time := 0.0
@@ -91,8 +99,14 @@ func _ready() -> void:
 func _resume() -> void:
 	index = _find(Meta.tutorial)
 	_story_started = ""
+	_story_finished = ""
 	_start_story()  # already on the desktop (a save reset from Settings)
 	_refresh_view()
+
+
+## Picks up the logged-in user's own progress (save_slot_manager.gd log_in).
+func reload() -> void:
+	_resume()
 
 
 ## Starts over from the first step (Meta.reset: a fresh save).
@@ -143,6 +157,11 @@ func notify(event: String) -> void:
 		return
 	if event == "desktop_shown":
 		_start_story()
+	if event == "story_done" and bool(STEPS[index].get("wait_story", false)):
+		_story_finished = step_id()  # every message is in: Got it can be pressed
+		_bubble_ok.disabled = false
+		if _bubble.visible:
+			_bubble_ok.grab_focus()
 	if String(STEPS[index].get("until", "")) == event:
 		_advance()
 
@@ -300,6 +319,7 @@ func _fill_bubble(step: Dictionary) -> void:
 	_bubble_name.add_theme_color_override("font_color", who.get("color", RING))
 	_bubble_text.text = Loc.t(String(step["hint"]))
 	_bubble_ok.visible = bool(step.get("ok", false))
+	_bubble_ok.disabled = bool(step.get("wait_story", false)) and _story_finished != String(step["id"])
 	_bubble.reset_size()
 
 

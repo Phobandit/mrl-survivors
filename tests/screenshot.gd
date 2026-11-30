@@ -4,7 +4,7 @@ extends Node
 ##   screen: menu (Select User) | pc <page> | gacha | collection | barracks | setup | town | settings | debug | (run modes)
 ##   pull: also do a 10x summon first (gacha only)    tip <n>: then focus result card n (gacha only)
 ##   owned: unlock sample heroes (heroes only)
-## The save is backed up and restored, so this never changes real progress.
+## Saving goes to a private test folder (Meta.begin_test_sandbox), so this never changes real progress.
 
 const MainScript = preload("res://scripts/main.gd")
 
@@ -27,6 +27,8 @@ func _play_tutorial_to(main, want: String) -> void:
 		if t == null:
 			continue  # messages still arriving
 		if Tutorial._bubble_ok.is_visible_in_tree():
+			if Tutorial._bubble_ok.disabled:
+				continue  # the messages are still arriving
 			Tutorial._bubble_ok.pressed.emit()
 		elif t.has_method("tutorial_activate"):
 			t.tutorial_activate()
@@ -43,7 +45,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var screen: String = args[0] if args.size() > 0 else "gacha"
 	var out: String = args[1] if args.size() > 1 else "user://screenshot.png"
-	Meta.begin_test_sandbox()  # crash-safe: restored on exit or on the next launch
+	Meta.begin_test_sandbox()  # saves go to this process's own folder, never the real ones
 
 	var main = MainScript.new()
 	add_child(main)
@@ -125,25 +127,47 @@ func _ready() -> void:
 			Meta.no_tutorial = false
 			Meta.crystals = 0
 			load("res://scripts/story/story_director.gd").time_scale = 0.05
-			load("res://scripts/ui/pc/save_slot_manager.gd").log_in(1)
+			load("res://scripts/ui/pc/save_slot_manager.gd").active_slot = 1  # shown as logged in, keeping the loaded save
 			Tutorial.restart()
 			main.show_pc("desktop")
 			await _play_tutorial_to(main, want)
 		"settings":  # the PC Settings window (volume, language, records, controls, reset)
-			load("res://scripts/ui/pc/save_slot_manager.gd").log_in(1)
+			load("res://scripts/ui/pc/save_slot_manager.gd").active_slot = 1  # shown as logged in, keeping the loaded save
 			main.show_pc("desktop")
 			await get_tree().process_frame
 			main.current.page.open_settings()
 		"pc":  # pc [boot|login|desktop|start|settings|parley|parley_dm|parley_empty]: the PC menu at that page (default login)
 			var SaveSlots = load("res://scripts/ui/pc/save_slot_manager.gd")
 			var page := "login"
+			if "named" in args:  # sample users (in the sandbox): User 1 named, User 2 a pre-names save, User 3 new
+				Meta.profile_name = "Mika"
+				Meta.save_game()
+				Meta.save_path = Meta.slot_path(1)
+				Meta.profile_name = ""
+				Meta.save_game()
+				Meta.use_slot(0)
+			if "delete_box" in args:  # Select User asking to confirm deleting User 1
+				main.show_pc("login")
+				await get_tree().process_frame
+				main.current.page.select(0)
+				main.current.page.open_delete_box()
+			if "name_box" in args:  # Select User with the name box open on the new user, a name typed
+				main.show_pc("login")
+				await get_tree().process_frame
+				var lp = main.current.page
+				lp.select(2)
+				lp.log_in()
+				await get_tree().process_frame
+				lp.name_edit.text = "Rin"
+				lp.name_edit.caret_column = 3
+				lp._update_name_box()
 			for a in args:
 				if a in ["boot", "login", "desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates", "parlor_results", "parlor_star", "parlor_relic", "parlor_toy_results", "collection", "collection_dolls", "collection_figures", "collection_merch", "collection_detail"]:
 					page = a
 			if page in ["desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates", "parlor_results", "parlor_star", "parlor_relic", "parlor_toy_results", "collection", "collection_dolls", "collection_figures", "collection_merch", "collection_detail"]:
-				SaveSlots.log_in(1)
+				SaveSlots.active_slot = 0 if "named" in args else 1  # shown as logged in, keeping the loaded save
 				main.show_pc("desktop")
-			else:
+			elif not "name_box" in args and not "delete_box" in args:
 				main.show_pc(page)
 			if page == "boot":
 				main.current.page.set_process(false)  # hold the boot screen
@@ -218,7 +242,7 @@ func _ready() -> void:
 				elif page == "parley_empty":
 					pw.open_thread("haven_hall/off_topic")
 		"debug":  # the debug panel over the PC desktop (Start > Debug), after pressing a few of its buttons
-			load("res://scripts/ui/pc/save_slot_manager.gd").log_in(1)
+			load("res://scripts/ui/pc/save_slot_manager.gd").active_slot = 1  # shown as logged in, keeping the loaded save
 			main.show_pc("desktop")
 			await get_tree().process_frame
 			main.current.page.debug_requested.emit()

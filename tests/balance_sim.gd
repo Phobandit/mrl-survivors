@@ -60,6 +60,7 @@ func _ready() -> void:
 				else:
 					GameData.STAGES["meadow"][p[0]] = float(p[1])
 		overrides = args[si + 1]
+	Meta.begin_test_sandbox()  # its own folder, never the real saves
 	Meta.no_save = true
 	Meta.no_tutorial = true
 	main = MainScript.new()

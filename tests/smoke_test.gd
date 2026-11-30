@@ -30,8 +30,8 @@ var startup_ok := false
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	# Never touch the player's real progress: the save is backed up to disk and restored on
-	# exit (or on the next launch, if this process gets killed).
+	# Never touch the player's real progress: from here on every save file lives in this
+	# process's own folder (Meta.begin_test_sandbox), deleted at the end.
 	Meta.begin_test_sandbox()
 	Meta.reset()
 	_check_attack_speed()
@@ -917,14 +917,14 @@ func _check_workshop() -> void:
 	var after := [Meta.currency(M), Meta.hopper(), Meta.tools, int(Meta.workshop["made"]), Meta.building_level("workshop"), Meta.building_level("barracks")]
 	var reload_ok: bool = _sorted_str(before) == _sorted_str(after)  # the save writes keys sorted
 	# An older save without any of the new fields
-	var f := FileAccess.open(Meta.SAVE_PATH, FileAccess.READ)
+	var f := FileAccess.open(Meta.save_path, FileAccess.READ)
 	var data: Dictionary = JSON.parse_string(f.get_as_text())
 	f.close()
 	for k in ["workshop", "tools"]:
 		data.erase(k)
 	data["consumables"] = {"banish": 2}  # the old crafted stock: becomes a built tool at 1 charge
 	data["tokens"].erase(M)
-	f = FileAccess.open(Meta.SAVE_PATH, FileAccess.WRITE)
+	f = FileAccess.open(Meta.save_path, FileAccess.WRITE)
 	f.store_string(JSON.stringify(data))
 	f.close()
 	Meta.load_game()
@@ -968,14 +968,14 @@ func _check_equipment_save() -> void:
 	var after := [JSON.stringify(Meta.gear), Meta.equipped.duplicate(), Meta.next_item_uid, Meta.currency("silver_ingot"), Meta.currency("gold_ingot")]
 	var reload_ok: bool = _sorted_str(before) == _sorted_str(after) and bool(Meta.gear[3]["locked"])
 	# Unknown ids in the file are dropped (the item itself stays)
-	var f := FileAccess.open(Meta.SAVE_PATH, FileAccess.READ)
+	var f := FileAccess.open(Meta.save_path, FileAccess.READ)
 	var data: Dictionary = JSON.parse_string(f.get_as_text())
 	f.close()
 	data["gear"][0]["affixes"]["no_such_affix"] = 0.5
 	data["gear"][15]["unique"] = "no_such_unique"
 	data["gear"].append({"uid": 999, "slot": "cape", "rarity": 1, "affixes": {}, "unique": ""})
 	data["equipped"]["cape"] = 999
-	f = FileAccess.open(Meta.SAVE_PATH, FileAccess.WRITE)
+	f = FileAccess.open(Meta.save_path, FileAccess.WRITE)
 	f.store_string(JSON.stringify(data))
 	f.close()
 	Meta.load_game()
@@ -986,7 +986,7 @@ func _check_equipment_save() -> void:
 	data.erase("next_item_uid")
 	data["equipment"] = {"vixen": {"helmet": "test_helmet"}}
 	data["items"] = {"test_helmet": 3}
-	f = FileAccess.open(Meta.SAVE_PATH, FileAccess.WRITE)
+	f = FileAccess.open(Meta.save_path, FileAccess.WRITE)
 	f.store_string(JSON.stringify(data))
 	f.close()
 	Meta.load_game()
@@ -1184,7 +1184,7 @@ func _drive_menus() -> void:
 	await _check_pc()
 	await _check_workshop()
 	Meta.end_test_sandbox()
-	print("SMOKE TEST DONE (save restored)")
+	print("SMOKE TEST DONE (sandbox removed)")
 	get_tree().quit()
 
 
@@ -1218,8 +1218,28 @@ func _check_pc() -> void:
 		if login.cards.size() != SaveSlots.SLOT_COUNT:
 			bad.append("%d user cards" % login.cards.size())
 		login.select(1)
-		login.log_in()
+		login.log_in()  # a new user: asks for a name first
 		await get_tree().process_frame
+		if login.name_panel == null:
+			bad.append("new user: no name box")
+		else:
+			login.name_edit.text = "   "
+			login._update_name_box()
+			if not login.name_ok.disabled:
+				bad.append("name box accepts a blank name")
+			login.close_name_box()  # Cancel: back to the cards
+			if login.name_panel != null or SaveSlots.is_logged_in():
+				bad.append("name box Cancel")
+			login.log_in()
+			login.name_edit.text = "  Test \t  Pilot  "
+			login.confirm_name()
+			await get_tree().process_frame
+			if Meta.profile_name != "Test Pilot" or Meta.save_path != Meta.slot_path(1):
+				bad.append("name saved as '%s' in %s" % [Meta.profile_name, Meta.save_path])
+			if SaveSlots.clean_name("abcdefghijklmnopqrstuvwxyz").length() != SaveSlots.NAME_MAX:
+				bad.append("names aren't capped at %d characters" % SaveSlots.NAME_MAX)
+			Meta.crystals = 5000  # the new user's fresh save: enough for the Parlor checks below
+			_check_user_migration(bad)
 	if not page_is.call(PcDesktop) or SaveSlots.active_slot != 1:
 		bad.append("login: desktop=%s slot=%d" % [page_is.call(PcDesktop), SaveSlots.active_slot])
 	else:
@@ -1248,13 +1268,8 @@ func _check_pc() -> void:
 			desk = main.current.page
 			desk.open_settings()
 			await get_tree().process_frame
-			# Reset progress: the first click only arms it, the second erases (Meta.reset)
-			Meta.runs = 7
-			desk.window._on_reset()
-			var armed_kept: bool = Meta.runs == 7
-			desk.window._on_reset()
-			if not armed_kept or Meta.runs != 0 or not desk.window.reset_button.disabled:
-				bad.append("Settings reset: first click kept=%s, runs after=%d" % [armed_kept, Meta.runs])
+			if desk.window.has_method("_on_reset") or desk.window.get("reset_button") != null:
+				bad.append("Settings still has Reset progress")
 			desk._unhandled_input(esc)
 			await get_tree().process_frame
 			if desk.window != null or desk.start_menu.visible:
@@ -1353,6 +1368,7 @@ func _check_pc() -> void:
 	if not page_is.call(PcLogin) or SaveSlots.is_logged_in():
 		bad.append("Log Off did not return to Select User")
 	else:
+		_check_delete_user(main.current.page, bad)
 		main.current.page.log_in()
 		await get_tree().process_frame
 		main.current.page.shut_down.emit()
@@ -1376,6 +1392,62 @@ func _check_pc() -> void:
 	_report("PC MENU", bad.is_empty(), "boot, login, desktop, settings window, Parlor and back, log off, shut down" if bad.is_empty() else ", ".join(bad))
 
 
+## Delete User on Select User: unavailable for an empty slot; Cancel keeps the save; Delete
+## removes the file and the card becomes "New User". Leaves user 2 logged out, without a save.
+func _check_delete_user(login, bad: PackedStringArray) -> void:
+	const SaveSlots = preload("res://scripts/ui/pc/save_slot_manager.gd")
+	login.select(2)  # never used: nothing to delete
+	login.open_delete_box()
+	if not login.delete_button.disabled or login.delete_panel != null:
+		bad.append("Delete User offered for an empty slot")
+	login.select(1)  # Test Pilot, saved by the checks above
+	if login.delete_button.disabled or not FileAccess.file_exists(Meta.slot_path(1)):
+		bad.append("Delete User unavailable for a saved user")
+	login.open_delete_box()
+	if login.delete_panel == null:
+		bad.append("Delete User: no confirmation")
+		return
+	login.close_delete_box()  # Cancel
+	if not FileAccess.file_exists(Meta.slot_path(1)):
+		bad.append("Delete User: Cancel deleted the save")
+	login.open_delete_box()
+	login.confirm_delete()
+	var label_ok := false
+	for l in login.cards[1].find_children("*", "Label", true, false):
+		label_ok = label_ok or l.text == Loc.t("New User")
+	if FileAccess.file_exists(Meta.slot_path(1)) or not label_ok or not login.delete_button.disabled or login.delete_panel != null:
+		bad.append("Delete User: file left %s, card shows New User %s" % [FileAccess.file_exists(Meta.slot_path(1)), label_ok])
+	login.select(1)
+
+
+## Users: a save from before users existed (user://save.json) becomes User 1 with its progress,
+## its volume and language become the shared settings, and the old file is kept renamed. Run
+## in a folder of its own inside the sandbox, then the test's own user is put back.
+func _check_user_migration(bad: PackedStringArray) -> void:
+	const SaveSlots = preload("res://scripts/ui/pc/save_slot_manager.gd")
+	var keep_dir: String = Meta.data_dir
+	var keep_slot: int = Meta.slot_index
+	Meta.save_game()
+	Meta.data_dir = keep_dir.path_join("migration")
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Meta.data_dir))
+	var f := FileAccess.open(Meta.LEGACY_SAVE_PATH, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"crystals": 777, "volume": 0.3, "language": "en", "runs": 4}))
+	f = null
+	Meta._migrate_to_users()
+	Meta.load_settings()
+	Meta.use_slot(0)
+	var ok: bool = FileAccess.file_exists(Meta.slot_path(0)) and not FileAccess.file_exists(Meta.LEGACY_SAVE_PATH) \
+		and FileAccess.file_exists(Meta.LEGACY_BACKUP_PATH) and Meta.crystals == 777 and Meta.runs == 4 \
+		and is_equal_approx(Meta.volume, 0.3) and Meta.profile_name == "" and SaveSlots.needs_name(0) \
+		and SaveSlots.slot_name(0) == Loc.t("User %d") % 1 and SaveSlots.slot_name(1) == Loc.t("New User")
+	if not ok:
+		bad.append("old save -> User 1: crystals %d runs %d volume %.2f name '%s'" % [Meta.crystals, Meta.runs, Meta.volume, Meta.profile_name])
+	Meta._remove_dir(Meta.data_dir)
+	Meta.data_dir = keep_dir
+	Meta.load_settings()
+	Meta.use_slot(keep_slot)
+
+
 ## Toys and the Collection app: an old save's relics (including the pre-rename "phoenix") load
 ## as toys with their copies; the desktop icon opens the window; each case holds its tier's
 ## toys with the right copy counts; focusing a toy fills the detail panel; E / Q switch cases;
@@ -1383,7 +1455,7 @@ func _check_pc() -> void:
 func _check_collection(desk, bad: PackedStringArray, esc: InputEventAction) -> void:
 	const CollectionWindow = preload("res://scripts/ui/pc/collection/collection_window.gd")
 	# An old save: relic ids and copy counts, as saves held them before toys
-	var path := ProjectSettings.globalize_path(Meta.SAVE_PATH)
+	var path := ProjectSettings.globalize_path(Meta.save_path)
 	var f := FileAccess.open(path, FileAccess.READ)
 	var data = JSON.parse_string(f.get_as_text()) if f else {}
 	if f:

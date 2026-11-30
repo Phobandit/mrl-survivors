@@ -43,7 +43,8 @@
 					"zh_CN": "看吧，很简单。对了，你玩过 MRL-Survivors 了吗？大家都玩上瘾了。"}}},
 				{"delay": 2.0, "message": {"thread": "dm_yukiko", "author": "yukiko", "text": {
 					"en": "Close this window and double-click MRL-Survivors on the desktop. Go see how long you can survive!",
-					"zh_CN": "关掉这个窗口，双击桌面上的 MRL-Survivors。去看看你能撑多久吧！"}}}
+					"zh_CN": "关掉这个窗口，双击桌面上的 MRL-Survivors。去看看你能撑多久吧！"}}},
+				{"delay": 0.4, "tutorial": "story_done"}
 			]
 		},
 		{
@@ -70,7 +71,8 @@
 			"steps": [
 				{"delay": 1.0, "message": {"thread": "dm_abby", "author": "abby", "text": {
 					"en": "Close Parley, open The Royal Parlor and go to the Mystery Boxes tab. Open the Common Mystery Box x10!",
-					"zh_CN": "关掉 Parley，打开皇家会客厅，进入盲盒页面，开一次普通盲盒十连！"}}}
+					"zh_CN": "关掉 Parley，打开皇家会客厅，进入盲盒页面，开一次普通盲盒十连！"}}},
+				{"delay": 0.4, "tutorial": "story_done"}
 			]
 		},
 		{
