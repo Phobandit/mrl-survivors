@@ -15,7 +15,10 @@ const ENEMY_HP_SCALE := 0.7
 # --- Gacha tuning -----------------------------------------------------------
 const RARITY_NAMES := ["R", "SR", "SSR"]
 const MAX_COPIES := 6         # heroes: first copy + 5 rank-ups
-const MAX_RELIC_COPIES := 30  # relics stack much further, for long-term scaling
+const MAX_RELIC_COPIES := 30  # toys (relics) stack much further, for long-term scaling
+# Toy tiers by rarity: R = small merch, SR = figures, SSR = large dolls (var: translated by Loc)
+var TOY_TIER_NAMES := ["Merch", "Figure", "Doll"]
+var TOY_TIER_PLURALS := ["Merch", "Figures", "Dolls"]
 
 
 var _sprite_cache := {}
@@ -40,7 +43,7 @@ const HERO_RANK_BONUS := 0.06  # +HP and +damage per extra copy of a hero
 var RARITY_COLORS := [Color("8fb3d9"), Color("c08cff"), Color("ffc94d")]
 
 # Currencies. Crystals are the basic currency (both Common banners share them); every
-# higher banner has its own: Sigils for hero banners, Keys for relic banners, Ingots for
+# higher banner has its own: Sigils for hero banners, Keys for Mystery Boxes (toys), Ingots for
 # equipment banners.
 const CURRENCY_ORDER := ["crystals", "silver_sigil", "gold_sigil", "silver_key", "gold_key", "silver_ingot", "gold_ingot"]
 # Materials: the town-upgrade resource, made by the Workshop. Rename it here (the id stays).
@@ -70,9 +73,10 @@ const VICTORY_TOKENS := {"gold_sigil": 1, "gold_key": 1, "gold_ingot": 1}
 const BANNER_ORDER := {"hero": ["hero_common", "hero_rare", "hero_legend"], "relic": ["relic_common", "relic_rare", "relic_legend"],
 	"equipment": ["equip_common", "equip_rare", "equip_legend"]}
 const BANNER_CATEGORIES := ["hero", "relic", "equipment"]  # Summon screen tabs; equipment has no Starlight meter
-# Relics are switched off for now: no Relic Banners, no Armory Relics tab and no relic bonuses
-# in runs. Owned relics stay in the save, so setting this back to true restores everything.
-const RELICS_ENABLED := false
+# Toys (internally still "relics": the pool, RELICS, Meta.relics and the save keep that name).
+# false switches them off: no Mystery Boxes, no Collection toys and no toy bonuses in runs.
+# Owned toys stay in the save, so setting this back to true restores everything.
+const RELICS_ENABLED := true
 
 
 ## Whether runs drop this currency: Keys only pay for relic banners, so they stop dropping
@@ -94,15 +98,16 @@ var BANNERS := {
 	"hero_legend": {"name": "Legendary Hero Banner", "pool": "hero", "tier": 2, "currency": "gold_sigil", "cost": 1, "cost10": 9,
 		"rates": [0.10, 0.55, 0.35], "guarantee10": 2,
 		"desc": "The best SSR hero odds. Every 10x summon holds at least one SSR hero."},
-	"relic_common": {"name": "Common Relic Banner", "pool": "relic", "tier": 0, "currency": "crystals", "cost": 100, "cost10": 900,
+	# Toys: the "relic" pool's banners are Mystery Boxes (Merch R, Figures SR, Dolls SSR)
+	"relic_common": {"name": "Common Mystery Box", "pool": "relic", "tier": 0, "currency": "crystals", "cost": 100, "cost10": 900,
 		"rates": [0.80, 0.17, 0.03], "guarantee10": 1,
-		"desc": "Any relic. Paid with crystals, which it shares with the other Common banners."},
-	"relic_rare": {"name": "Rare Relic Banner", "pool": "relic", "tier": 1, "currency": "silver_key", "cost": 1, "cost10": 9,
+		"desc": "Any toy. Paid with crystals, which it shares with the other Common banners."},
+	"relic_rare": {"name": "Rare Mystery Box", "pool": "relic", "tier": 1, "currency": "silver_key", "cost": 1, "cost10": 9,
 		"rates": [0.45, 0.47, 0.08], "guarantee10": 1,
-		"desc": "Nearly half of all summons are SR relics, and SSR odds are almost triple."},
-	"relic_legend": {"name": "Legendary Relic Banner", "pool": "relic", "tier": 2, "currency": "gold_key", "cost": 1, "cost10": 9,
+		"desc": "Nearly half of all boxes hold a figure, and doll odds are almost triple."},
+	"relic_legend": {"name": "Legendary Mystery Box", "pool": "relic", "tier": 2, "currency": "gold_key", "cost": 1, "cost10": 9,
 		"rates": [0.10, 0.55, 0.35], "guarantee10": 2,
-		"desc": "The best SSR relic odds. Every 10x summon holds at least one SSR relic."},
+		"desc": "The best odds for a large doll. Every 10x opening holds at least one doll."},
 	# Equipment: the slot is uniform at random, then the item's affixes roll (roll_equipment).
 	"equip_common": {"name": "Common Equipment Banner", "pool": "equipment", "tier": 0, "currency": "crystals", "cost": 100, "cost10": 900,
 		"rates": [0.80, 0.17, 0.03], "guarantee10": 1,
@@ -124,7 +129,7 @@ const STARLIGHT_MAX := 100
 const STARLIGHT_FILL := [4, 10, 25]  # R, SR, SSR duplicates
 var STARLIGHT := {
 	"hero": {"name": "Starlight Hero Banner", "desc": "One free summon that is always an SSR hero you haven't maxed: a new one or another copy."},
-	"relic": {"name": "Starlight Relic Banner", "desc": "One free summon that is always an SSR relic you haven't maxed: a new one or another copy."},
+	"relic": {"name": "Starlight Mystery Box", "desc": "One free box that always holds a doll you haven't maxed: a new one or another copy."},
 }
 var STARLIGHT_COLOR := Color("ffd36b")
 var BANNER_TIER_COLORS := [Color("5a7bb5"), Color("8e44c9"), Color("d4a017")]
@@ -454,39 +459,92 @@ func clean_equipment_item(raw) -> Dictionary:
 		"unique": unique, "locked": bool(raw.get("locked", false))}
 
 
-# --- Relics (gacha, permanent passive bonuses) --------------------------------
-# "base" applies once when owned, "per" applies per copy.
+# --- Toys (gacha, permanent passive bonuses; internally "relics") -------------------
+# Collectible anime toys from the Mystery Boxes. The tier follows the rarity: R = small merch,
+# SR = figures, SSR = large dolls (TOY_TIER_NAMES). "base" applies once when owned, "per" applies
+# per copy. The ids are the old relic ids, so saves load unchanged; only the names, text and art
+# are the toys'. "look" drives the drawn art (toy_art.gd): hair / eyes / outfit / accent colors,
+# "extra" features (ears, horns, wings...) and "prop" (a small object drawn with the toy); merch
+# also names its "item" form (stand, plush, pin, strap, keychain, badge).
 var RELICS := {
-	"iron_charm": {"name": "Iron Charm", "rarity": 0, "base": {}, "per": {"max_hp_pct": 0.05}, "desc": "A plain charm of cold iron that blunts the worst of every bite."},
-	"feather": {"name": "Feather Anklet", "rarity": 0, "base": {}, "per": {"speed_pct": 0.03}, "desc": "Light as air, it keeps your stride quick."},
-	"coin": {"name": "Lucky Coin", "rarity": 0, "base": {}, "per": {"crystal_pct": 0.06}, "desc": "Lands crystal-side up more often than it should."},
-	"whetstone": {"name": "Whetstone", "rarity": 1, "base": {}, "per": {"might_pct": 0.06}, "desc": "Every edge cuts a little deeper."},
-	"lodestone": {"name": "Lodestone", "rarity": 1, "base": {}, "per": {"magnet_pct": 0.15}, "desc": "Draws scattered treasure toward whoever carries it."},
-	"lens": {"name": "Scholar's Lens", "rarity": 1, "base": {}, "per": {"xp_pct": 0.06}, "desc": "Reveals the lesson hidden in every fight."},
-	"hourglass": {"name": "Hourglass", "rarity": 2, "base": {}, "per": {"attack_speed": 0.06}, "desc": "Steals a sliver of time back for every weapon."},
-	"ember_heart": {"name": "Ember Heart", "rarity": 2, "base": {"kill_blast": 0.05}, "per": {"kill_blast": 0.01}, "desc": "Still beating, still burning. Slain enemies may explode, dealing 30% of their max HP to everything around them."},
-	# Relics for the stats added with generic traits (crits, projectile speed, flat damage...).
-	# Per-copy values are sized for the 30-copy limit.
-	"buckle": {"name": "Iron Buckle", "rarity": 0, "base": {}, "per": {"armor": 0.25}, "desc": "Cinch it tight and blows glance off."},
-	"fletching": {"name": "Swift Fletching", "rarity": 0, "base": {}, "per": {"proj_speed_pct": 0.03}, "desc": "Feathers that teach every missile to hurry."},
-	"prism": {"name": "Prism Shard", "rarity": 0, "base": {}, "per": {"area_pct": 0.02}, "desc": "Bends your power wider than it should reach."},
-	"geode": {"name": "Prospector's Geode", "rarity": 1, "base": {}, "per": {"crystal_pct": 5.0 / 30.0}, "desc": "Crack it open and it is always fuller than before. +500% crystals at 30 copies."},
-	"monocle": {"name": "Hawk's Monocle", "rarity": 1, "base": {}, "per": {"crit_chance": 0.01}, "desc": "Finds the weak spot before you do."},
-	"fang": {"name": "Serrated Fang", "rarity": 1, "base": {}, "per": {"crit_damage": 0.05}, "desc": "When it bites, it bites deep."},
-	"knuckles": {"name": "Brass Knuckles", "rarity": 1, "base": {}, "per": {"flat_damage": 0.3}, "desc": "A little extra behind every single hit."},
-	"twin_moons": {"name": "Twin Moon Pendant", "rarity": 2, "base": {"amount": 1}, "per": {"proj_speed_pct": 0.02}, "desc": "Two moons, two shots: every weapon fires one more projectile."},
-	"dragon_eye": {"name": "Dragon's Eye", "rarity": 2, "base": {"crit_damage": 0.25}, "per": {"crit_chance": 0.01, "crit_damage": 0.03}, "desc": "A cold, slit-pupiled gem that sees every opening."},
-	# Relics for burn / poison / bleed traits: per kind, an SR for its chance, an SR for its
-	# damage, and an SSR with both plus a once-owned effect of its own.
-	"tinderbox": {"name": "Tinderbox", "rarity": 1, "base": {}, "per": {"burn_chance": 0.01}, "desc": "Every spark finds something to catch. Burn traits take hold more often."},
-	"ember_coal": {"name": "Ember Coal", "rarity": 1, "base": {}, "per": {"burn_damage_pct": 0.04}, "desc": "It never cools, and neither does anything it touches. Burns deal more damage."},
-	"ember_brazier": {"name": "Ember Brazier", "rarity": 2, "base": {"burn_chance": 0.05, "burn_damage_pct": 0.20, "burn_spread": 0.25}, "per": {"burn_chance": 0.01, "burn_damage_pct": 0.03}, "desc": "A brazier that has burned since before the meadow. Its flames leap from foe to foe."},
-	"viper_gland": {"name": "Viper Gland", "rarity": 1, "base": {}, "per": {"poison_chance": 0.01}, "desc": "Still full of venom. Poison traits take hold more often."},
-	"witch_vial": {"name": "Witch's Vial", "rarity": 1, "base": {}, "per": {"poison_damage_pct": 0.04}, "desc": "A few drops and every wound festers. Poisons deal more damage."},
-	"plague_censer": {"name": "Plague Censer", "rarity": 2, "base": {"poison_chance": 0.05, "poison_damage_pct": 0.20, "poison_cloud": 1}, "per": {"poison_chance": 0.01, "poison_damage_pct": 0.03}, "desc": "Its smoke never quite clears. The dying exhale it."},
-	"barbed_hook": {"name": "Barbed Hook", "rarity": 1, "base": {}, "per": {"bleed_chance": 0.01}, "desc": "Goes in easy, comes out hard. Bleed traits take hold more often."},
-	"bloodstone": {"name": "Bloodstone", "rarity": 1, "base": {}, "per": {"bleed_damage_pct": 0.04}, "desc": "It drinks a little from every wound. Bleeds deal more damage."},
-	"crimson_chalice": {"name": "Crimson Chalice", "rarity": 2, "base": {"bleed_chance": 0.05, "bleed_damage_pct": 0.20, "bleed_burst": 1}, "per": {"bleed_chance": 0.01, "bleed_damage_pct": 0.03}, "desc": "Filled to the brim, and never by wine. What bleeds out, bursts."},
+	"iron_charm": {"name": "Guardian Gwen Acrylic Stand", "rarity": 0, "base": {}, "per": {"max_hp_pct": 0.05},
+		"desc": "A chibi knight raising her shield, printed on clear acrylic. Stand her up and blows hurt a little less.",
+		"look": {"item": "stand", "hair": "c9a66b", "eyes": "4f7fd9", "outfit": "8d96a5", "accent": "dfe4ec", "prop": "shield"}},
+	"feather": {"name": "Hopi the Harpy Plush Keychain", "rarity": 0, "base": {}, "per": {"speed_pct": 0.03},
+		"desc": "A round plush harpy with soft feather wings. Clip her on and your stride feels lighter.",
+		"look": {"item": "plush", "hair": "8fd4ff", "eyes": "2a6fb0", "outfit": "e6f2ff", "accent": "7fc4f0", "extra": "wings_feather"}},
+	"coin": {"name": "Kohana Lucky Cat Pin", "rarity": 0, "base": {}, "per": {"crystal_pct": 0.06},
+		"desc": "An enamel pin of a cat-eared girl waving a gold coin. Crystals seem to find their way to whoever wears it.",
+		"look": {"item": "pin", "hair": "f2ead8", "eyes": "e0a82e", "outfit": "d9463a", "accent": "e0a82e", "extra": "ears_cat", "prop": "coin"}},
+	"whetstone": {"name": "Kiri the Whetblade", "rarity": 1, "base": {}, "per": {"might_pct": 0.06},
+		"desc": "A swordswoman caught mid-draw on a slab of whetstone. Every edge cuts a little deeper.",
+		"look": {"hair": "2a2f45", "eyes": "9fb3ff", "outfit": "5a6fb0", "accent": "e4ecf5", "prop": "sword"}},
+	"lodestone": {"name": "Magna", "rarity": 1, "base": {}, "per": {"magnet_pct": 0.15},
+		"desc": "A grease-smudged mechanic hefting a horseshoe magnet twice her size. Scattered treasure drifts toward you.",
+		"look": {"hair": "e0833a", "eyes": "5a4030", "outfit": "3a6fb0", "accent": "d9463a", "prop": "magnet"}},
+	"lens": {"name": "Sage Nori", "rarity": 1, "base": {}, "per": {"xp_pct": 0.06},
+		"desc": "A bookish girl in round glasses, peering through her magnifying glass from a stack of books. Every fight teaches more.",
+		"look": {"hair": "6b4a8a", "eyes": "8a5ab0", "outfit": "3d6b5c", "accent": "e0c27a", "extra": "glasses", "prop": "lens"}},
+	"hourglass": {"name": "Chronelle, the Clockwork Maiden", "rarity": 2, "base": {}, "per": {"attack_speed": 0.06},
+		"desc": "A silver-haired doll in a navy maid dress, with hourglass hairpins and a pocket watch on a chain. She steals a sliver of time back for every weapon.",
+		"look": {"hair": "dfe4ec", "eyes": "4f9fe0", "outfit": "2a3560", "accent": "e0a82e", "prop": "hourglass"}},
+	"ember_heart": {"name": "Ignis, Blaze Heart", "rarity": 2, "base": {"kill_blast": 0.05}, "per": {"kill_blast": 0.01},
+		"desc": "A magical-girl doll in red and gold, with flame-tipped twin tails and a burning heart wand. Slain enemies may explode, dealing 30% of their max HP to everything around them.",
+		"look": {"hair": "ff6a3d", "eyes": "ffd36b", "outfit": "c0262e", "accent": "ffd36b", "extra": "twintails", "prop": "heart_wand"}},
+	"buckle": {"name": "Bastion Bea Rubber Strap", "rarity": 0, "base": {}, "per": {"armor": 0.25},
+		"desc": "A rubber strap of a chibi girl in plate armor and a big buckled belt. Blows glance off.",
+		"look": {"item": "strap", "hair": "7a5a3a", "eyes": "6fa05a", "outfit": "aab3c2", "accent": "7a5a3a", "prop": "buckle"}},
+	"fletching": {"name": "Archer Aria Keychain", "rarity": 0, "base": {}, "per": {"proj_speed_pct": 0.03},
+		"desc": "A metal keychain of a chibi archer loosing an arrow. Every missile hurries.",
+		"look": {"item": "keychain", "hair": "6fc48a", "eyes": "3a7a4a", "outfit": "c9a15a", "accent": "7fd4ff", "prop": "arrow"}},
+	"prism": {"name": "Spectra Can Badge", "rarity": 0, "base": {}, "per": {"area_pct": 0.02},
+		"desc": "A round can badge of a rainbow-haired idol mid-song. Your power reaches a little wider.",
+		"look": {"item": "badge", "hair": "rainbow", "eyes": "ff8ee6", "outfit": "ffffff", "accent": "7fd4ff", "prop": "star"}},
+	"geode": {"name": "Garnet the Gem Miner", "rarity": 1, "base": {}, "per": {"crystal_pct": 5.0 / 30.0},
+		"desc": "A miner girl with a helmet lamp, sitting on a cracked-open geode full of pink crystals. +500% crystals at 30 copies.",
+		"look": {"hair": "8a3a3a", "eyes": "ff8ee6", "outfit": "a0784a", "accent": "ffd36b", "extra": "helmet", "prop": "geode"}},
+	"monocle": {"name": "Detective Hana", "rarity": 1, "base": {}, "per": {"crit_chance": 0.01},
+		"desc": "A detective in a caped coat, peering through a gold monocle. She finds the weak spot before you do.",
+		"look": {"hair": "d9a066", "eyes": "4a8a5a", "outfit": "8a6a4a", "accent": "e0c27a", "extra": "cape", "prop": "monocle"}},
+	"fang": {"name": "Fenna the Wolf Girl", "rarity": 1, "base": {}, "per": {"crit_damage": 0.05},
+		"desc": "A wolf-eared girl crouched low with a fanged grin. When she bites, she bites deep.",
+		"look": {"hair": "8a8f9e", "eyes": "ffd36b", "outfit": "3a3f52", "accent": "f2ead8", "extra": "ears_wolf"}},
+	"knuckles": {"name": "Brawler Rin", "rarity": 1, "base": {}, "per": {"flat_damage": 0.3},
+		"desc": "A street fighter in a bomber jacket, brass knuckles raised. A little extra behind every hit.",
+		"look": {"hair": "2a2224", "eyes": "d9463a", "outfit": "4a5a3a", "accent": "e0b04a", "prop": "knuckles"}},
+	"twin_moons": {"name": "Luna & Selene, Twin Moon Set", "rarity": 2, "base": {"amount": 1}, "per": {"proj_speed_pct": 0.02},
+		"desc": "Twin-sister dolls holding hands, one silver and one indigo, each in a crescent tiara. Every weapon fires one more projectile.",
+		"look": {"hair": "e8e2ff", "hair2": "4a3a9a", "eyes": "8f74e8", "outfit": "e8e2ff", "accent": "c9a15a", "extra": "twins", "prop": "moon"}},
+	"dragon_eye": {"name": "Ryuka of the Dragon Eye", "rarity": 2, "base": {"crit_damage": 0.25}, "per": {"crit_chance": 0.01, "crit_damage": 0.03},
+		"desc": "A dragon-girl doll with small horns and a tail, gold slit-pupil eyes and jade robes. She sees every opening.",
+		"look": {"hair": "1f4a36", "eyes": "ffcf5a", "outfit": "2f8f6a", "accent": "ffcf5a", "extra": "horns", "prop": "dragon_eye"}},
+	"tinderbox": {"name": "Hinoko the Spark Fairy", "rarity": 1, "base": {}, "per": {"burn_chance": 0.01},
+		"desc": "A tiny fairy with flame wings, perched on an open tinderbox. Burn traits take hold more often.",
+		"look": {"hair": "ffb347", "eyes": "ff6a3d", "outfit": "ff7a3d", "accent": "ffe08a", "extra": "wings_flame", "prop": "tinderbox"}},
+	"ember_coal": {"name": "Cinder the Coal Golem", "rarity": 1, "base": {}, "per": {"burn_damage_pct": 0.04},
+		"desc": "A round little coal golem with glowing cracks and a happy face. Burns deal more damage.",
+		"look": {"hair": "2a2224", "eyes": "ffb347", "outfit": "2a2224", "accent": "ff7a3d", "extra": "golem"}},
+	"ember_brazier": {"name": "Pyra, Brazier Shrine Maiden", "rarity": 2, "base": {"burn_chance": 0.05, "burn_damage_pct": 0.20, "burn_spread": 0.25}, "per": {"burn_chance": 0.01, "burn_damage_pct": 0.03},
+		"desc": "A shrine-maiden doll in white and red, holding a small gold brazier of flame. Burns leap from foe to foe.",
+		"look": {"hair": "2a2224", "eyes": "d9463a", "outfit": "f2ead8", "accent": "c0262e", "prop": "brazier"}},
+	"viper_gland": {"name": "Vipa, Naga Princess", "rarity": 1, "base": {}, "per": {"poison_chance": 0.01},
+		"desc": "A naga girl coiled on green scales, wearing a small tiara. Poison traits take hold more often.",
+		"look": {"hair": "2f8f4a", "eyes": "ffe066", "outfit": "4fd17a", "accent": "e0b04a", "extra": "naga"}},
+	"witch_vial": {"name": "Bella the Apprentice Witch", "rarity": 1, "base": {}, "per": {"poison_damage_pct": 0.04},
+		"desc": "A witch in an oversized hat, holding up a bubbling green vial. Poisons deal more damage.",
+		"look": {"hair": "8a5ab0", "eyes": "6fd14f", "outfit": "3a2a5a", "accent": "6fd14f", "extra": "witch_hat", "prop": "vial"}},
+	"plague_censer": {"name": "Miasma Mina", "rarity": 2, "base": {"poison_chance": 0.05, "poison_damage_pct": 0.20, "poison_cloud": 1}, "per": {"poison_chance": 0.01, "poison_damage_pct": 0.03},
+		"desc": "A gothic doll in a beaked hood, swinging a brass censer of green smoke. Poisoned enemies near death release a drifting cloud.",
+		"look": {"hair": "2a2a35", "eyes": "9fd06b", "outfit": "2a2a35", "accent": "c9a15a", "extra": "beak_hood", "prop": "censer"}},
+	"barbed_hook": {"name": "Corsair Marina", "rarity": 1, "base": {}, "per": {"bleed_chance": 0.01},
+		"desc": "A pirate girl with a hook and a tricorn hat, standing on a barrel. Bleed traits take hold more often.",
+		"look": {"hair": "3a6fd8", "eyes": "2a3a6a", "outfit": "8a2a2a", "accent": "c8d0dc", "extra": "tricorn", "prop": "hook"}},
+	"bloodstone": {"name": "Ruby the Bat Girl", "rarity": 1, "base": {}, "per": {"bleed_damage_pct": 0.04},
+		"desc": "A bat-winged girl hugging a dark stone flecked with red. Bleeds deal more damage.",
+		"look": {"hair": "3a2a4a", "eyes": "d8434e", "outfit": "5a2a3a", "accent": "d8434e", "extra": "wings_bat", "prop": "bloodstone"}},
+	"crimson_chalice": {"name": "Countess Rouge", "rarity": 2, "base": {"bleed_chance": 0.05, "bleed_damage_pct": 0.20, "bleed_burst": 1}, "per": {"bleed_chance": 0.01, "bleed_damage_pct": 0.03},
+		"desc": "A vampire noble doll in a crimson ballgown, raising a gold chalice. What bleeds out, bursts.",
+		"look": {"hair": "f2ead8", "eyes": "d8434e", "outfit": "8a1a2a", "accent": "d4a017", "extra": "fangs", "prop": "chalice"}},
 }
 
 # --- Weapons (in-run) ---------------------------------------------------------
@@ -747,13 +805,13 @@ const BASE_UPGRADE_COST := [120, 300]
 var BASE_BUILDINGS := {
 	"armory": {"name": "Armory", "color": Color("d9614c"), "x": 0.12, "row": 1, "screen": "armory",
 		"blurb": "Racks of guns and a forge that never cools.",
-		"future": "Your relics, weapons and equipment." if RELICS_ENABLED else "Your weapons and equipment.", "upgrade_cost": BASE_UPGRADE_COST},
+		"future": "Your weapons and equipment. (Toys live in the PC's Collection app.)", "upgrade_cost": BASE_UPGRADE_COST},
 	"barracks": {"name": "Barracks", "color": Color("5f9de0"), "x": 0.31, "row": 0, "screen": "barracks",
 		"blurb": "Bunks and a training yard for your heroes.",
 		"future": "Your heroes, and who fights next.", "upgrade_cost": BASE_UPGRADE_COST},
 	"parlor": {"name": "The Royal Parlor", "color": Color("a77bf0"), "x": 0.50, "row": 0, "screen": "gacha",
 		"blurb": "A columned mansion where royal guests are received.",
-		"future": "Summoning heroes, relics and equipment." if RELICS_ENABLED else "Summoning heroes and equipment.", "upgrade_cost": BASE_UPGRADE_COST},
+		"future": "Summoning heroes and equipment, and opening Mystery Boxes of toys." if RELICS_ENABLED else "Summoning heroes and equipment.", "upgrade_cost": BASE_UPGRADE_COST},
 	"workshop": {"name": "Workshop", "color": Color("e3a845"), "x": 0.69, "row": 0, "screen": "",
 		"blurb": "Gears, smoke and half-built contraptions.",
 		"future": "Turns crystals into Materials between runs, and builds tools you can use during runs.", "upgrade_cost": BASE_UPGRADE_COST},
@@ -1083,7 +1141,12 @@ var STAGES := {
 		"name": "Moonlit Meadow", "number": 1, "unlock": "",
 		"desc": "Grassland under a pale moon. The Gloomwarden waits at 10:00.",
 		"boss": "gloomwarden", "enemies": ["slime", "bat", "skeleton", "brute", "wraith"],
-		"hp_mult": 1.0, "hp_growth": 150.0, "spawn_mult": 1.0, "damage_mult": 1.0,
+		# Balance pass (tests/balance_sim): weaker, more numerous enemies whose hits double
+		# every 4 minutes, plus a health surge from 4:30, so flat armor and regen from gear pay
+		# off and a fresh save rarely sees 6:00 (about 1 in 4), while a full R set with ~25 toys
+		# clears about two runs in three.
+		"hp_mult": 1.0, "hp_growth": 150.0, "spawn_mult": 1.35, "damage_mult": 0.72,
+		"damage_growth": 240.0, "hp_surge_start": 270.0, "hp_surge_growth": 35.0,
 		"elite_interval": 60.0, "swarm_interval": 45.0,
 		"reward_mult": 1.0, "victory_tokens": {"gold_sigil": 1, "gold_key": 1, "gold_ingot": 1},
 		"ground": Color("17211d"), "grid": Color(1, 1, 1, 0.035), "decor": "meadow", "accent": Color("8fb3d9"),

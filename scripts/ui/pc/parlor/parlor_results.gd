@@ -1,7 +1,7 @@
 extends VBoxContainer
 ## Royal Parlor summon results: a card per result (rarity frame, NEW / rank / maxed state),
 ## revealed one by one, then the Starlight gained, Done (back to the tab) and Summon again.
-## Hover a card for details (equipment affixes, relic effects).
+## Hover a card for details (equipment affixes, toy effects).
 
 const PS = preload("res://scripts/ui/pc/parlor/parlor_style.gd")
 const UI = preload("res://scripts/ui/ui.gd")
@@ -24,7 +24,7 @@ func _ready() -> void:
 	var title: String = GameData.STARLIGHT[pool]["name"] if banner_id == "starlight" else GameData.BANNERS[banner_id]["name"]
 	var head := UI.vbox(2)
 	add_child(head)
-	head.add_child(UI.label("%s  ·  %s" % [title, Loc.t("%dx summon") % results.size()], 12, Color("c8c1ea"), HORIZONTAL_ALIGNMENT_CENTER))
+	head.add_child(UI.label("%s  ·  %s" % [title, (Loc.t("%dx opening") if pool == "relic" else Loc.t("%dx summon")) % results.size()], 12, Color("c8c1ea"), HORIZONTAL_ALIGNMENT_CENTER))
 	var tally := [0, 0, 0]
 	for r in results:
 		tally[int(r["rarity"])] += 1
@@ -67,7 +67,7 @@ func _ready() -> void:
 	bar.add_child(done)
 	if banner_id != "starlight":
 		var b: Dictionary = GameData.BANNERS[banner_id]
-		var again := PS.pull_button(Loc.t("Summon x%d again") % count, GameData.currency_text(b["currency"], b["cost10"] if count == 10 else b["cost"]), Color("b0852b") if count == 10 else Color("3a6fd8"), 240)
+		var again := PS.pull_button(Loc.t(PS.pull_verb(pool) + " x%d again") % count, GameData.currency_text(b["currency"], b["cost10"] if count == 10 else b["cost"]), Color("b0852b") if count == 10 else Color("3a6fd8"), 240)
 		again.disabled = not Meta.can_pull(banner_id, count)
 		again.pressed.connect(func(): win.summon(banner_id, count))
 		bar.add_child(again)
@@ -121,12 +121,14 @@ func _card(r: Dictionary) -> PanelContainer:
 			pic = EquipIcon.new()
 			pic.show_item(r["item"])
 			card.tooltip_text = _item_tooltip(r["item"])
-	pic.custom_minimum_size = Vector2(0, 76)
+	pic.custom_minimum_size = Vector2(0, 92 if r["kind"] == "relic" else 76)  # toys need room for their art
 	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(pic)
-	var n := UI.label(win.result_name(r), 14, PS.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
+	# Toy names run long ("Chronelle, the Clockwork Maiden"): up to two lines, then "..."
+	var n := UI.wrap_label(win.result_name(r), 13, PS.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	n.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	n.clip_text = true
+	n.max_lines_visible = 2
+	n.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	n.custom_minimum_size.x = 134
 	v.add_child(n)
 	var status := _status(r)

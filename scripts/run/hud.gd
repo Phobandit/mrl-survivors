@@ -1038,9 +1038,10 @@ func show_end(victory: bool, reward: int) -> void:
 	var wallet := UI.wallet(15)
 	wallet.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(wallet)
-	var back := UI.button("Return to Desktop", 20, Color("3a6fd8"))
+	# Victory, death or Abandon Run: back to the pre-run screen, ready for the next run
+	var back := UI.button("Back to Start Run", 20, Color("3a6fd8"))
 	back.custom_minimum_size.x = 340
-	back.pressed.connect(func(): world.main.show_pc("desktop"))
+	back.pressed.connect(func(): world.main.show_run_setup())
 	v.add_child(back)
 	back.call_deferred("grab_focus")
 

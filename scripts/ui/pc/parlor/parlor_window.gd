@@ -21,7 +21,7 @@ const TABS := [
 	{"id": "featured", "name": "Featured", "glyph": "*"},
 	{"id": "hero", "name": "Hero Summons", "glyph": "H", "pool": "hero"},
 	{"id": "equipment", "name": "Equipment Summons", "glyph": "E", "pool": "equipment"},
-	{"id": "relic", "name": "Relic Summons", "glyph": "R", "pool": "relic"},
+	{"id": "relic", "name": "Mystery Boxes", "glyph": "M", "pool": "relic"},
 	{"id": "shop", "name": "Shop", "glyph": "$", "divider": true},
 	{"id": "rates", "name": "Rates & History", "glyph": "%", "divider": true},
 ]
@@ -254,11 +254,12 @@ func banner_detail(banner_id: String, pool: String) -> VBoxContainer:
 	var buttons := UI.hbox(10)
 	v.add_child(buttons)
 	var cur: String = b["currency"]
-	var p1 := PS.pull_button(Loc.t("Summon x1"), GameData.currency_text(cur, b["cost"]), Color("3a6fd8"))
+	var verb := PS.pull_verb(b["pool"])
+	var p1 := PS.pull_button(Loc.t(verb + " x1"), GameData.currency_text(cur, b["cost"]), Color("3a6fd8"))
 	p1.disabled = not Meta.can_pull(banner_id, 1)
 	p1.pressed.connect(func(): summon(banner_id, 1))
 	buttons.add_child(p1)
-	var p10 := PS.pull_button(Loc.t("Summon x10"), GameData.currency_text(cur, b["cost10"]), Color("b0852b"))
+	var p10 := PS.pull_button(Loc.t(verb + " x10"), GameData.currency_text(cur, b["cost10"]), Color("b0852b"))
 	p10.disabled = not Meta.can_pull(banner_id, 10)
 	p10.pressed.connect(func(): summon(banner_id, 10))
 	buttons.add_child(p10)
@@ -304,7 +305,7 @@ func _record(banner_id: String, pool: String, res: Array) -> void:
 		history.resize(HISTORY_MAX)
 
 
-## A summon result's display name (hero, relic or rolled item).
+## A summon result's display name (hero, toy or rolled item).
 static func result_name(r: Dictionary) -> String:
 	match String(r.get("kind", "")):
 		"hero":

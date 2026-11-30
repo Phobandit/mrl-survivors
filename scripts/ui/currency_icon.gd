@@ -1,5 +1,5 @@
 extends Control
-## Small icon for a currency: a pink crystal, a star sigil (hero banners), a key (relic banners)
+## Small icon for a currency: a pink crystal, a star sigil (hero banners), a key (Mystery Boxes)
 ## or bronze ingots with a cog (Materials, for Haven upgrades).
 ## draw_icon() is static so in-run pickups can draw the same picture.
 

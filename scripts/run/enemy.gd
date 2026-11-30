@@ -63,7 +63,7 @@ func setup(w, id: String, hp_mult: float, is_elite: bool) -> void:
 	var d: Dictionary = GameData.ENEMIES[id]
 	max_hp = float(d["hp"]) * hp_mult
 	speed = d["speed"]
-	damage = float(d["damage"]) * float(w.stage.get("damage_mult", 1.0))
+	damage = float(d["damage"]) * w.damage_scale()
 	radius = d["radius"]
 	xp = d["xp"]
 	color = d["color"]

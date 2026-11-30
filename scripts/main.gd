@@ -120,13 +120,11 @@ func show_barracks(return_to: String = "town") -> void:
 	_swap(b)
 
 
-## Armory: relics, weapons and equipment. tab: "relics", "weapons" or "equipment"; empty opens
-## the first tab (Weapons while relics are off).
+## Armory: weapons and equipment. tab: "weapons" (default) or "equipment". (Toys are in the PC
+## Collection app.)
 func show_armory(tab: String = "") -> void:
 	var a := ArmoryScreen.new()
-	if tab == "" or (tab == "relics" and not GameData.RELICS_ENABLED):
-		tab = "relics" if GameData.RELICS_ENABLED else "weapons"
-	a.tab = tab
+	a.tab = tab if tab in ["weapons", "equipment"] else "weapons"
 	_swap(a)
 
 

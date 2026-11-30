@@ -77,6 +77,9 @@ func _draw() -> void:
 	if app.get("glyph", "") == "house":
 		_draw_house(tile.get_center(), col)
 		return
+	if app.get("glyph", "") == "case":
+		_draw_case(tile.get_center())
+		return
 	var font := get_theme_default_font()
 	var letter: String = Loc.t(app["name"]).substr(0, 1).to_upper()
 	var fs := 34
@@ -101,6 +104,18 @@ func _draw_house(c: Vector2, col: Color) -> void:
 	draw_rect(Rect2(c + Vector2(-4, 5), Vector2(8, 12)), col.darkened(0.35))  # door
 	draw_rect(Rect2(c + Vector2(-11, 1), Vector2(5, 5)), Color("ffd36b"))     # lit windows
 	draw_rect(Rect2(c + Vector2(6, 1), Vector2(5, 5)), Color("ffd36b"))
+
+
+## "case" glyph: a little glass display cabinet with three lit shelves (Collection).
+func _draw_case(c: Vector2) -> void:
+	draw_rect(Rect2(c + Vector2(-16, -20), Vector2(32, 40)), Color("2a1a10"))
+	draw_rect(Rect2(c + Vector2(-13, -17), Vector2(26, 34)), Color("1a1218"))
+	for i in 3:
+		var y := -15.0 + i * 11.0
+		draw_rect(Rect2(c + Vector2(-12, y), Vector2(24, 1.5)), Color("ffd9a0"))  # LED
+		draw_circle(c + Vector2(-5 + i * 5, y + 7), 2.6, [Color("ff8ee6"), Color("ffd36b"), Color("7fd4ff")][i])
+		draw_rect(Rect2(c + Vector2(-13, y + 9.5), Vector2(26, 1)), Color(1, 1, 1, 0.5))  # glass shelf
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-12, -17), c + Vector2(-6, -17), c + Vector2(-12, -5)]), Color(1, 1, 1, 0.18))
 
 
 func _box(bg: Color, border: Color, radius: int = 8, width: int = 1) -> StyleBoxFlat:

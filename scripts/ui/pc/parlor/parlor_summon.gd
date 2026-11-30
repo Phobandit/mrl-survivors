@@ -1,12 +1,12 @@
 extends VBoxContainer
-## Royal Parlor > Hero / Equipment / Relic Summons: the category's banners as a row of cards
-## (plus the Starlight summon for heroes and relics), and the selected banner's detail with
+## Royal Parlor > Hero Summons / Equipment Summons / Mystery Boxes (toys): the category's banners as a row of cards
+## (plus the Starlight summon for heroes and toys), and the selected banner's detail with
 ## its summon buttons. What each banner offers is listed on the right.
 
 const PS = preload("res://scripts/ui/pc/parlor/parlor_style.gd")
 const UI = preload("res://scripts/ui/ui.gd")
-const TITLES := {"hero": "Hero Summons", "equipment": "Equipment Summons", "relic": "Relic Summons"}
-const SUBTITLES := {"hero": "Summon heroes; copies rank them up", "equipment": "Summon gear with rolled stats, shared by every hero", "relic": "Summon relics; every copy adds to its bonus"}
+const TITLES := {"hero": "Hero Summons", "equipment": "Equipment Summons", "relic": "Mystery Boxes"}
+const SUBTITLES := {"hero": "Summon heroes; copies rank them up", "equipment": "Summon gear with rolled stats, shared by every hero", "relic": "Open boxes of anime toys; every copy adds to its bonus"}
 
 var win
 var pool := "hero"
@@ -100,7 +100,7 @@ func _pool_info(banner_id: String) -> VBoxContainer:
 		return v
 	var defs: Dictionary = GameData.HEROES if pool == "hero" else GameData.RELICS
 	var owned: Dictionary = Meta.heroes if pool == "hero" else Meta.relics
-	v.add_child(UI.label(Loc.t("SSR %s") % (Loc.t("heroes") if pool == "hero" else Loc.t("relics")), 14, GameData.RARITY_COLORS[2]))
+	v.add_child(UI.label(Loc.t("SSR %s") % (Loc.t("heroes") if pool == "hero" else Loc.t("dolls")), 14, GameData.RARITY_COLORS[2]))
 	for id in defs:
 		if int(defs[id]["rarity"]) != 2:
 			continue

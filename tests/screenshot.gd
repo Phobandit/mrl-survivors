@@ -46,10 +46,7 @@ func _ready() -> void:
 		"collection":
 			if "records" in args:  # sample records for the selected hero (sandboxed)
 				Meta.hero_stats[Meta.selected_hero] = {"runs": 14, "wins": 3, "play_time": 4870.0, "kills": 9312, "best_kills": 1874, "elite_kills": 41, "boss_kills": 3, "best_level": 34, "best_time": 712.0, "crystals": 1960}
-			if "allrelics" in args:  # own a few copies of every relic (sandboxed), before the Armory builds
-				for rid in GameData.RELICS:
-					Meta.relics[rid] = maxi(int(Meta.relics.get(rid, 0)), 5)
-			main.show_armory()  # relics and weapons now live in the Armory
+			main.show_armory()  # weapons and equipment (toys are in the PC Collection app)
 			if "items" in args:  # equipment tab: items [view <n>] [filter <slot|rarity>] [do_equip] [do_lock] [do_salvage]
 				await get_tree().process_frame
 				main.current._set_tab("equipment")
@@ -75,14 +72,6 @@ func _ready() -> void:
 				if "scrolled" in args:
 					await get_tree().process_frame
 					main.current.detail_scroll.scroll_vertical = 100000
-			if "relics" in args or "allrelics" in args:
-				await get_tree().process_frame
-				main.current._set_tab("relics")
-				var rid := "dragon_eye" if "allrelics" in args else "ember_heart"
-				for a in args:  # an optional relic id picks the one shown
-					if GameData.RELICS.has(a):
-						rid = a
-				main.current._view(rid)
 		"heroes", "barracks", "setup":  # barracks [owned] [records] [view <id>]; setup = pre-run screen
 			if "owned" in args:  # preview with a few heroes unlocked (save is restored after)
 				Meta.heroes["solenne"] = 2
@@ -110,9 +99,9 @@ func _ready() -> void:
 			var SaveSlots = load("res://scripts/ui/pc/save_slot_manager.gd")
 			var page := "login"
 			for a in args:
-				if a in ["boot", "login", "desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates", "parlor_results", "parlor_star"]:
+				if a in ["boot", "login", "desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates", "parlor_results", "parlor_star", "parlor_relic", "parlor_toy_results", "collection", "collection_dolls", "collection_figures", "collection_merch", "collection_detail"]:
 					page = a
-			if page in ["desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates", "parlor_results", "parlor_star"]:
+			if page in ["desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates", "parlor_results", "parlor_star", "parlor_relic", "parlor_toy_results", "collection", "collection_dolls", "collection_figures", "collection_merch", "collection_detail"]:
 				SaveSlots.log_in(1)
 				main.show_pc("desktop")
 			else:
@@ -133,6 +122,28 @@ func _ready() -> void:
 				if page == "daisy_chat":
 					main.current.page.window.close()
 					main.current.page.open_conversation("dm_daisy")
+			if page.begins_with("collection"):  # Collection app: collection (dolls) / _dolls / _figures / _merch / _detail
+				Meta.relics = {}  # a sample collection (sandboxed): most toys owned, a few missing, one maxed
+				var k := 0
+				for rid in GameData.RELICS:
+					if k % 5 != 3:
+						Meta.relics[rid] = [1, 3, 7, 12, 2][k % 5]
+					k += 1
+				Meta.relics["hourglass"] = GameData.MAX_RELIC_COPIES
+				for app in load("res://scripts/ui/pc/pc_apps.gd").APPS:
+					if app["id"] == "collection":
+						main.current.open_app(app)
+				await get_tree().process_frame
+				var cw = main.current.page.window
+				match page:
+					"collection_figures":
+						cw.show_case(1)
+					"collection_merch":
+						cw.show_case(0)
+					"collection_detail":  # Ember Brazier's doll: a once-owned effect in the panel
+						cw.show_case(2)
+						await get_tree().process_frame
+						cw.show_toy("ember_brazier")
 			if page.begins_with("parlor"):  # Royal Parlor app: parlor (Featured) / _hero / _equipment / _shop / _rates / _results / _star
 				for app in load("res://scripts/ui/pc/pc_apps.gd").APPS:
 					if app["id"] == "parlor":
@@ -140,12 +151,16 @@ func _ready() -> void:
 				await get_tree().process_frame
 				var pa = main.current.page.window
 				match page:
-					"parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates":
+					"parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates", "parlor_relic":
 						if page == "parlor_rates":  # a couple of summons for the history list
 							Meta.crystals += 1800
 							pa.summon("hero_common", 10)
 							pa.summon("equip_common", 10)
 						pa.show_tab(page.substr(7))
+					"parlor_toy_results":  # a 10x Legendary Mystery Box
+						seed(5)
+						Meta.tokens["gold_key"] = 9
+						pa.summon("relic_legend", 10)
 					"parlor_results":
 						seed(11)
 						Meta.tokens["gold_sigil"] = 9

@@ -291,8 +291,22 @@ func _pick_type(strongest: bool = false) -> String:
 	return ids[-1]
 
 
+## Enemy health multiplier at this moment. It grows by 100% every "hp_growth" seconds; a stage
+## may add a late surge on top ("hp_surge_start" seconds in, a further 100% every
+## "hp_surge_growth" seconds), so builds that snowball early still meet a wall late in the night.
 func _hp_mult() -> float:
-	return float(stage["hp_mult"]) * (1.0 + time / float(stage["hp_growth"])) * GameData.ENEMY_HP_SCALE
+	var growth := 1.0 + time / float(stage["hp_growth"])
+	var surge := float(stage.get("hp_surge_growth", 0.0))
+	if surge > 0.0:
+		growth += maxf(0.0, time - float(stage.get("hp_surge_start", 0.0))) / surge
+	return float(stage["hp_mult"]) * growth * GameData.ENEMY_HP_SCALE
+
+
+## Enemy damage multiplier at this moment: the stage's damage_mult, growing by 100% every
+## "damage_growth" seconds when the stage sets one (enemies hit harder as the night goes on).
+func damage_scale() -> float:
+	var growth := float(stage.get("damage_growth", 0.0))
+	return float(stage.get("damage_mult", 1.0)) * (1.0 + (time / growth if growth > 0.0 else 0.0))
 
 
 ## Early-run spawn damping: SPAWN_RAMP_START at 0:00, rising linearly to 1.0 at SPAWN_RAMP_TIME.

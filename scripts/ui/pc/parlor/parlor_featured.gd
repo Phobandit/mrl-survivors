@@ -120,7 +120,7 @@ func _banner_tile(id: String) -> Button:
 	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(v)
 	# Short name ("Legendary Equipment"): the full "... Banner" name doesn't fit a third of the row
-	var short := {"hero": "%s Hero", "equipment": "%s Equipment", "relic": "%s Relic"}
+	var short := {"hero": "%s Hero", "equipment": "%s Equipment", "relic": "%s Mystery Box"}
 	var n := UI.label(Loc.t(short[b["pool"]]) % GameData.BANNER_TIER_NAMES[tier], 13, PS.TEXT)
 	n.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	btn.tooltip_text = b["name"]  # the full name on hover

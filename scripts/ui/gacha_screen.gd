@@ -1,6 +1,6 @@
 extends Control
 ## Summon screen, opened from The Royal Parlor in Haven (Back and Esc return there): Heroes,
-## Relics and Equipment categories, each with Common / Rare / Legendary banners. Equipment has
+## Toys (Mystery Boxes) and Equipment categories, each with Common / Rare / Legendary banners. Equipment has
 ## no Starlight meter (every item is its own roll); a full inventory blocks equipment summons.
 ## Higher banners cost rarer currency and lean toward SR and SSR results. Pity is per banner.
 
@@ -31,7 +31,7 @@ var star_bar_label: Label
 var star_status: Label
 var star_pulsing := false
 var pulse_t := 0.0
-# Floating relic details shown beside a hovered / focused relic result card
+# Floating toy details shown beside a hovered / focused toy result card
 var tooltip: PanelContainer
 var tooltip_card: Control
 
@@ -55,14 +55,14 @@ func _ready() -> void:
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(titles)
 	titles.add_child(UI.label("THE ROYAL PARLOR", 34, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 5))
-	titles.add_child(UI.label("Summon heroes, relics and equipment" if GameData.RELICS_ENABLED else "Summon heroes and equipment", 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	titles.add_child(UI.label("Summon heroes and equipment, and open Mystery Boxes" if GameData.RELICS_ENABLED else "Summon heroes and equipment", 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	wallet_slot = UI.hbox()
 	wallet_slot.alignment = BoxContainer.ALIGNMENT_END
 	top.add_child(wallet_slot)
 
 	var tabs := UI.hbox(10)
 	root.add_child(tabs)
-	for c in [["hero", "Hero Banners"], ["relic", "Relic Banners"], ["equipment", "Equipment Banners"]]:
+	for c in [["hero", "Hero Banners"], ["relic", "Mystery Boxes"], ["equipment", "Equipment Banners"]]:
 		if not c[0] in GameData.banner_categories():
 			continue
 		var b := UI.button(c[1], 18, TAB_COLOR)
@@ -343,7 +343,7 @@ func _refresh_collection_info(b: Dictionary, g: int) -> void:
 	for id in defs:
 		if defs[id]["rarity"] == 2:
 			ssr_names.append(defs[id]["name"])
-	info.add_child(UI.label(Loc.t("SSR %s:  %s") % [Loc.t("heroes") if b["pool"] == "hero" else Loc.t("relics"), ", ".join(ssr_names)], 13, UI.MUTED))
+	info.add_child(UI.label(Loc.t("SSR %s:  %s") % [Loc.t("heroes") if b["pool"] == "hero" else Loc.t("dolls"), ", ".join(ssr_names)], 13, UI.MUTED))
 
 
 ## Right panel for the Starlight banner: the meter, what it can give, one free summon.
@@ -351,7 +351,7 @@ func _refresh_starlight() -> void:
 	var s: Dictionary = GameData.STARLIGHT[category]
 	var defs: Dictionary = GameData.HEROES if category == "hero" else GameData.RELICS
 	var store: Dictionary = Meta.heroes if category == "hero" else Meta.relics
-	var plural := Loc.t("heroes") if category == "hero" else Loc.t("relics")
+	var plural := Loc.t("heroes") if category == "hero" else Loc.t("dolls")
 	info.add_child(UI.label(s["name"], 26, GameData.STARLIGHT_COLOR, HORIZONTAL_ALIGNMENT_LEFT, 4))
 	info.add_child(UI.wrap_label(s["desc"], 14, Color(0.85, 0.87, 0.95)))
 	info.add_child(UI.label("SSR 100%", 17, GameData.RARITY_COLORS[2]))
@@ -369,7 +369,7 @@ func _refresh_starlight() -> void:
 				options.append("%s (%d/%d)" % [defs[id]["name"], copies, GameData.max_copies(category)])
 	info.add_child(UI.label(Loc.t("Possible SSR %s:  %s") % [plural, ", ".join(options)], 13, UI.MUTED))
 	if Meta.starlight_pool(category).is_empty():
-		info.add_child(UI.label(Loc.t("Every SSR %s is maxed. The meter keeps its charge for new SSR %s.") % [category, plural], 13, Color("ff8a8a")))
+		info.add_child(UI.label(Loc.t("Every SSR %s is maxed. The meter keeps its charge for new SSR %s.") % [plural, plural], 13, Color("ff8a8a")))
 	pull10.visible = false
 	pull1.text = "Open Starlight Summon   -   Free"
 	pull1.disabled = not Meta.can_open_starlight(category)
@@ -428,7 +428,7 @@ func _make_card(r: Dictionary) -> Control:
 	pic.custom_minimum_size = Vector2(0, 44)
 	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(pic)
-	if not is_hero:  # relic cards show their details on hover or keyboard focus
+	if not is_hero:  # toy cards show their details on hover or keyboard focus
 		var rid: String = r["id"]
 		card.focus_mode = Control.FOCUS_ALL
 		card.mouse_entered.connect(func(): _show_relic_tooltip(card, rid))
@@ -455,12 +455,12 @@ func _make_card(r: Dictionary) -> Control:
 	return card
 
 
-# --- Relic tooltip -------------------------------------------------------------------------
+# --- Toy tooltip -------------------------------------------------------------------------
 
 const TOOLTIP_W := 340.0
 
 
-## Fills the floating tooltip with a relic's details and shows it beside `card`.
+## Fills the floating tooltip with a toy's details and shows it beside `card`.
 func _show_relic_tooltip(card: Control, id: String) -> void:
 	var rd: Dictionary = GameData.RELICS[id]
 	var rarity: int = rd["rarity"]
@@ -485,7 +485,7 @@ func _show_relic_tooltip(card: Control, id: String) -> void:
 	names.alignment = BoxContainer.ALIGNMENT_CENTER
 	head.add_child(names)
 	names.add_child(UI.label(rd["name"], 20, col, HORIZONTAL_ALIGNMENT_LEFT, 3))
-	names.add_child(UI.label(Loc.t("%s relic   -   Owned %d / %d") % [GameData.RARITY_NAMES[rarity], copies, max_c], 13, UI.GOLD))
+	names.add_child(UI.label(Loc.t("%s (%s)   -   Owned %d / %d") % [GameData.TOY_TIER_NAMES[rarity], GameData.RARITY_NAMES[rarity], copies, max_c], 13, UI.GOLD))
 	v.add_child(UI.wrap_label(rd["desc"], 13, Color(0.85, 0.87, 0.95)))
 	v.add_child(HSeparator.new())
 

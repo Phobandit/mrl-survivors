@@ -21,7 +21,8 @@ const TABLES := ["CURRENCIES", "BANNERS", "STARLIGHT", "HEROES", "EQUIPMENT_AFFI
 	"RELICS", "WEAPONS", "BASE_BUILDINGS", "CONSUMABLES", "EVENTS", "EVENT_TRAITS", "GENERIC_TRAITS",
 	"PROPS", "POWERUPS", "BOSSES", "STAGES"]
 # GameData dictionaries / arrays whose every String value is text
-const PLAIN_TABLES := ["EQUIP_SLOT_NAMES", "EQUIP_SLOT_NOUNS", "BANNER_TIER_NAMES", "GENERIC_TIER_NAMES"]
+const PLAIN_TABLES := ["EQUIP_SLOT_NAMES", "EQUIP_SLOT_NOUNS", "BANNER_TIER_NAMES", "GENERIC_TIER_NAMES",
+	"TOY_TIER_NAMES", "TOY_TIER_PLURALS"]
 
 var language := "en"
 var _originals: Array = []  # [container, key or index, English text]

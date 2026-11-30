@@ -1098,7 +1098,8 @@ func _drive_menus() -> void:
 	Meta.set_building_level("workshop", 1)
 	var bad: bool = town.buildings.size() != 5 or opened != placeholders or town.modal != null or clamped != GameData.BASE_MAX_LEVEL or reloaded != GameData.BASE_MAX_LEVEL or not town.buildings.has("parlor")
 	print("TOWN: %d buildings, %d / %d placeholder menus opened, level clamp %d, after reload %d%s" % [town.buildings.size(), opened, placeholders, clamped, reloaded, "  FAIL" if bad else ""])
-	# Armory: opened from its building; relics and weapons tabs; view every relic and weapon
+	# Armory: opened from its building; weapons and equipment tabs (toys live in the PC
+	# Collection app); view every weapon
 	town.buildings["armory"]._activate()
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -1108,11 +1109,6 @@ func _drive_menus() -> void:
 	var ar_viewed := 0
 	if is_armory:
 		ar_tabs = ar.tab_buttons.keys()
-		if GameData.RELICS_ENABLED:
-			for id in GameData.RELICS:
-				ar._view(id)
-				ar_viewed += 1
-				await get_tree().process_frame
 		ar._set_tab("weapons")
 		for id in GameData.WEAPONS:
 			ar._view(id)
@@ -1121,10 +1117,10 @@ func _drive_menus() -> void:
 		ar._back()
 		await get_tree().process_frame
 	var ar_back_ok: bool = main.current.get_script() == main.TownScreen
-	var want_tabs: Array = ["relics", "weapons", "equipment"] if GameData.RELICS_ENABLED else ["weapons", "equipment"]
-	var want_viewed: int = (GameData.RELICS.size() if GameData.RELICS_ENABLED else 0) + GameData.WEAPONS.size()
+	var want_tabs: Array = ["weapons", "equipment"]
+	var want_viewed: int = GameData.WEAPONS.size()
 	var bad_a: bool = not is_armory or ar_tabs != want_tabs or ar_viewed != want_viewed or not ar_back_ok
-	print("ARMORY: opened=%s, tabs %s, viewed %d relics+weapons, back to Haven %s%s" % [is_armory, str(ar_tabs), ar_viewed, ar_back_ok, "  FAIL" if bad_a else ""])
+	print("ARMORY: opened=%s, tabs %s, viewed %d weapons, back to Haven %s%s" % [is_armory, str(ar_tabs), ar_viewed, ar_back_ok, "  FAIL" if bad_a else ""])
 	# The Royal Parlor: opens the summon screen; Esc returns to Haven
 	town = main.current
 	town.buildings["parlor"]._activate()
@@ -1270,12 +1266,35 @@ func _check_pc() -> void:
 				if ic.app["id"] == id:
 					return ic
 			return null
-		# MRL-Survivors: opens run setup; its Back (Esc) returns to the desktop
+		# MRL-Survivors: opens run setup, which has Exit Program (and no Back); a run that ends
+		# (here: abandoned) returns to run setup; Exit Program and Esc return to the desktop
 		icon_for.call("survivors")._gui_input(confirm)
 		await get_tree().process_frame
 		if main.current.get_script() != main.RunSetup:
 			bad.append("MRL-Survivors icon did not open run setup")
 		else:
+			var labels: Array = main.current.find_children("*", "Button", true, false).map(func(b): return b.text)
+			if not "Exit Program" in labels or "< Back" in labels:
+				bad.append("run setup buttons: %s" % str(labels))
+			main.start_run()
+			await get_tree().process_frame
+			main.current.abandon_run()
+			await get_tree().process_frame
+			var again: Array = main.current.hud.find_children("*", "Button", true, false).filter(func(b): return b.text == "Back to Start Run")
+			if again.is_empty():
+				bad.append("results screen has no Back to Start Run")
+			else:
+				again[0].pressed.emit()
+				await get_tree().process_frame
+				if main.current.get_script() != main.RunSetup:
+					bad.append("Back to Start Run did not open run setup")
+			if main.current.get_script() == main.RunSetup:
+				main.current.exit_program()
+				await get_tree().process_frame
+				if not page_is.call(PcDesktop):
+					bad.append("Exit Program did not return to the desktop")
+			main.show_run_setup()
+			await get_tree().process_frame
 			main.current._unhandled_input(esc)
 			await get_tree().process_frame
 			if not page_is.call(PcDesktop):
@@ -1322,6 +1341,7 @@ func _check_pc() -> void:
 		await get_tree().process_frame
 		if desk.window != null:
 			bad.append("Esc did not close the Royal Parlor window")
+		await _check_collection(desk, bad, esc)
 	if not page_is.call(PcDesktop) or SaveSlots.active_slot != 1:
 		bad.append("Royal Parlor did not return to the desktop")
 	else:
@@ -1352,6 +1372,84 @@ func _check_pc() -> void:
 		if quits[0] != 2:
 			bad.append("Select User Shut Down did not quit")
 	_report("PC MENU", bad.is_empty(), "boot, login, desktop, settings window, Parlor and back, log off, shut down" if bad.is_empty() else ", ".join(bad))
+
+
+## Toys and the Collection app: an old save's relics (including the pre-rename "phoenix") load
+## as toys with their copies; the desktop icon opens the window; each case holds its tier's
+## toys with the right copy counts; focusing a toy fills the detail panel; E / Q switch cases;
+## Esc closes it.
+func _check_collection(desk, bad: PackedStringArray, esc: InputEventAction) -> void:
+	const CollectionWindow = preload("res://scripts/ui/pc/collection/collection_window.gd")
+	# An old save: relic ids and copy counts, as saves held them before toys
+	var path := ProjectSettings.globalize_path(Meta.SAVE_PATH)
+	var f := FileAccess.open(path, FileAccess.READ)
+	var data = JSON.parse_string(f.get_as_text()) if f else {}
+	if f:
+		f.close()
+	var before_relics: Dictionary = Meta.relics.duplicate()
+	data["relics"] = {"hourglass": 3, "coin": 1, "phoenix": 2, "no_such_relic": 4}
+	f = FileAccess.open(path, FileAccess.WRITE)
+	f.store_string(JSON.stringify(data))
+	f.close()
+	Meta.load_game()
+	var loaded_ok: bool = Meta.relics == {"hourglass": 3, "coin": 1, "ember_heart": 2}
+	if not loaded_ok:
+		bad.append("old save relics loaded as %s" % str(Meta.relics))
+
+	var app: Dictionary = {}
+	for a in preload("res://scripts/ui/pc/pc_apps.gd").APPS:
+		if a["id"] == "collection":
+			app = a
+	main.current.open_app(app)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var cw = desk.window
+	if cw == null or cw.get_script() != CollectionWindow:
+		bad.append("Collection icon did not open its window")
+		Meta.relics = before_relics
+		return
+	var counts := {}
+	for t in [2, 1, 0]:
+		cw.show_case(t)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var slots: Array = cw.case_view.slots
+		var want := 0
+		for id in GameData.RELICS:
+			if int(GameData.RELICS[id]["rarity"]) == t:
+				want += 1
+		counts[t] = slots.size()
+		if slots.size() != want:
+			bad.append("Collection case %d: %d slots, want %d" % [t, slots.size(), want])
+		for s in slots:
+			if s.copies != int(Meta.relics.get(s.toy_id, 0)):
+				bad.append("Collection %s shows %d copies" % [s.toy_id, s.copies])
+	cw.show_case(2)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var hg = cw.case_view.slots.filter(func(s): return s.toy_id == "hourglass")
+	if not hg.is_empty():
+		hg[0].grab_focus()
+		await get_tree().process_frame
+	var texts: Array = cw.detail.find_children("*", "Label", true, false).map(func(l): return l.text)
+	var shows_name: bool = cw.selected == "hourglass" and texts.has(GameData.RELICS["hourglass"]["name"])
+	var shows_bonus: bool = texts.any(func(t): return "Attack Speed" in t)
+	if not shows_name or not shows_bonus:
+		bad.append("Collection detail: selected %s, name %s, bonus %s" % [cw.selected, shows_name, shows_bonus])
+	var key := InputEventKey.new()
+	key.keycode = KEY_E
+	key.pressed = true
+	cw._unhandled_input(key)
+	await get_tree().process_frame
+	if cw.tier != 1:
+		bad.append("E did not switch to the figure case (tier %d)" % cw.tier)
+	desk._unhandled_input(esc)
+	await get_tree().process_frame
+	if desk.window != null:
+		bad.append("Esc did not close the Collection")
+	Meta.relics = before_relics
+	Meta.save_game()
+	print("COLLECTION: old save as toys %s, cases %s, detail %s" % [loaded_ok, str(counts), shows_name and shows_bonus])
 
 
 ## Royal Parlor PC app: the icon opens it as a window; every tab opens (Relic Summons only while

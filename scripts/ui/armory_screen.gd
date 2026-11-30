@@ -1,25 +1,22 @@
 extends "res://scripts/ui/collection_base.gd"
-## Armory (a Haven building): relics, weapons and equipment, in three tabs.
-##   Relics: an icon per relic and its numbers (per copy, current, next copy, at max, odds).
+## Armory (a Haven building): weapons and equipment, in two tabs. (Toys, the old relics, are
+## shown in the PC desktop's Collection app.)
 ##   Weapons: each gun's stats, full upgrade path and event traits.
 ##   Equipment: the six worn slots around the active hero, the inventory (filter by slot and
 ##   rarity), an item's affixes compared with what is worn, Equip / Lock / Salvage.
 
-const RelicIcon = preload("res://scripts/ui/relic_icon.gd")
 const WeaponIcon = preload("res://scripts/ui/weapon_icon.gd")
 const EquipIcon = preload("res://scripts/ui/equipment_icon.gd")
 const Portrait = preload("res://scripts/ui/hero_portrait.gd")
 const STAT_NAMES := {"damage": "Damage", "count": "", "interval": "Attack interval", "pierce": "Pierce", "radius": "Radius",
 	"speed": "Speed", "length": "Length", "width": "Width", "duration": "Duration", "stun": "Stun"}
 
-var viewing_relic := ""
 var viewing_weapon := ""
 
 
 func _init() -> void:
 	title = "ARMORY"
 	accent = GameData.BASE_BUILDINGS["armory"]["color"]
-	viewing_relic = _sorted_ids(GameData.RELICS)[0]
 	viewing_weapon = _weapon_ids()[0]
 
 
@@ -28,22 +25,17 @@ func _ready() -> void:
 
 
 func _tabs() -> Array:
-	return ["relics", "weapons", "equipment"] if GameData.RELICS_ENABLED else ["weapons", "equipment"]
+	return ["weapons", "equipment"]
 
 
 func _tab_text(t: String) -> String:
-	if t == "relics":
-		return Loc.t("Relics   %d / %d") % [Meta.relics.size(), GameData.RELICS.size()]
 	if t == "equipment":
 		return Loc.t("Equipment   %d") % Meta.gear.size()
 	return Loc.t("Weapons   %d") % GameData.WEAPONS.size()
 
 
 func _fill_grid(t: String) -> void:
-	if t == "relics":
-		for id in _sorted_ids(GameData.RELICS):
-			grid.add_child(_relic_card(id))
-	elif t == "equipment":
+	if t == "equipment":
 		var ids := _item_uids()
 		if not viewing_item.begins_with("slot:") and Meta.find_item(int(viewing_item)).is_empty():
 			viewing_item = ids[0] if not ids.is_empty() else ""
@@ -57,7 +49,7 @@ func _fill_grid(t: String) -> void:
 func _viewing() -> String:
 	if tab == "equipment":
 		return viewing_item
-	return viewing_weapon if tab == "weapons" else viewing_relic
+	return viewing_weapon
 
 
 func _set_viewing(id: String) -> void:
@@ -67,19 +59,15 @@ func _set_viewing(id: String) -> void:
 		for c in grid_header.get_children():  # the doll shows which slot is viewed
 			c.queue_free()
 		_fill_grid_header(tab)
-	elif tab == "weapons":
-		viewing_weapon = id
 	else:
-		viewing_relic = id
+		viewing_weapon = id
 
 
 func _fill_detail() -> void:
 	if tab == "equipment":
 		_item_detail()
-	elif tab == "weapons":
-		_weapon_detail(viewing_weapon)
 	else:
-		_relic_detail(viewing_relic)
+		_weapon_detail(viewing_weapon)
 
 
 func _style_cards() -> void:
@@ -87,7 +75,7 @@ func _style_cards() -> void:
 		var b: Button = cards[id]
 		if tab == "equipment":
 			_style_item_card(id, b)
-		elif tab == "weapons":
+		else:
 			var col: Color = WeaponIcon.color_of(id)
 			if id == viewing_weapon:
 				b.add_theme_stylebox_override("normal", UI.style(col.darkened(0.55), Color.WHITE, 10, 3))
@@ -95,8 +83,6 @@ func _style_cards() -> void:
 			else:
 				b.add_theme_stylebox_override("normal", UI.style(col.darkened(0.82), col.darkened(0.4), 10, 2))
 				b.add_theme_stylebox_override("hover", UI.style(col.darkened(0.7), col.lightened(0.1), 10, 2))
-		else:
-			_style_rarity_card(b, GameData.RARITY_COLORS[GameData.RELICS[id]["rarity"]], id == viewing_relic, Meta.relics.has(id))
 
 
 # --- Cards -------------------------------------------------------------------------------
@@ -112,24 +98,6 @@ func _starter_heroes(wid: String) -> Array:
 		if GameData.HEROES[hid]["weapon"] == wid:
 			names.append(GameData.HEROES[hid]["name"])
 	return names
-
-
-func _relic_card(id: String) -> Button:
-	var r: Dictionary = GameData.RELICS[id]
-	var copies: int = Meta.relics.get(id, 0)
-	var col: Color = GameData.RARITY_COLORS[r["rarity"]]
-	var b := _card_button(id, 150)
-	var v := _card_box(b)
-	var icon := RelicIcon.new()
-	icon.relic_id = id
-	icon.locked = copies == 0
-	icon.custom_minimum_size = Vector2(0, 70)
-	v.add_child(icon)
-	var name_label := UI.wrap_label(r["name"], 15, Color.WHITE if copies > 0 else Color(0.55, 0.55, 0.62), HORIZONTAL_ALIGNMENT_CENTER)
-	name_label.custom_minimum_size.x = 120
-	v.add_child(name_label)
-	v.add_child(UI.label("x%d" % copies if copies > 0 else "Locked", 13, col if copies > 0 else col.darkened(0.5), HORIZONTAL_ALIGNMENT_CENTER))
-	return b
 
 
 func _weapon_card(id: String) -> Button:
@@ -149,71 +117,6 @@ func _weapon_card(id: String) -> Button:
 
 
 # --- Detail panel --------------------------------------------------------------------------
-
-func _relic_detail(id: String) -> void:
-	var rd: Dictionary = GameData.RELICS[id]
-	var rarity: int = rd["rarity"]
-	var col: Color = GameData.RARITY_COLORS[rarity]
-	var copies: int = Meta.relics.get(id, 0)
-
-	var head := UI.hbox(16)
-	detail.add_child(head)
-	var icon := RelicIcon.new()
-	icon.relic_id = id
-	icon.locked = copies == 0
-	icon.custom_minimum_size = Vector2(104, 104)
-	head.add_child(icon)
-	var names := UI.vbox(2)
-	names.alignment = BoxContainer.ALIGNMENT_CENTER
-	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(names)
-	names.add_child(UI.label(rd["name"], 34, col, HORIZONTAL_ALIGNMENT_LEFT, 4))
-	names.add_child(UI.label(Loc.t("%s relic") % GameData.RARITY_NAMES[rarity], 17, UI.MUTED))
-	if copies > 0:
-		names.add_child(UI.label(Loc.t("Owned  %d / %d copies") % [copies, GameData.MAX_RELIC_COPIES], 16, UI.GOLD))
-	else:
-		names.add_child(UI.label("Not owned  -  summon to unlock", 16, Color("ff8a8a")))
-	detail.add_child(UI.wrap_label(rd["desc"], 15, Color(0.85, 0.87, 0.95)))
-	detail.add_child(HSeparator.new())
-
-	var base: Dictionary = rd["base"]
-	var per: Dictionary = rd["per"]
-	var rows: Array = []
-	rows.append(["Per copy", GameData.describe_mods(per)])
-	if not base.is_empty():
-		rows.append(["Once owned", GameData.describe_mods(base)])
-	rows.append(["Current bonus", _relic_total(id, copies) if copies > 0 else "None"])
-	if copies == 0:
-		rows.append(["First copy", _relic_total(id, 1)])
-	elif copies < GameData.MAX_RELIC_COPIES:
-		rows.append(["Next copy", GameData.describe_mods(per)])
-	else:
-		rows.append(["Next copy", Loc.t("Maxed: refunds %d crystals") % GameData.OVERFLOW_REFUND[rarity]])
-	rows.append([Loc.t("At %d copies") % GameData.MAX_RELIC_COPIES, _relic_total(id, GameData.MAX_RELIC_COPIES)])
-	var odds: PackedStringArray = []
-	for bid in GameData.BANNER_ORDER["relic"]:
-		var bd: Dictionary = GameData.BANNERS[bid]
-		odds.append("%s %d%%" % [GameData.BANNER_TIER_NAMES[bd["tier"]], roundi(float(bd["rates"][rarity]) * 100.0)])
-	rows.append([Loc.t("%s odds by banner") % GameData.RARITY_NAMES[rarity], "  ".join(odds)])
-	var g := GridContainer.new()
-	g.columns = 2
-	g.add_theme_constant_override("h_separation", 22)
-	g.add_theme_constant_override("v_separation", 6)
-	for row in rows:
-		g.add_child(UI.label(row[0], 15, UI.MUTED))
-		var value := UI.wrap_label(row[1], 15, Color.WHITE)
-		value.custom_minimum_size.x = 300
-		g.add_child(value)
-	detail.add_child(g)
-
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	detail.add_child(spacer)
-	detail.add_child(HSeparator.new())
-	detail.add_child(UI.label("All relics combined (every hero)", 15, UI.GOLD))
-	var total := Meta.get_relic_mods()
-	detail.add_child(UI.wrap_label(GameData.describe_mods(total) if not total.is_empty() else "None yet - summon relics!", 14, Color.WHITE))
-
 
 func _weapon_detail(id: String) -> void:
 	var w: Dictionary = GameData.WEAPONS[id]
@@ -696,7 +599,7 @@ func _build_footer(box: VBoxContainer) -> void:
 
 
 func _after_show() -> void:
-	subtitle_label.text = Loc.t("%s   -   %d crystals") % [Loc.t("Relics, weapons and equipment") if GameData.RELICS_ENABLED else Loc.t("Weapons and equipment"), Meta.crystals]
+	subtitle_label.text = Loc.t("%s   -   %d crystals") % [Loc.t("Weapons and equipment"), Meta.crystals]
 	if tab_buttons.has("equipment"):
 		tab_buttons["equipment"].text = _tab_text("equipment")
 	gear_footer.visible = tab == "equipment"
@@ -792,10 +695,3 @@ func _refresh_equipment() -> void:
 	_fill_grid(tab)
 	_show_detail()
 	grid_scroll.set_deferred("scroll_vertical", scroll)
-
-func _relic_total(id: String, copies: int) -> String:
-	var rd: Dictionary = GameData.RELICS[id]
-	var mods := {}
-	GameData.add_mods(mods, rd["base"])
-	GameData.add_mods(mods, rd["per"], copies)
-	return GameData.describe_mods(mods)

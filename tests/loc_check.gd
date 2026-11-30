@@ -87,6 +87,14 @@ func _walk() -> void:
 	await _scan("desktop + start menu")
 	main.current.page.open_settings()
 	await _scan("pc settings")
+	for app in preload("res://scripts/ui/pc/pc_apps.gd").APPS:  # Collection: every case and a detail
+		if app["id"] == "collection":
+			main.current.open_app(app)
+	await _frames()
+	for t in [2, 1, 0]:
+		main.current.page.window.show_case(t)
+		await _scan("collection case %d" % t)
+	main.current.page.window.close()
 	main.show_run_setup()
 	await _scan("run setup")
 	main.show_barracks()

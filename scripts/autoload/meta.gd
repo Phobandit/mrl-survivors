@@ -228,7 +228,14 @@ func load_game() -> void:
 		selected_hero = heroes.keys()[0]
 
 
+## Simulations (tests/balance_sim) set this so they never write the save file, which also lets
+## several run side by side.
+var no_save := false
+
+
 func save_game() -> void:
+	if no_save:
+		return
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f == null:
 		push_error("Could not write save file: %s" % SAVE_PATH)

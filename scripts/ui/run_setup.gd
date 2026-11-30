@@ -1,7 +1,8 @@
 extends Control
 ## Pre-run screen (the PC desktop's MRL-Survivors icon): shows the active hero, lets you pick the stage, lists
 ## the Workshop tools the run starts with (all their charges), and starts the run. Heroes are chosen in the Barracks (Haven); "Change hero" goes there
-## and comes back here. Back / Esc return to the PC desktop.
+## and comes back here. Every run ends back here; Exit Program (bottom left) or Esc closes the
+## program and returns to the PC desktop.
 
 const UI = preload("res://scripts/ui/ui.gd")
 const Starfield = preload("res://scripts/ui/starfield.gd")
@@ -9,6 +10,7 @@ const Portrait = preload("res://scripts/ui/hero_portrait.gd")
 
 var main
 var start_button: Button
+var exit_button: Button
 var stage_buttons := {}  # stage id -> Button
 var tools_row: HBoxContainer
 
@@ -23,19 +25,10 @@ func _ready() -> void:
 	var root := UI.vbox(10)
 	m.add_child(root)
 
-	var top := UI.hbox()
-	root.add_child(top)
-	var back := UI.button("< Back", 18, Color("555c78"))
-	back.custom_minimum_size = Vector2(120, 68)  # same size as every other menu's Back
-	back.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	back.pressed.connect(_back)
-	top.add_child(back)
 	var title := UI.label("PREPARE FOR THE RUN", 34, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 5)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(title)
-	var spacer := Control.new()
-	spacer.custom_minimum_size.x = 120
-	top.add_child(spacer)
+	title.custom_minimum_size.y = 52
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	root.add_child(title)
 
 	var center := CenterContainer.new()
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -62,6 +55,19 @@ func _ready() -> void:
 	start_button.pressed.connect(func(): main.start_run())
 	root.add_child(start_button)
 	start_button.call_deferred("grab_focus")
+
+	# Exit Program: closes MRL-Survivors and goes back to the PC desktop (Esc too). Runs end
+	# back on this screen, so this is the only way out.
+	exit_button = UI.button("Exit Program", 16, Color("8a3b3b"))
+	exit_button.custom_minimum_size = Vector2(170, 44)
+	exit_button.anchor_top = 1
+	exit_button.anchor_bottom = 1
+	exit_button.offset_left = 20
+	exit_button.offset_right = 190
+	exit_button.offset_top = -64
+	exit_button.offset_bottom = -20
+	exit_button.pressed.connect(exit_program)
+	add_child(exit_button)
 
 
 ## The active hero: portrait, name, rank, effective stats, weapon and perk.
@@ -162,8 +168,9 @@ func _style_stages() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
-		_back()
+		exit_program()
 
 
-func _back() -> void:
+## Closes MRL-Survivors: back to the PC desktop.
+func exit_program() -> void:
 	main.show_pc("desktop")

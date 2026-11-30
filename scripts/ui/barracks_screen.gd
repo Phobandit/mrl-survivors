@@ -1,7 +1,7 @@
 extends "res://scripts/ui/collection_base.gd"
 ## Barracks (a Haven building): every hero. The roster shows owned heroes first, then locked
-## ones as silhouettes. A hero's details: effective stats (rank, perk, relics and the equipment
-## worn), starting weapon, perk, relic and equipment totals and lifetime records. Clicking an
+## ones as silhouettes. A hero's details: effective stats (rank, perk, toys and the equipment
+## worn), starting weapon, perk, toy and equipment totals and lifetime records. Clicking an
 ## owned hero, or "Choose", makes them the hero you take into runs (saved right away); the
 ## active hero wears a gold border. Equipment is account-wide and managed in the Armory.
 
@@ -154,10 +154,10 @@ func _hero_detail(id: String) -> void:
 	detail.add_child(UI.wrap_label(Loc.t("Perk:  %s") % GameData.describe_mods(h["perk"]), 15, Color("9fe8a0")))
 	if GameData.RELICS_ENABLED:
 		var relic_text := GameData.describe_mods(Meta.get_relic_mods())
-		detail.add_child(UI.wrap_label(Loc.t("Relics:  %s") % (relic_text if relic_text != "" else Loc.t("none yet")), 14))
+		detail.add_child(UI.wrap_label(Loc.t("Toys:  %s") % (relic_text if relic_text != "" else Loc.t("none yet")), 14))
 	var gear_text := GameData.describe_mods(Meta.get_equipment_mods())
 	detail.add_child(UI.wrap_label(Loc.t("Equipment (%d / %d slots, shared by every hero; change it in the Armory):  %s") % [_filled_slots(), GameData.EQUIP_SLOTS.size(), gear_text if gear_text != "" else "none"], 14))
-	detail.add_child(UI.wrap_label("Stats include rank, perk, relic and equipment bonuses." if GameData.RELICS_ENABLED else "Stats include rank, perk and equipment bonuses.", 13, Color(0.5, 0.53, 0.65)))
+	detail.add_child(UI.wrap_label("Stats include rank, perk, toy and equipment bonuses." if GameData.RELICS_ENABLED else "Stats include rank, perk and equipment bonuses.", 13, Color(0.5, 0.53, 0.65)))
 
 	detail.add_child(HSeparator.new())
 	detail.add_child(UI.label("Records", 20, UI.GOLD))

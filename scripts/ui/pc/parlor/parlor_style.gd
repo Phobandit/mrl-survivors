@@ -109,8 +109,19 @@ static func pull_button(title: String, cost: String, accent: Color, width: float
 
 ## The text shown when a 10x summon has a guarantee ("At least one SSR in every 10x summon").
 static func guarantee_text(b: Dictionary) -> String:
+	if b["pool"] == "relic":  # Mystery Boxes speak in toy tiers
+		return Loc.t("At least one doll in every 10x opening") if int(b["guarantee10"]) == 2 else Loc.t("At least one figure or doll in every 10x opening")
 	return Loc.t("At least one %s in every 10x summon") % ("SSR" if int(b["guarantee10"]) == 2 else Loc.t("SR or better"))
 
 
+# Translation keys built from pull_verb() (listed so the string extractor finds them)
+const VERB_KEYS := ["Summon x1", "Summon x10", "Summon x%d again", "Open x1", "Open x10", "Open x%d again"]
+
+
+## The verb on a banner's buttons: "Summon", or "Open" for Mystery Boxes.
+static func pull_verb(pool: String) -> String:
+	return "Open" if pool == "relic" else "Summon"
+
+
 static func pool_name(pool: String) -> String:
-	return {"hero": Loc.t("HERO BANNER"), "relic": Loc.t("RELIC BANNER"), "equipment": Loc.t("EQUIPMENT BANNER")}.get(pool, "")
+	return {"hero": Loc.t("HERO BANNER"), "relic": Loc.t("MYSTERY BOX"), "equipment": Loc.t("EQUIPMENT BANNER")}.get(pool, "")

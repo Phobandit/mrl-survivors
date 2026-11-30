@@ -22,6 +22,8 @@ const APPS := [
 		"screen": "town"},
 	{"id": "parlor", "name": "Royal Parlor", "icon": "", "color": Color("a77bf0"),
 		"window": "res://scripts/ui/pc/parlor/parlor_window.gd"},
+	{"id": "collection", "name": "Collection", "icon": "", "glyph": "case", "color": Color("8a5a34"),
+		"window": "res://scripts/ui/pc/collection/collection_window.gd"},
 	{"id": "parley", "name": "Parley", "icon": "", "glyph": "chat", "color": Color("6c6ff2"),
 		"window": "res://scripts/ui/pc/parley/parley_window.gd"},
 ]
