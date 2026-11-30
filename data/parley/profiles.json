@@ -1,6 +1,8 @@
 {
 	"_help": "Parley profiles, by id (messages and member lists refer to these ids). avatar: \"hero:<hero id>\" draws that hero's portrait, a res:// image path shows the image, \"\" shows initials. name and color may be left out for hero avatars: the hero's (translated) name and color are used. name can be text or {\"en\": ..., \"zh_CN\": ...}. status: online, idle, dnd or offline. \"player\" is reserved for the logged-in user.",
 	"daisy": {"name": {"en": "Daisy", "zh_CN": "黛西"}, "avatar": "", "color": "#f2c14e", "status": "online"},
+	"yukiko": {"name": {"en": "Yukiko", "zh_CN": "雪子"}, "avatar": "", "color": "#7fc8f8", "status": "online"},
+	"abby": {"name": {"en": "Abby", "zh_CN": "艾比"}, "avatar": "", "color": "#ff8ec7", "status": "online"},
 	"solenne": {"avatar": "hero:solenne", "status": "online"},
 	"brakka": {"avatar": "hero:brakka", "status": "online"},
 	"wren": {"avatar": "hero:wren", "status": "online"},

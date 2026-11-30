@@ -1,5 +1,5 @@
 {
-	"_help": "Story events (scripts/story/story_director.gd). id: unique. trigger: what starts it (see triggers below). once: play only once per user (default true). requires: event ids that must have played first. requires_flags: story flags that must be set. steps: run in order, each after its delay (seconds): {\"message\": {\"thread\": DM or channel id, \"author\": profiles.json id, \"text\": text or {\"en\": ..., \"zh_CN\": ...}}} or {\"flag\": name}. A message to a thread that doesn't exist yet starts a DM with its author. Triggers sent by the game so far: pc_settings_opened (the PC desktop's Settings window opens).",
+	"_help": "Story events (scripts/story/story_director.gd). id: unique. trigger: what starts it (see triggers below). once: play only once per user (default true). requires: event ids that must have played first. requires_flags: story flags that must be set. steps: run in order, each after its delay (seconds): {\"message\": {\"thread\": DM or channel id, \"author\": profiles.json id, \"text\": text or {\"en\": ..., \"zh_CN\": ...}}}, {\"flag\": name}, {\"give\": {currency id: amount}, \"grant\": once-per-save id} or {\"tutorial\": event reported to the tutorial}. A message to a thread that doesn't exist yet starts a DM with its author. Triggers sent by the game so far: pc_settings_opened (the PC desktop's Settings window opens); tutorial_* (the tutorial, scripts/story/tutorial.gd, plays these when its steps start; they are once: false because a restarted game replays the step).",
 	"events": [
 		{
 			"id": "daisy_welcome",
@@ -14,6 +14,72 @@
 				{"delay": 2.5, "message": {"thread": "dm_daisy", "author": "daisy", "text": {
 					"en": "If you ever need me, I'm right here in Parley. Have fun!",
 					"zh_CN": "需要我的时候，随时在 Parley 里找我。玩得开心！"}}}
+			]
+		},
+		{
+			"id": "tutorial_yukiko",
+			"trigger": "tutorial_yukiko",
+			"once": false,
+			"steps": [
+				{"delay": 1.2, "message": {"thread": "dm_yukiko", "author": "yukiko", "text": {
+					"en": "Hey, you're finally online! I'm Yukiko. Welcome to your new PC!",
+					"zh_CN": "嘿，你终于上线啦！我是雪子。欢迎来到你的新电脑！"}}},
+				{"delay": 2.2, "message": {"thread": "dm_yukiko", "author": "yukiko", "text": {
+					"en": "We chat on Parley. You can always double-click the Parley icon on the desktop to open it.",
+					"zh_CN": "我们用 Parley 聊天。你随时可以双击桌面上的 Parley 图标打开它。"}}},
+				{"delay": 2.2, "message": {"thread": "dm_yukiko", "author": "yukiko", "text": {
+					"en": "But when a message pops up like this one, just click the notification to jump straight to it!",
+					"zh_CN": "不过像这样弹出消息的时候，直接点击通知就能马上跳到对话里！"}}},
+				{"delay": 0.3, "tutorial": "story_done"}
+			]
+		},
+		{
+			"id": "tutorial_yukiko_dm",
+			"trigger": "tutorial_yukiko_dm",
+			"once": false,
+			"steps": [
+				{"delay": 1.0, "message": {"thread": "dm_yukiko", "author": "yukiko", "text": {
+					"en": "See? Easy. Now, have you tried MRL-Survivors yet? It's the game everyone's hooked on.",
+					"zh_CN": "看吧，很简单。对了，你玩过 MRL-Survivors 了吗？大家都玩上瘾了。"}}},
+				{"delay": 2.0, "message": {"thread": "dm_yukiko", "author": "yukiko", "text": {
+					"en": "Close this window and double-click MRL-Survivors on the desktop. Go see how long you can survive!",
+					"zh_CN": "关掉这个窗口，双击桌面上的 MRL-Survivors。去看看你能撑多久吧！"}}}
+			]
+		},
+		{
+			"id": "tutorial_abby",
+			"trigger": "tutorial_abby",
+			"once": false,
+			"steps": [
+				{"delay": 1.2, "message": {"thread": "dm_abby", "author": "abby", "text": {
+					"en": "Hiii! I'm Abby, Yukiko told me you just finished your first run. Not bad for a newbie!",
+					"zh_CN": "嗨～我是艾比！雪子说你刚打完第一局。作为新人很不错嘛！"}}},
+				{"delay": 2.2, "message": {"thread": "dm_abby", "author": "abby", "text": {
+					"en": "The crystals you earn in runs get spent at The Royal Parlor, the gacha store: heroes, equipment, and Mystery Boxes full of cute collectible toys.",
+					"zh_CN": "你在战斗中赚到的水晶可以在皇家会客厅（抽卡商店）里花掉：英雄、装备，还有装满可爱收藏玩具的盲盒。"}}},
+				{"delay": 2.2, "give": {"crystals": 900}, "grant": "tutorial_abby_gift", "message": {"thread": "dm_abby", "author": "abby", "text": {
+					"en": "Here, I sent you 900 crystals. That's exactly one Mystery Box x10. My treat!",
+					"zh_CN": "给，我送你 900 水晶，正好够开一次盲盒十连。我请客！"}}},
+				{"delay": 0.3, "tutorial": "story_done"}
+			]
+		},
+		{
+			"id": "tutorial_abby_dm",
+			"trigger": "tutorial_abby_dm",
+			"once": false,
+			"steps": [
+				{"delay": 1.0, "message": {"thread": "dm_abby", "author": "abby", "text": {
+					"en": "Close Parley, open The Royal Parlor and go to the Mystery Boxes tab. Open the Common Mystery Box x10!",
+					"zh_CN": "关掉 Parley，打开皇家会客厅，进入盲盒页面，开一次普通盲盒十连！"}}}
+			]
+		},
+		{
+			"id": "tutorial_done",
+			"trigger": "tutorial_done",
+			"steps": [
+				{"delay": 1.5, "message": {"thread": "dm_abby", "author": "abby", "text": {
+					"en": "Cute haul! Every toy you own shows up in the Collection app, and they power up your runs too. Have fun out there!",
+					"zh_CN": "收获好可爱！你拥有的玩具都会出现在收藏应用里，而且还能强化你的战斗。玩得开心哦！"}}}
 			]
 		}
 	]

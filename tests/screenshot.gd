@@ -9,6 +9,36 @@ extends Node
 const MainScript = preload("res://scripts/main.gd")
 
 
+## Plays the tutorial until it reaches step `want`: does what each step asks (Got it, the
+## notification, the highlighted icon or button; the first run is abandoned at once).
+func _play_tutorial_to(main, want: String) -> void:
+	for guard in 600:
+		await get_tree().process_frame
+		var id: String = Tutorial.step_id()
+		if id == want or id == "":
+			break
+		var t: Control = Tutorial._target
+		if id == "first_run":
+			if main.current.has_method("abandon_run") and main.current.running:
+				main.current.abandon_run()
+				await get_tree().process_frame
+				main.show_run_setup()
+			continue
+		if t == null:
+			continue  # messages still arriving
+		if Tutorial._bubble_ok.is_visible_in_tree():
+			Tutorial._bubble_ok.pressed.emit()
+		elif t.has_method("tutorial_activate"):
+			t.tutorial_activate()
+		elif t.has_method("open"):
+			t.open()
+		elif t is BaseButton:
+			t.pressed.emit()
+		for i in 4:
+			await get_tree().process_frame
+	await get_tree().create_timer(0.8).timeout  # messages land, the highlight settles
+
+
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var screen: String = args[0] if args.size() > 0 else "gacha"
@@ -90,6 +120,15 @@ func _ready() -> void:
 				if vi >= 0:
 					await get_tree().process_frame
 					main.current._view(args[vi + 1])
+		"tutorial":  # tutorial <step id>: the new-player tutorial played up to that step (tutorial.gd STEPS)
+			var want: String = args[2] if args.size() > 2 else "parley_icon"
+			Meta.no_tutorial = false
+			Meta.crystals = 0
+			load("res://scripts/story/story_director.gd").time_scale = 0.05
+			load("res://scripts/ui/pc/save_slot_manager.gd").log_in(1)
+			Tutorial.restart()
+			main.show_pc("desktop")
+			await _play_tutorial_to(main, want)
 		"settings":  # the PC Settings window (volume, language, records, controls, reset)
 			load("res://scripts/ui/pc/save_slot_manager.gd").log_in(1)
 			main.show_pc("desktop")

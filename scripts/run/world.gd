@@ -1169,6 +1169,7 @@ func _end_run(victory: bool) -> void:
 	})
 	get_tree().paused = true
 	hud.show_end(victory, reward)
+	Tutorial.notify("run_ended")
 
 
 func compute_reward(victory: bool) -> int:

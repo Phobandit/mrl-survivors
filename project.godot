@@ -22,6 +22,7 @@ GameData="*res://scripts/autoload/game_data.gd"
 Meta="*res://scripts/autoload/meta.gd"
 Sfx="*res://scripts/autoload/sfx.gd"
 Loc="*res://scripts/autoload/loc.gd"
+Tutorial="*res://scripts/story/tutorial.gd"
 
 [display]
 

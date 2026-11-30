@@ -37,6 +37,7 @@ func open_debug_menu() -> void:
 		return
 	debug_menu = DebugMenu.new()
 	debug_menu.main = self
+	debug_menu.add_to_group("debug_menu")  # the tutorial lets input through while it's open
 	add_child(debug_menu)
 
 
@@ -130,6 +131,7 @@ func show_armory(tab: String = "") -> void:
 
 func start_run() -> void:
 	_swap(World.new())
+	Tutorial.notify("run_started")
 
 
 func _setup_input() -> void:

@@ -55,6 +55,7 @@ func _ready() -> void:
 	start_button.pressed.connect(func(): main.start_run())
 	root.add_child(start_button)
 	start_button.call_deferred("grab_focus")
+	Tutorial.tag(start_button, "start_run")
 
 	# Exit Program: closes MRL-Survivors and goes back to the PC desktop (Esc too). Runs end
 	# back on this screen, so this is the only way out.
@@ -68,6 +69,8 @@ func _ready() -> void:
 	exit_button.offset_bottom = -20
 	exit_button.pressed.connect(exit_program)
 	add_child(exit_button)
+	Tutorial.tag(exit_button, "exit_program")
+	Tutorial.notify("run_setup_shown")
 
 
 ## The active hero: portrait, name, rank, effective stats, weapon and perk.

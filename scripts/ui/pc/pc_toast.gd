@@ -49,6 +49,7 @@ func _ready() -> void:
 ## Shows a message: sender profile (parley_store.gd profile()), its text, the app's name.
 func show_message(tid: String, sender: Dictionary, text: String, app_name: String) -> void:
 	thread_id = tid
+	Tutorial.tag(self, "toast:" + tid)  # the tutorial points at "click this notification"
 	for c in _row.get_children():
 		c.queue_free()
 	var av := Avatar.new(sender, 40.0)
@@ -100,7 +101,7 @@ func _set_right(x: float) -> void:
 
 
 func _fade() -> void:
-	if _hover:  # wait until the pointer leaves
+	if _hover or Tutorial.keeps_notification(thread_id):  # wait until the pointer leaves (or the tutorial is done with it)
 		_tween = create_tween()
 		_tween.tween_interval(0.5)
 		_tween.tween_callback(_fade)
@@ -120,7 +121,13 @@ func dismiss() -> void:
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		accept_event()
-		Sfx.play("click")
-		var tid := thread_id
-		dismiss()
-		clicked.emit(tid)
+		tutorial_activate()
+
+
+## Opens the conversation, as a click does (the tutorial calls this for keyboard and controller,
+## since the notification can't take focus).
+func tutorial_activate() -> void:
+	Sfx.play("click")
+	var tid := thread_id
+	dismiss()
+	clicked.emit(tid)

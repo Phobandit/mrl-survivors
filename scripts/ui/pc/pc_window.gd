@@ -39,6 +39,7 @@ func _ready() -> void:
 	x.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	x.tooltip_text = Loc.t("Close")  # translated here: the button itself doesn't auto-translate
 	x.pressed.connect(close)
+	Tutorial.tag(x, "window_close")
 	row.add_child(x)
 
 	var m := UI.margin(content_margin)

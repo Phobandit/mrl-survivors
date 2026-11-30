@@ -65,6 +65,7 @@ func _ready() -> void:
 		var icon := Icon.new()
 		icon.app = app
 		icon.opened.connect(func(a: Dictionary): app_opened.emit(a))
+		Tutorial.tag(icon, "app:" + String(app["id"]))
 		grid.add_child(icon)
 		icons.append(icon)
 
@@ -77,6 +78,8 @@ func _ready() -> void:
 	ParleyStore.get_store().message_posted.connect(_on_message_posted)
 	if not icons.is_empty():
 		icons[0].call_deferred("grab_focus")
+	add_to_group("pc_desktop")
+	Tutorial.notify.call_deferred("desktop_shown")
 
 
 func _exit_tree() -> void:
@@ -89,13 +92,22 @@ func _exit_tree() -> void:
 func _on_message_posted(tid: String) -> void:
 	if window != null and window.get_script() == ParleyWindow and window.thread == tid:
 		return
+	if show_thread_notification(tid, true):
+		Sfx.play("message")
+
+
+## Shows a conversation's latest message as a notification. Without `again`, a notification
+## already up for that conversation is left alone (the tutorial calls this to bring one back).
+func show_thread_notification(tid: String, again: bool = false) -> bool:
+	if not again and toast.visible and toast.thread_id == tid:
+		return false
 	var store = ParleyStore.get_store()
 	var msgs: Array = store.messages(tid)
 	if msgs.is_empty():
-		return
+		return false
 	var msg: Dictionary = msgs.back()
 	toast.show_message(tid, store.profile(String(msg.get("author", ""))), ParleyStore.text(msg.get("text", "")), PT.APP_NAME)
-	Sfx.play("message")
+	return true
 
 
 ## Opens Parley on a conversation (clicking a notification).
@@ -105,6 +117,7 @@ func open_conversation(tid: String) -> void:
 	open_window(ParleyWindow)
 	if window != null and window.get_script() == ParleyWindow:
 		window.open_thread(tid)
+	Tutorial.notify("dm_opened:" + tid)
 
 
 func _build_taskbar() -> void:
@@ -198,7 +211,8 @@ func open_window(script: Script) -> void:
 	w.closed.connect(func():
 		if window == w:
 			window = null
-			start_button.grab_focus())
+			start_button.grab_focus()
+		Tutorial.notify("window_closed"))
 	if w.has_signal("language_changed"):
 		w.language_changed.connect(func(): language_changed.emit())
 	add_child(w)

@@ -142,6 +142,21 @@ func _ready() -> void:
 		for id in GameData.CURRENCY_ORDER:
 			_change(id, 10000 if id == "crystals" else 100))
 	row.add_child(all)
+	# The new-player tutorial (scripts/story/tutorial.gd): replay it from the start on this
+	# save (back on the desktop), or end it
+	var tut := UI.button("Restart tutorial", 15, Color("3d6b8a"))
+	tut.tooltip_text = "Plays the new-player tutorial again from Yukiko's first message (keeps this save's progress)."
+	tut.pressed.connect(func():
+		Tutorial.restart()
+		main.close_debug_menu()
+		main.show_pc("desktop"))
+	row.add_child(tut)
+	var skip := UI.button("Skip tutorial", 15, Color("555c78"))
+	skip.disabled = not Tutorial.is_active()
+	skip.pressed.connect(func():
+		Tutorial.skip()
+		skip.disabled = true)
+	row.add_child(skip)
 	var close := UI.button("Close", 16, Color("555c78"))
 	close.custom_minimum_size.x = 160
 	close.pressed.connect(func(): main.close_debug_menu())

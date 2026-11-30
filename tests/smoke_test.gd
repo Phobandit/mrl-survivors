@@ -994,7 +994,9 @@ func _check_equipment_save() -> void:
 	Meta.add_item(GameData.roll_equipment("boots", 1))
 	Meta.equipped["boots"] = 1
 	Meta.reset()
-	var reset_ok: bool = Meta.gear.is_empty() and Meta.equipped.is_empty() and Meta.next_item_uid == 1 and Meta.currency("silver_ingot") == 3 and Meta.currency("gold_ingot") == 1
+	# A fresh save has no currency at all (and isn't owed the old saves' ingot gift)
+	var reset_ok: bool = Meta.gear.is_empty() and Meta.equipped.is_empty() and Meta.next_item_uid == 1 and Meta.currency("silver_ingot") == 0 and Meta.currency("gold_ingot") == 0 \
+		and Meta.crystals == 0 and "ingots" in Meta.grants
 	_report("EQUIP SAVE", debug_ok and reload_ok and dropped_ok and old_ok and reset_ok, "debug +%d random, +%d SSR (one per slot %s), +10 Ingots %s; reload same %s; unknown ids dropped %s; old save empty %s; reset clears %s" % [added_rnd, added_ssr, ssr_ok, ingots_ok, reload_ok, dropped_ok, old_ok, reset_ok])
 
 

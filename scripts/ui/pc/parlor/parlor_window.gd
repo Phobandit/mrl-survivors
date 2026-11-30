@@ -70,6 +70,7 @@ func _build() -> void:
 	host.add_theme_constant_override("margin_right", 22)
 	main_bg.add_child(host)
 	show_tab("featured")
+	Tutorial.notify("parlor_opened")
 
 
 ## Opens a tab (optionally with one of its banners selected).
@@ -81,6 +82,7 @@ func show_tab(id: String, banner_id: String = "") -> void:
 		banner_choice[id] = banner_id
 	_set_page(_make_page(id))
 	_build_nav()
+	Tutorial.notify("parlor_tab:" + id)
 
 
 func _make_page(id: String) -> Control:
@@ -183,6 +185,7 @@ func _build_nav() -> void:
 			row.add_child(badge)
 		nav.add_child(b)
 		nav_buttons[id] = b
+		Tutorial.tag(b, "parlor_tab:" + id)
 
 
 func _tab_box(on: bool, hover: bool) -> StyleBoxFlat:
@@ -258,10 +261,12 @@ func banner_detail(banner_id: String, pool: String) -> VBoxContainer:
 	var p1 := PS.pull_button(Loc.t(verb + " x1"), GameData.currency_text(cur, b["cost"]), Color("3a6fd8"))
 	p1.disabled = not Meta.can_pull(banner_id, 1)
 	p1.pressed.connect(func(): summon(banner_id, 1))
+	Tutorial.tag(p1, "pull:%s:1" % banner_id)
 	buttons.add_child(p1)
 	var p10 := PS.pull_button(Loc.t(verb + " x10"), GameData.currency_text(cur, b["cost10"]), Color("b0852b"))
 	p10.disabled = not Meta.can_pull(banner_id, 10)
 	p10.pressed.connect(func(): summon(banner_id, 10))
+	Tutorial.tag(p10, "pull:%s:10" % banner_id)
 	buttons.add_child(p10)
 	if Meta.pull_blocked(banner_id, 1) or Meta.pull_blocked(banner_id, 10):
 		v.add_child(UI.label("Inventory full: salvage items in the Armory to make room.", 12, Color("ff8a8a")))
@@ -293,6 +298,7 @@ func summon(banner_id: String, count: int, pool: String = "") -> void:
 	r.meter_before = meter_before
 	_set_page(r)
 	_build_nav()
+	Tutorial.notify("summon:%s:%d" % [banner_id, count])
 
 
 func _record(banner_id: String, pool: String, res: Array) -> void:

@@ -31,6 +31,10 @@ var equipped: Dictionary = {}      # slot -> uid of the item worn there (any her
 var next_item_uid := 1
 var grants: Array = []             # one-time gifts already given to this save (e.g. "ingots")
 var last_workshop: Dictionary = {}  # what the hopper did when the last run ended (not saved)
+# Tutorial progress (scripts/story/tutorial.gd): the checkpoint a new session resumes from, or
+# "done". A fresh save starts at the first step; saves from before the tutorial skip it.
+var tutorial := "done"
+var no_tutorial := false  # tests and sims: the tutorial never starts or blocks input
 
 ## A building was upgraded. Hook for future building effects (see building_effect()).
 signal building_upgraded(id: String, level: int)
@@ -72,6 +76,7 @@ const TEST_BACKUP_PATH := "user://save.test_backup.json"
 
 
 func begin_test_sandbox() -> void:
+	no_tutorial = true
 	if not FileAccess.file_exists(TEST_BACKUP_PATH) and FileAccess.file_exists(SAVE_PATH):
 		DirAccess.copy_absolute(ProjectSettings.globalize_path(SAVE_PATH), ProjectSettings.globalize_path(TEST_BACKUP_PATH))
 
@@ -88,11 +93,12 @@ func _restore_test_backup() -> void:
 
 
 func reset() -> void:
-	crystals = GameData.STARTING_CRYSTALS
+	crystals = GameData.STARTING_CRYSTALS  # 0: a fresh save starts with no currency at all
 	heroes = {STARTER_HERO: 1}
 	relics = {}
 	selected_hero = STARTER_HERO
-	tokens = GameData.STARTER_TOKENS.duplicate()
+	tokens = {}
+	tutorial = "yukiko"
 	starlight = {"hero": 0, "relic": 0}
 	total_pulls = 0
 	runs = 0
@@ -108,10 +114,13 @@ func reset() -> void:
 	gear = []
 	equipped = {}
 	next_item_uid = 1
-	grants = GameData.SAVE_GRANTS.keys()  # a new save already starts with them (STARTER_TOKENS)
+	grants = GameData.SAVE_GRANTS.keys()  # catch-up gifts for old saves: a new save never gets them
 	last_workshop = {}
 	save_game()
 	changed.emit()
+	var t := get_node_or_null("/root/Tutorial")
+	if t != null:  # (at the very first launch it starts itself once loaded)
+		t.restart()
 
 
 func load_game() -> void:
@@ -219,6 +228,7 @@ func load_game() -> void:
 			grants.append(str(g))
 	_give_grants()
 	last_workshop = {}
+	tutorial = str(data.get("tutorial", "done"))  # saves from before the tutorial skip it
 	selected_stage = str(data.get("selected_stage", "meadow"))
 	if not GameData.STAGES.has(selected_stage) or not is_stage_unlocked(selected_stage):
 		selected_stage = "meadow"
@@ -264,6 +274,7 @@ func save_game() -> void:
 		"equipped": equipped,
 		"next_item_uid": next_item_uid,
 		"grants": grants,
+		"tutorial": tutorial,
 	}, "\t"))
 
 

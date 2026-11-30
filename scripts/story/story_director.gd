@@ -10,6 +10,9 @@ extends RefCounted
 ##   {"delay": s, "message": {"thread": id, "author": profile id, "text": text or {lang: text}}}
 ##       sends a Parley message (parley_store.gd post): unread badge, desktop notification
 ##   {"delay": s, "flag": name}      sets a story flag for the user (for later "requires_flags")
+##   {"delay": s, "give": {currency id: amount}, "grant": id}
+##       gives currency; with "grant", only once per save (Meta.grants)
+##   {"delay": s, "tutorial": event}  reports `event` to the tutorial (scripts/story/tutorial.gd)
 ##
 ## Done events and flags are kept per save slot (save_slot_manager.gd), so each user gets the
 ## story once. Messages are stamped with the real time they arrive.
@@ -94,3 +97,15 @@ static func _run_step(step: Dictionary, slot: int) -> void:
 		ParleyStore.get_store().post(String(m.get("thread", "")), msg, slot)
 	if step.has("flag"):
 		SaveSlots.set_flag(String(step["flag"]), slot)
+	if step.has("give"):  # currency gift, once per save: kept in Meta.grants under "grant"
+		var gid := String(step.get("grant", ""))
+		if gid == "" or not gid in Meta.grants:
+			for cur in step["give"]:
+				Meta.add_currency(String(cur), int(step["give"][cur]))
+			if gid != "":
+				Meta.grants.append(gid)
+			Meta.save_game()
+	if step.has("tutorial"):
+		var t := (Engine.get_main_loop() as SceneTree).root.get_node_or_null("Tutorial")
+		if t != null:
+			t.notify(String(step["tutorial"]))

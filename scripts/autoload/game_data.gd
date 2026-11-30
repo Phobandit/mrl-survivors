@@ -37,7 +37,7 @@ func hero_sprite(hero_id: String) -> Texture2D:
 func max_copies(kind: String) -> int:
 	return MAX_RELIC_COPIES if kind == "relic" else MAX_COPIES
 const OVERFLOW_REFUND := [10, 30, 100]  # crystals refunded for copies past max
-const STARTING_CRYSTALS := 1000
+const STARTING_CRYSTALS := 0  # a fresh save has no currency: the tutorial's gift buys its first Mystery Box x10
 const HERO_RANK_BONUS := 0.06  # +HP and +damage per extra copy of a hero
 
 var RARITY_COLORS := [Color("8fb3d9"), Color("c08cff"), Color("ffc94d")]

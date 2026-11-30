@@ -63,7 +63,10 @@ func _ready() -> void:
 	bar.add_child(spacer)
 	var done := UI.button("Done", 16, Color("555c78"))
 	done.custom_minimum_size = Vector2(150, 50)
-	done.pressed.connect(func(): win.show_tab(win.tab))
+	done.pressed.connect(func():
+		win.show_tab(win.tab)
+		Tutorial.notify("parlor_results_done"))
+	Tutorial.tag(done, "parlor_done")
 	bar.add_child(done)
 	if banner_id != "starlight":
 		var b: Dictionary = GameData.BANNERS[banner_id]

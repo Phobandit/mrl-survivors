@@ -61,6 +61,7 @@ func _ready() -> void:
 					GameData.STAGES["meadow"][p[0]] = float(p[1])
 		overrides = args[si + 1]
 	Meta.no_save = true
+	Meta.no_tutorial = true
 	main = MainScript.new()
 	main.no_quit = true
 	add_child(main)
