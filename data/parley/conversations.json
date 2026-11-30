@@ -1,0 +1,64 @@
+{
+	"_help": "Parley conversations. Every text field (server, category and channel names, message text) is either plain text or {\"en\": ..., \"zh_CN\": ...}; a missing language falls back to en. Messages: author = a profiles.json id (\"player\" = the logged-in user), time = \"YYYY-MM-DDTHH:MM\". Thread ids: \"<server id>/<channel id>\" for channels, the dm id for direct messages.",
+	"servers": [
+		{
+			"id": "haven_hall",
+			"name": {"en": "Haven Hall", "zh_CN": "避风港大厅"},
+			"icon": "",
+			"color": "#c0733a",
+			"members": ["solenne", "brakka", "wren", "mirela", "player", "nyx", "kairo", "grimm", "pip"],
+			"categories": [
+				{
+					"name": {"en": "Information", "zh_CN": "信息"},
+					"channels": [
+						{
+							"id": "announcements",
+							"name": {"en": "announcements", "zh_CN": "公告"},
+							"messages": [
+								{"author": "solenne", "time": "2026-11-27T10:00", "text": {"en": "The Workshop now builds tools for the road. Every one comes back fully charged after a run. Ask at the forge.", "zh_CN": "工坊现在可以打造出征用的工具了。每次出征归来，工具都会重新充满。详情请到熔炉询问。"}}
+							]
+						}
+					]
+				},
+				{
+					"name": {"en": "Text Channels", "zh_CN": "文字频道"},
+					"channels": [
+						{
+							"id": "general",
+							"name": {"en": "general", "zh_CN": "综合"},
+							"messages": [
+								{"author": "brakka", "time": "2026-11-28T21:02", "text": {"en": "Gate's shut for the night. Anyone else see the glow over Emberfall?", "zh_CN": "城门今晚关了。还有人看到余烬荒原那边的火光吗？"}},
+								{"author": "wren", "time": "2026-11-28T21:03", "text": {"en": "I did! The whole sky went orange.", "zh_CN": "我看到了！整片天都变成橙色了。"}},
+								{"author": "wren", "time": "2026-11-28T21:03", "text": {"en": "Is that... normal?", "zh_CN": "这……正常吗？"}},
+								{"author": "solenne", "time": "2026-11-28T21:05", "text": {"en": "It is the Ember Tyrant stirring. Stay inside the walls tonight.", "zh_CN": "那是余烬暴君在苏醒。今晚待在城墙里面。"}},
+								{"author": "mirela", "time": "2026-11-28T21:06", "text": {"en": "Or stop by my shop first. Burn salve, two for one.", "zh_CN": "或者先来我店里一趟。烧伤药膏，买一送一。"}},
+								{"author": "mirela", "time": "2026-11-28T21:06", "text": {"en": "Fire resistance not guaranteed.", "zh_CN": "不保证防火。"}},
+								{"author": "brakka", "time": "2026-11-28T21:08", "text": {"en": "Mirela.", "zh_CN": "米蕾拉。"}},
+								{"author": "player", "time": "2026-11-28T21:10", "text": {"en": "I'm heading out at dawn. Anyone want to come along?", "zh_CN": "我天亮就出发。有人要一起来吗？"}},
+								{"author": "solenne", "time": "2026-11-29T08:14", "text": {"en": "The Royal Parlor had new arrivals this morning. Fresh faces, fresh blades.", "zh_CN": "皇家会客厅今早来了新客人。新面孔，新刀刃。"}},
+								{"author": "wren", "time": "2026-11-29T08:15", "text": {"en": "I'm going to summon a dragon. I can feel it.", "zh_CN": "我要召唤出一条龙。我有预感。"}},
+								{"author": "brakka", "time": "2026-11-29T08:15", "text": {"en": "You said that last week.", "zh_CN": "你上周也这么说。"}}
+							]
+						},
+						{
+							"id": "off_topic",
+							"name": {"en": "off-topic", "zh_CN": "闲聊"},
+							"messages": []
+						}
+					]
+				}
+			]
+		}
+	],
+	"dms": [
+		{"id": "dm_vixen", "with": "vixen", "messages": [
+			{"author": "vixen", "time": "2026-11-28T22:40", "text": {"en": "Heard you're heading to Emberfall. Save a few fire imps for me, would you?", "zh_CN": "听说你要去余烬荒原。给我留几只火焰小鬼，好吗？"}}
+		]},
+		{"id": "dm_tock", "with": "tock", "messages": [
+			{"author": "tock", "time": "2026-11-29T07:51", "text": {"en": "The Workshop hopper jammed again. If you find a crystal the size of a fist, it's mine.", "zh_CN": "工坊的料斗又卡住了。要是你找到一颗拳头大的水晶，那是我的。"}}
+		]},
+		{"id": "dm_lumi", "with": "lumi", "messages": [
+			{"author": "lumi", "time": "2026-11-29T01:17", "text": {"en": "The spirits whispered your name tonight. Nothing ominous! Probably.", "zh_CN": "今晚灵魂们低语了你的名字。没什么不祥的！大概吧。"}}
+		]}
+	]
+}

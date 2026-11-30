@@ -33,7 +33,6 @@ window/stretch/aspect="expand"
 [internationalization]
 
 locale/translations=PackedStringArray("res://locale/strings.zh_CN.translation")
-locale/fallback="en"
 
 [physics]
 

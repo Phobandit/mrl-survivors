@@ -1,7 +1,7 @@
 extends Node
 ## Captures a screenshot of a menu screen for layout checks, then quits.
 ## Usage: godot --path . res://tests/screenshot.tscn -- <screen> <out.png> [pull]
-##   screen: menu | gacha | collection | barracks | setup | town | settings | debug | (run modes)
+##   screen: menu (Select User) | pc <page> | gacha | collection | barracks | setup | town | settings | debug | (run modes)
 ##   pull: also do a 10x summon first (gacha only)    tip <n>: then focus result card n (gacha only)
 ##   owned: unlock sample heroes (heroes only)
 ## The save is backed up and restored, so this never changes real progress.
@@ -101,15 +101,73 @@ func _ready() -> void:
 				if vi >= 0:
 					await get_tree().process_frame
 					main.current._view(args[vi + 1])
-		"settings":
-			main.show_settings()
-		"debug":  # F12 panel over the main menu, after pressing a few of its buttons
-			main.show_menu()
+		"settings":  # the PC Settings window (volume, language, records, controls, reset)
+			load("res://scripts/ui/pc/save_slot_manager.gd").log_in(1)
+			main.show_pc("desktop")
 			await get_tree().process_frame
-			var ev := InputEventKey.new()
-			ev.keycode = KEY_F12
-			ev.pressed = true
-			Input.parse_input_event(ev)
+			main.current.page.open_settings()
+		"pc":  # pc [boot|login|desktop|start|settings|parley|parley_dm|parley_empty]: the PC menu at that page (default login)
+			var SaveSlots = load("res://scripts/ui/pc/save_slot_manager.gd")
+			var page := "login"
+			for a in args:
+				if a in ["boot", "login", "desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates", "parlor_results", "parlor_star"]:
+					page = a
+			if page in ["desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates", "parlor_results", "parlor_star"]:
+				SaveSlots.log_in(1)
+				main.show_pc("desktop")
+			else:
+				main.show_pc(page)
+			if page == "boot":
+				main.current.page.set_process(false)  # hold the boot screen
+				main.current.page._bar.value = 0.6
+			await get_tree().process_frame
+			if page == "start":
+				main.current.page.open_start_menu()
+			if page == "settings":
+				main.current.page.open_settings()
+			if page in ["daisy", "daisy_chat"]:  # first Settings visit: Daisy's welcome arrives
+				var Story = load("res://scripts/story/story_director.gd")
+				Story.time_scale = 0.05
+				main.current.page.open_settings()
+				await get_tree().create_timer(0.6).timeout
+				if page == "daisy_chat":
+					main.current.page.window.close()
+					main.current.page.open_conversation("dm_daisy")
+			if page.begins_with("parlor"):  # Royal Parlor app: parlor (Featured) / _hero / _equipment / _shop / _rates / _results / _star
+				for app in load("res://scripts/ui/pc/pc_apps.gd").APPS:
+					if app["id"] == "parlor":
+						main.current.open_app(app)
+				await get_tree().process_frame
+				var pa = main.current.page.window
+				match page:
+					"parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates":
+						if page == "parlor_rates":  # a couple of summons for the history list
+							Meta.crystals += 1800
+							pa.summon("hero_common", 10)
+							pa.summon("equip_common", 10)
+						pa.show_tab(page.substr(7))
+					"parlor_results":
+						seed(11)
+						Meta.tokens["gold_sigil"] = 9
+						pa.summon("hero_legend", 10)
+					"parlor_star":  # a full Starlight meter: the free summon is ready
+						Meta.starlight["hero"] = GameData.STARLIGHT_MAX
+						pa.show_tab("hero", "starlight")
+			if page.begins_with("parley"):  # Parley open on #general, a DM, or the empty #off-topic
+				for app in load("res://scripts/ui/pc/pc_apps.gd").APPS:
+					if app["id"] == "parley":
+						main.current.open_app(app)
+				await get_tree().process_frame
+				var pw = main.current.page.window
+				if page == "parley_dm":
+					pw.show_dms()
+				elif page == "parley_empty":
+					pw.open_thread("haven_hall/off_topic")
+		"debug":  # the debug panel over the PC desktop (Start > Debug), after pressing a few of its buttons
+			load("res://scripts/ui/pc/save_slot_manager.gd").log_in(1)
+			main.show_pc("desktop")
+			await get_tree().process_frame
+			main.current.page.debug_requested.emit()
 			await get_tree().process_frame
 			await get_tree().process_frame
 			var d = main.debug_menu

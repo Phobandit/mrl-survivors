@@ -1,0 +1,112 @@
+extends Control
+## One desktop icon (an entry from pc_apps.gd): image or placeholder tile, caption below.
+## Click selects it; double-click, Enter or controller A (ui_accept) opens it.
+
+signal opened(app: Dictionary)
+
+const TILE := 64.0
+const SIZE := Vector2(104, 108)
+
+var app: Dictionary
+var _texture: Texture2D = null
+var _hover := false
+var _caption: Label
+
+
+func _ready() -> void:
+	custom_minimum_size = SIZE
+	focus_mode = Control.FOCUS_ALL
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	var path: String = app.get("icon", "")
+	if path != "" and ResourceLoader.exists(path):
+		_texture = load(path)
+	_caption = Label.new()
+	_caption.text = app["name"]
+	_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_caption.add_theme_font_size_override("font_size", 14)
+	_caption.add_theme_constant_override("outline_size", 4)
+	_caption.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_caption.position = Vector2(2, TILE + 14)
+	_caption.size = Vector2(SIZE.x - 4, SIZE.y - TILE - 14)
+	add_child(_caption)
+	mouse_entered.connect(func():
+		_hover = true
+		Sfx.play("hover")
+		queue_redraw())
+	mouse_exited.connect(func():
+		_hover = false
+		queue_redraw())
+	focus_entered.connect(queue_redraw)
+	focus_exited.connect(queue_redraw)
+
+
+func open() -> void:
+	Sfx.play("click")
+	opened.emit(app)
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		accept_event()
+		grab_focus()
+		if event.double_click:
+			open()
+	elif event.is_action_pressed("ui_accept"):
+		accept_event()
+		open()
+
+
+func _draw() -> void:
+	var col: Color = app.get("color", Color("6b7bd0"))
+	if has_focus() or _hover:  # selection box, like a desktop icon
+		var sel := Color(0.55, 0.7, 1.0, 0.28 if has_focus() else 0.14)
+		draw_style_box(_box(sel, Color(0.7, 0.82, 1.0, 0.7 if has_focus() else 0.0)), Rect2(Vector2.ZERO, SIZE))
+	var tile := Rect2(Vector2((SIZE.x - TILE) / 2.0, 8), Vector2(TILE, TILE))
+	if _texture != null:  # the image on a tile in the app's color (icons may be transparent)
+		draw_style_box(_box(col, col.lightened(0.35), 14, 2), tile)
+		draw_texture_rect(_texture, tile.grow(-4), false)
+		return
+	# Placeholder: a rounded tile in the app's color with its initial
+	draw_style_box(_box(col.darkened(0.15), col.lightened(0.35), 14, 2), tile)
+	draw_rect(Rect2(tile.position + Vector2(6, 6), Vector2(TILE - 12, TILE * 0.35)), Color(1, 1, 1, 0.12))
+	if app.get("glyph", "") == "chat":
+		_draw_chat(tile.get_center())
+		return
+	if app.get("glyph", "") == "house":
+		_draw_house(tile.get_center(), col)
+		return
+	var font := get_theme_default_font()
+	var letter: String = Loc.t(app["name"]).substr(0, 1).to_upper()
+	var fs := 34
+	var w := font.get_string_size(letter, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	draw_string_outline(font, tile.position + Vector2((TILE - w) / 2.0, TILE * 0.68), letter, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0, 0, 0, 0.55))
+	draw_string(font, tile.position + Vector2((TILE - w) / 2.0, TILE * 0.68), letter, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+
+
+## "chat" glyph: two overlapping speech bubbles (Parley's mark).
+func _draw_chat(c: Vector2) -> void:
+	draw_style_box(_box(Color(1, 1, 1, 0.5), Color(0, 0, 0, 0), 9, 0), Rect2(c + Vector2(-6, -18), Vector2(26, 20)))
+	draw_style_box(_box(Color.WHITE, Color(0, 0, 0, 0), 10, 0), Rect2(c + Vector2(-20, -8), Vector2(29, 21)))
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-14, 11), c + Vector2(-18, 20), c + Vector2(-5, 12)]), Color.WHITE)
+	for i in 3:  # typing dots
+		draw_circle(c + Vector2(-13 + i * 7.5, 2.5), 2.2, app.get("color", Color("6c6ff2")).darkened(0.2))
+
+
+## "house" glyph: a little house with a lit window (Haven).
+func _draw_house(c: Vector2, col: Color) -> void:
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-19, -2), c + Vector2(0, -19), c + Vector2(19, -2)]), Color.WHITE)
+	draw_rect(Rect2(c + Vector2(-14, -3), Vector2(28, 20)), Color.WHITE)
+	draw_rect(Rect2(c + Vector2(-4, 5), Vector2(8, 12)), col.darkened(0.35))  # door
+	draw_rect(Rect2(c + Vector2(-11, 1), Vector2(5, 5)), Color("ffd36b"))     # lit windows
+	draw_rect(Rect2(c + Vector2(6, 1), Vector2(5, 5)), Color("ffd36b"))
+
+
+func _box(bg: Color, border: Color, radius: int = 8, width: int = 1) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = border
+	s.set_border_width_all(width)
+	s.set_corner_radius_all(radius)
+	return s

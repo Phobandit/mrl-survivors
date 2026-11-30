@@ -12,6 +12,7 @@ const EquipIcon = preload("res://scripts/ui/equipment_icon.gd")
 const TAB_COLOR := Color("7a4fc0")
 
 var main
+var return_to := "town"  # "town" (Haven) or "pc" (the PC desktop): where Back and Esc go
 var category := "hero"
 var banner_id := "hero_common"
 var wallet_slot: HBoxContainer
@@ -48,7 +49,7 @@ func _ready() -> void:
 	root.add_child(top)
 	var back := UI.button("< Back", 18, Color("555c78"))
 	back.custom_minimum_size = Vector2(120, 44)
-	back.pressed.connect(func(): main.show_town())
+	back.pressed.connect(_back)
 	top.add_child(back)
 	var titles := UI.vbox(0)
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -575,6 +576,14 @@ func _animate_card(card: Control, delay: float, rarity: int) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
+		_back()
+
+
+## Back / Esc: to the PC desktop when opened from it, else to Haven.
+func _back() -> void:
+	if return_to == "pc":
+		main.show_pc("desktop")
+	else:
 		main.show_town()
 
 

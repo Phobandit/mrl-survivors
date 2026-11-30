@@ -1,24 +1,30 @@
 extends Node
-## Root of the game: registers input actions and swaps between menu screens and runs.
+## Root of the game: registers input actions and swaps between screens and runs. The game
+## opens on the PC (boot, then Select User); its desktop is the hub every screen returns to.
 
-const MainMenu = preload("res://scripts/ui/main_menu.gd")
 const GachaScreen = preload("res://scripts/ui/gacha_screen.gd")
 const RunSetup = preload("res://scripts/ui/run_setup.gd")
 const BarracksScreen = preload("res://scripts/ui/barracks_screen.gd")
 const ArmoryScreen = preload("res://scripts/ui/armory_screen.gd")
-const SettingsScreen = preload("res://scripts/ui/settings_screen.gd")
 const TownScreen = preload("res://scripts/ui/town_screen.gd")
 const World = preload("res://scripts/run/world.gd")
 const DebugMenu = preload("res://scripts/ui/debug_menu.gd")
+const PcScreen = preload("res://scripts/ui/pc/pc_screen.gd")
 
 var current: Node
 var debug_menu: CanvasLayer = null
+var no_quit := false  # tests: quit_game() only emits quit_requested
+
+signal quit_requested
 
 
-# --- Debug panel (F12, debug builds only: running from the editor or a debug export) ---------
+# --- Debug panel (debug builds only: running from the editor or a debug export) -------------
+# Opened from the PC desktop's Start menu (Debug); during a run, F12 opens it (the desktop
+# can't be reached mid-run).
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F12 and OS.is_debug_build():
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F12 and OS.is_debug_build() \
+			and (debug_menu != null or (current != null and current.get_script() == World)):
 		get_viewport().set_input_as_handled()
 		if debug_menu == null:
 			open_debug_menu()
@@ -41,18 +47,19 @@ func close_debug_menu() -> void:
 	debug_menu.queue_free()
 	debug_menu = null
 	# Screens that show currency redraw with the new amounts (a run is left as it is).
-	if current and current.get_script() == MainMenu:
-		show_menu()
-	elif current and current.get_script() == GachaScreen:
+	if current and current.get_script() == GachaScreen:
 		current._refresh()
 	elif current and current.get_script() == TownScreen:
 		show_town()  # building levels may have changed
+	elif current and current.get_script() == PcScreen and current.page != null and current.page.get("window") != null \
+			and current.page.window.has_method("refresh"):
+		current.page.window.refresh()  # an open Royal Parlor shows the new amounts
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_setup_input()
-	show_menu()
+	show_pc("boot")
 
 
 func _swap(node: Node) -> void:
@@ -66,24 +73,43 @@ func _swap(node: Node) -> void:
 	add_child(node)
 
 
+## The hub: the PC desktop (Select User when nobody is logged in). Screens' Back and the end of
+## a run come here.
 func show_menu() -> void:
-	_swap(MainMenu.new())
+	show_pc("desktop")
 
 
-func show_gacha() -> void:
-	_swap(GachaScreen.new())
+## Closes the game (PC Shut Down).
+func quit_game() -> void:
+	quit_requested.emit()
+	if not no_quit:
+		get_tree().quit()
 
 
-func show_settings() -> void:
-	_swap(SettingsScreen.new())
+## The Royal Parlor (summons). return_to: "town" (from Haven) or "pc" (from the PC desktop).
+func show_gacha(return_to: String = "town") -> void:
+	var g := GachaScreen.new()
+	g.return_to = return_to
+	_swap(g)
 
 
-func show_town() -> void:
+## The PC (scripts/ui/pc/). stage: "boot" (game start), "login", or "desktop" (coming back
+## from a screen; falls back to Select User when nobody is logged in).
+func show_pc(stage: String = "boot") -> void:
+	var pc := PcScreen.new()
+	pc.stage = stage
+	_swap(pc)
+
+
+## Haven (the PC desktop's Haven icon). return_to is accepted for the desktop icon system;
+## Haven's Back always returns to the desktop.
+func show_town(_return_to: String = "") -> void:
 	_swap(TownScreen.new())
 
 
-## Pre-run screen: active hero, stage choice, Start Run.
-func show_run_setup() -> void:
+## Pre-run screen (the PC desktop's MRL-Survivors icon): active hero, stage choice, Start Run.
+## return_to is accepted for the desktop icon system; Back always returns to the desktop.
+func show_run_setup(_return_to: String = "") -> void:
 	_swap(RunSetup.new())
 
 

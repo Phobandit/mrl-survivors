@@ -1,7 +1,7 @@
 extends Control
-## Pre-run screen (main menu > Start Run): shows the active hero, lets you pick the stage, lists
+## Pre-run screen (the PC desktop's MRL-Survivors icon): shows the active hero, lets you pick the stage, lists
 ## the Workshop tools the run starts with (all their charges), and starts the run. Heroes are chosen in the Barracks (Haven); "Change hero" goes there
-## and comes back here. Esc goes back to the menu.
+## and comes back here. Back / Esc return to the PC desktop.
 
 const UI = preload("res://scripts/ui/ui.gd")
 const Starfield = preload("res://scripts/ui/starfield.gd")
@@ -28,7 +28,7 @@ func _ready() -> void:
 	var back := UI.button("< Back", 18, Color("555c78"))
 	back.custom_minimum_size = Vector2(120, 68)  # same size as every other menu's Back
 	back.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	back.pressed.connect(func(): main.show_menu())
+	back.pressed.connect(_back)
 	top.add_child(back)
 	var title := UI.label("PREPARE FOR THE RUN", 34, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 5)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -162,4 +162,8 @@ func _style_stages() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
-		main.show_menu()
+		_back()
+
+
+func _back() -> void:
+	main.show_pc("desktop")

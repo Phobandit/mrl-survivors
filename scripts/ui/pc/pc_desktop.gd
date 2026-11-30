@@ -1,0 +1,239 @@
+extends Control
+## The PC desktop: wallpaper, the icon grid (built from pc_apps.gd) and a taskbar with the
+## Start button, the logged-in user and a clock. The Start menu holds Settings (a desktop
+## window, pc_settings.gd), Log Off and Shut Down. Esc (or controller Back) closes an open
+## window, else opens and closes the Start menu. New Parley messages (story events) pop up as
+## a notification in the bottom-right corner (pc_toast.gd); clicking it opens the chat.
+## Debug builds add Debug to the Start menu (the developer panel, debug_menu.gd).
+
+signal app_opened(app: Dictionary)
+signal log_off
+signal shut_down
+signal language_changed  # from the Settings window: pc_screen rebuilds the desktop
+signal debug_requested   # Start > Debug (debug builds): pc_screen opens Main's debug panel
+
+const UI = preload("res://scripts/ui/ui.gd")
+const Settings = preload("res://scripts/ui/pc/pc_settings.gd")
+const Apps = preload("res://scripts/ui/pc/pc_apps.gd")
+const Icon = preload("res://scripts/ui/pc/pc_icon.gd")
+const SaveSlots = preload("res://scripts/ui/pc/save_slot_manager.gd")
+const Wallpaper = preload("res://scripts/ui/pc/pc_wallpaper.gd")
+const Toast = preload("res://scripts/ui/pc/pc_toast.gd")
+const ParleyStore = preload("res://scripts/ui/pc/parley/parley_store.gd")
+const ParleyWindow = preload("res://scripts/ui/pc/parley/parley_window.gd")
+const PT = preload("res://scripts/ui/pc/parley/parley_theme.gd")
+const StoryDirector = preload("res://scripts/story/story_director.gd")
+const TASKBAR_HEIGHT := 48.0
+const ACCENT := Color("8f74e8")
+
+var icons: Array = []
+var start_button: Button
+var start_menu: PanelContainer
+var start_menu_first: Button  # focused when the Start menu opens
+var window: PanelContainer = null  # the open desktop window (pc_window.gd), if any
+var toast  # pc_toast.gd: chat notifications, bottom right
+var clock_label: Label
+var _clock_text := ""
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(Wallpaper.new())
+	# Clicking empty desktop closes the Start menu and clears the icon selection
+	var backdrop := Control.new()
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.pressed:
+			close_start_menu()
+			var f := get_viewport().gui_get_focus_owner()
+			if f != null:
+				f.release_focus())
+	add_child(backdrop)
+
+	# Icons flow top to bottom, then into the next column, like a desktop
+	var grid := VFlowContainer.new()
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	grid.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	grid.offset_left = 16
+	grid.offset_top = 16
+	grid.offset_right = -16
+	grid.offset_bottom = -TASKBAR_HEIGHT - 16
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(grid)
+	for app in Apps.APPS:
+		var icon := Icon.new()
+		icon.app = app
+		icon.opened.connect(func(a: Dictionary): app_opened.emit(a))
+		grid.add_child(icon)
+		icons.append(icon)
+
+	_build_taskbar()
+	_build_start_menu()
+	toast = Toast.new()
+	toast.bottom_gap = TASKBAR_HEIGHT
+	toast.clicked.connect(open_conversation)
+	add_child(toast)
+	ParleyStore.get_store().message_posted.connect(_on_message_posted)
+	if not icons.is_empty():
+		icons[0].call_deferred("grab_focus")
+
+
+func _exit_tree() -> void:
+	var store = ParleyStore.get_store()
+	if store.message_posted.is_connected(_on_message_posted):
+		store.message_posted.disconnect(_on_message_posted)
+
+
+## A chat message arrived: notify, unless Parley is open on that conversation already.
+func _on_message_posted(tid: String) -> void:
+	if window != null and window.get_script() == ParleyWindow and window.thread == tid:
+		return
+	var store = ParleyStore.get_store()
+	var msgs: Array = store.messages(tid)
+	if msgs.is_empty():
+		return
+	var msg: Dictionary = msgs.back()
+	toast.show_message(tid, store.profile(String(msg.get("author", ""))), ParleyStore.text(msg.get("text", "")), PT.APP_NAME)
+	Sfx.play("message")
+
+
+## Opens Parley on a conversation (clicking a notification).
+func open_conversation(tid: String) -> void:
+	if toast.thread_id == tid:
+		toast.dismiss()
+	open_window(ParleyWindow)
+	if window != null and window.get_script() == ParleyWindow:
+		window.open_thread(tid)
+
+
+func _build_taskbar() -> void:
+	var bar := PanelContainer.new()
+	bar.add_theme_stylebox_override("panel", UI.style(Color(0.04, 0.05, 0.09, 0.9), Color(1, 1, 1, 0.1), 0, 0, 6.0))
+	bar.anchor_left = 0
+	bar.anchor_right = 1
+	bar.anchor_top = 1
+	bar.anchor_bottom = 1
+	bar.offset_top = -TASKBAR_HEIGHT
+	bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	add_child(bar)
+	var row := UI.hbox(12)
+	bar.add_child(row)
+	start_button = UI.button("Start", 16, ACCENT)
+	start_button.custom_minimum_size = Vector2(96, 36)
+	start_button.pressed.connect(toggle_start_menu)
+	row.add_child(start_button)
+	var user := UI.label(SaveSlots.slot_name(maxi(SaveSlots.active_slot, 0)), 15, UI.MUTED)
+	user.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(user)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(spacer)
+	clock_label = UI.label("", 13, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+	clock_label.add_theme_constant_override("line_spacing", -2)
+	clock_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	clock_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	row.add_child(clock_label)
+	_update_clock()
+
+
+func _build_start_menu() -> void:
+	start_menu = UI.panel(Color(0.06, 0.07, 0.12, 0.97), ACCENT.darkened(0.2))
+	start_menu.anchor_top = 1
+	start_menu.anchor_bottom = 1
+	start_menu.offset_left = 8
+	start_menu.offset_bottom = -TASKBAR_HEIGHT - 6
+	start_menu.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	start_menu.custom_minimum_size.x = 230
+	start_menu.visible = false
+	add_child(start_menu)
+	var v := UI.vbox(8)
+	start_menu.add_child(v)
+	v.add_child(UI.label(SaveSlots.slot_name(maxi(SaveSlots.active_slot, 0)), 18, Color.WHITE))
+	v.add_child(HSeparator.new())
+	var settings := UI.button("Settings", 16, Color("3d6b5c"))
+	settings.custom_minimum_size.y = 40
+	settings.pressed.connect(open_settings)
+	v.add_child(settings)
+	start_menu_first = settings
+	if OS.is_debug_build():  # developer panel (debug_menu.gd): editor runs and debug exports only
+		var dbg := UI.button("Debug", 16, Color("ff8a3d"))
+		dbg.custom_minimum_size.y = 40
+		dbg.pressed.connect(func():
+			start_menu.visible = false
+			debug_requested.emit())
+		v.add_child(dbg)
+	var off := UI.button("Log Off", 16, Color("555c78"))
+	off.custom_minimum_size.y = 40
+	off.pressed.connect(func(): log_off.emit())
+	v.add_child(off)
+	var down := UI.button("Shut Down", 16, Color("8a3b3b"))
+	down.custom_minimum_size.y = 40
+	down.pressed.connect(func(): shut_down.emit())
+	v.add_child(down)
+
+
+func open_start_menu() -> void:
+	start_menu.visible = true
+	start_menu_first.grab_focus()
+
+
+## Opens the Settings window (story trigger "pc_settings_opened").
+func open_settings() -> void:
+	open_window(Settings)
+	StoryDirector.trigger("pc_settings_opened")
+
+
+## Opens a desktop window (a pc_window.gd script). One window at a time: opening another
+## closes the current one; opening the one already open keeps it.
+func open_window(script: Script) -> void:
+	start_menu.visible = false
+	if window != null:
+		if window.get_script() == script:
+			return
+		window.close()
+	var w = script.new()
+	window = w
+	w.closed.connect(func():
+		if window == w:
+			window = null
+			start_button.grab_focus())
+	if w.has_signal("language_changed"):
+		w.language_changed.connect(func(): language_changed.emit())
+	add_child(w)
+	move_child(toast, -1)  # notifications stay on top
+
+
+func close_start_menu() -> void:
+	if start_menu.visible:
+		start_menu.visible = false
+		start_button.grab_focus()
+
+
+func toggle_start_menu() -> void:
+	if start_menu.visible:
+		close_start_menu()
+	else:
+		open_start_menu()
+
+
+func _process(_delta: float) -> void:
+	_update_clock()
+
+
+func _update_clock() -> void:
+	var d := Time.get_datetime_dict_from_system()
+	var text := "%02d:%02d\n%04d-%02d-%02d" % [d["hour"], d["minute"], d["year"], d["month"], d["day"]]
+	if text != _clock_text:
+		_clock_text = text
+		clock_label.text = text
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		if window != null:  # Esc closes an open window first
+			window.close()
+		else:
+			toggle_start_menu()

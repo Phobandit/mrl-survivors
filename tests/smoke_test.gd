@@ -25,6 +25,7 @@ var powerups_dropped := false
 var gems_checked := false
 var dodge_timer := 1.0
 var dodge_check := ""
+var startup_ok := false
 
 
 func _ready() -> void:
@@ -55,7 +56,10 @@ func _ready() -> void:
 			Meta.stages_cleared[sid] = 1
 		Meta.selected_stage = OS.get_cmdline_user_args()[si + 1]
 	main = MainScript.new()
+	main.no_quit = true  # PC Shut Down must not end the test
 	add_child(main)
+	# The game opens on the PC's boot screen (there is no main menu any more)
+	startup_ok = main.current != null and main.current.get_script() == main.PcScreen and main.current.stage == "boot"
 	Engine.time_scale = 4.0
 	Engine.max_physics_steps_per_frame = 16
 	var args := OS.get_cmdline_user_args()
@@ -1178,15 +1182,329 @@ func _drive_menus() -> void:
 	await get_tree().process_frame
 	var back_ok: bool = main.current.get_script() == main.RunSetup
 	print("RUN SETUP: Barracks back returns to run setup: %s%s" % [back_ok, "" if back_ok else "  FAIL"])
-	main.show_menu()
-	await get_tree().process_frame
-	var menu_buttons: Array = main.current.find_children("*", "Button", true, false).map(func(b): return b.text)
-	var menu_ok: bool = not "Summon" in menu_buttons and not "Collection" in menu_buttons and GameData.BASE_NAME in menu_buttons
-	print("MAIN MENU: buttons %s%s" % [str(menu_buttons), "" if menu_ok else "  FAIL"])
+	_report("STARTUP", startup_ok, "the game opens on the PC boot screen")
+	await _check_pc()
 	await _check_workshop()
 	Meta.end_test_sandbox()
 	print("SMOKE TEST DONE (save restored)")
 	get_tree().quit()
+
+
+## PC: boot (skipped) -> Select User -> desktop -> apps and back -> Log Off -> Select User ->
+## log in -> Shut Down (quits) ; Select User's Shut Down quits too, its Esc does nothing.
+func _check_pc() -> void:
+	const PcBoot = preload("res://scripts/ui/pc/pc_boot.gd")
+	const PcLogin = preload("res://scripts/ui/pc/pc_login.gd")
+	const PcDesktop = preload("res://scripts/ui/pc/pc_desktop.gd")
+	const PcApps = preload("res://scripts/ui/pc/pc_apps.gd")
+	const SaveSlots = preload("res://scripts/ui/pc/save_slot_manager.gd")
+	var bad: PackedStringArray = []
+	var esc := InputEventAction.new()
+	esc.action = "ui_cancel"
+	esc.pressed = true
+	var page_is := func(script) -> bool:
+		return main.current.get_script() == main.PcScreen and main.current.page != null and main.current.page.get_script() == script
+	var quits := [0]
+	main.quit_requested.connect(func(): quits[0] += 1)
+	main.show_pc("boot")
+	await get_tree().process_frame
+	if not page_is.call(PcBoot):
+		bad.append("PC did not boot")
+	else:
+		main.current.page.skip()
+		await get_tree().process_frame
+	if not page_is.call(PcLogin):
+		bad.append("no Select User after boot")
+	else:
+		var login = main.current.page
+		if login.cards.size() != SaveSlots.SLOT_COUNT:
+			bad.append("%d user cards" % login.cards.size())
+		login.select(1)
+		login.log_in()
+		await get_tree().process_frame
+	if not page_is.call(PcDesktop) or SaveSlots.active_slot != 1:
+		bad.append("login: desktop=%s slot=%d" % [page_is.call(PcDesktop), SaveSlots.active_slot])
+	else:
+		var desk = main.current.page
+		if desk.icons.size() != PcApps.APPS.size():
+			bad.append("%d icons" % desk.icons.size())
+		# Start > Settings: a window with the volume slider and language buttons; switching the
+		# language rebuilds the desktop with the window still open; Esc closes it
+		desk.open_settings()
+		await get_tree().process_frame
+		var lang_before := Loc.language
+		var other: String = "zh_CN" if lang_before != "zh_CN" else "en"
+		var lang_button = desk.window.find_child("Lang_" + other, true, false) if desk.window != null else null
+		var has_slider: bool = desk.window != null and not desk.window.find_children("*", "HSlider", true, false).is_empty()
+		if lang_button == null or not has_slider:
+			bad.append("Settings window: slider=%s language button=%s" % [has_slider, lang_button != null])
+		else:
+			lang_button.pressed.emit()
+			await get_tree().process_frame
+			desk = main.current.page
+			if Loc.language != other or desk.window == null:
+				bad.append("language switch: now %s, window reopened=%s" % [Loc.language, desk.window != null])
+			Loc.set_language(lang_before)
+			main.current.show_desktop()
+			await get_tree().process_frame
+			desk = main.current.page
+			desk.open_settings()
+			await get_tree().process_frame
+			# Reset progress: the first click only arms it, the second erases (Meta.reset)
+			Meta.runs = 7
+			desk.window._on_reset()
+			var armed_kept: bool = Meta.runs == 7
+			desk.window._on_reset()
+			if not armed_kept or Meta.runs != 0 or not desk.window.reset_button.disabled:
+				bad.append("Settings reset: first click kept=%s, runs after=%d" % [armed_kept, Meta.runs])
+			desk._unhandled_input(esc)
+			await get_tree().process_frame
+			if desk.window != null or desk.start_menu.visible:
+				bad.append("Esc did not close the Settings window")
+		await _check_parley(desk, bad)
+		var confirm := InputEventAction.new()  # keyboard / controller confirm on the first icon
+		confirm.action = "ui_accept"
+		confirm.pressed = true
+		var icon_for := func(id: String):
+			for ic in desk.icons:
+				if ic.app["id"] == id:
+					return ic
+			return null
+		# MRL-Survivors: opens run setup; its Back (Esc) returns to the desktop
+		icon_for.call("survivors")._gui_input(confirm)
+		await get_tree().process_frame
+		if main.current.get_script() != main.RunSetup:
+			bad.append("MRL-Survivors icon did not open run setup")
+		else:
+			main.current._unhandled_input(esc)
+			await get_tree().process_frame
+			if not page_is.call(PcDesktop):
+				bad.append("run setup Esc did not return to the desktop")
+		desk = main.current.page
+		# Haven: opens the town; its Esc returns to the desktop
+		icon_for = func(id: String):
+			for ic in desk.icons:
+				if ic.app["id"] == id:
+					return ic
+			return null
+		icon_for.call("haven")._gui_input(confirm)
+		await get_tree().process_frame
+		if main.current.get_script() != main.TownScreen:
+			bad.append("Haven icon did not open Haven")
+		else:
+			main.current._unhandled_input(esc)
+			await get_tree().process_frame
+			if not page_is.call(PcDesktop):
+				bad.append("Haven Esc did not return to the desktop")
+		desk = main.current.page
+		# Start > Debug opens the debug panel (debug builds); Close shuts it
+		var dbg_buttons: Array = desk.start_menu.find_children("*", "Button", true, false).filter(func(b): return b.text == "Debug")
+		if dbg_buttons.size() != (1 if OS.is_debug_build() else 0):
+			bad.append("Start menu Debug buttons: %d" % dbg_buttons.size())
+		elif not dbg_buttons.is_empty():
+			dbg_buttons[0].pressed.emit()
+			await get_tree().process_frame
+			var opened: bool = main.debug_menu != null
+			main.close_debug_menu()
+			await get_tree().process_frame
+			if not opened or main.debug_menu != null or not page_is.call(PcDesktop):
+				bad.append("Start > Debug: opened %s, closed %s" % [opened, main.debug_menu == null])
+		desk = main.current.page
+		icon_for = func(id: String):
+			for ic in desk.icons:
+				if ic.app["id"] == id:
+					return ic
+			return null
+		icon_for.call("parlor")._gui_input(confirm)
+		await get_tree().process_frame
+		await _check_parlor_app(desk, bad)
+		desk._unhandled_input(esc)  # Esc closes the window
+		await get_tree().process_frame
+		if desk.window != null:
+			bad.append("Esc did not close the Royal Parlor window")
+	if not page_is.call(PcDesktop) or SaveSlots.active_slot != 1:
+		bad.append("Royal Parlor did not return to the desktop")
+	else:
+		main.current.page.toggle_start_menu()
+		main.current.page.log_off.emit()
+		await get_tree().process_frame
+	if not page_is.call(PcLogin) or SaveSlots.is_logged_in():
+		bad.append("Log Off did not return to Select User")
+	else:
+		main.current.page.log_in()
+		await get_tree().process_frame
+		main.current.page.shut_down.emit()
+		await get_tree().process_frame
+	if quits[0] != 1 or SaveSlots.is_logged_in():
+		bad.append("desktop Shut Down: quit requests %d, logged in %s" % [quits[0], SaveSlots.is_logged_in()])
+	main.show_menu()  # nobody logged in: the hub is Select User
+	await get_tree().process_frame
+	if not page_is.call(PcLogin):
+		bad.append("show_menu() while logged off did not show Select User")
+	else:
+		var login_page = main.current.page
+		login_page.get_viewport().push_input(esc)  # Esc does nothing here
+		await get_tree().process_frame
+		if not page_is.call(PcLogin) or quits[0] != 1:
+			bad.append("Esc on Select User changed something")
+		login_page.shut_down.emit()
+		await get_tree().process_frame
+		if quits[0] != 2:
+			bad.append("Select User Shut Down did not quit")
+	_report("PC MENU", bad.is_empty(), "boot, login, desktop, settings window, Parlor and back, log off, shut down" if bad.is_empty() else ", ".join(bad))
+
+
+## Royal Parlor PC app: the icon opens it as a window; every tab opens (Relic Summons only while
+## relics are on); a 10x hero summon spends the banner's cost, shows 10 result cards and adds
+## a history entry; Done returns to the tab; a Featured tile opens its summon tab.
+func _check_parlor_app(desk, bad: PackedStringArray) -> void:
+	const ParlorWindow = preload("res://scripts/ui/pc/parlor/parlor_window.gd")
+	const ParlorResults = preload("res://scripts/ui/pc/parlor/parlor_results.gd")
+	var pw = desk.window
+	if pw == null or pw.get_script() != ParlorWindow:
+		bad.append("Royal Parlor icon did not open its window")
+		return
+	var opened: Array = []
+	for t in ParlorWindow.TABS:
+		pw.show_tab(t["id"])
+		await get_tree().process_frame
+		if pw.tab == t["id"]:
+			opened.append(t["id"])
+	var want: int = ParlorWindow.TABS.size() - (0 if GameData.RELICS_ENABLED else 1)
+	if opened.size() != want:
+		bad.append("Parlor tabs opened: %s" % str(opened))
+	ParlorWindow.history.clear()
+	Meta.crystals += 2000
+	var before := Meta.crystals
+	pw.show_tab("hero", "hero_common")
+	await get_tree().process_frame
+	pw.summon("hero_common", 10)
+	await get_tree().process_frame
+	var res_page = pw.page
+	var cost: int = GameData.BANNERS["hero_common"]["cost10"]
+	var refunds := 0
+	if res_page != null and res_page.get_script() == ParlorResults:
+		for r in res_page.results:
+			refunds += int(r.get("refund", 0))
+	if res_page == null or res_page.get_script() != ParlorResults or res_page.cards.size() != 10 \
+			or Meta.crystals != before - cost + refunds or ParlorWindow.history.size() != 1:
+		bad.append("Parlor 10x summon: page %s, %d cards, crystals %d -> %d, history %d" % [
+			res_page.get_script().resource_path.get_file() if res_page else "none", res_page.cards.size() if res_page and "cards" in res_page else 0,
+			before, Meta.crystals, ParlorWindow.history.size()])
+	else:
+		res_page.get_child(res_page.get_child_count() - 1).get_children().filter(func(c): return c is Button and c.text == "Done")[0].pressed.emit()
+		await get_tree().process_frame
+		if pw.tab != "hero" or pw.page.get_script() == ParlorResults:
+			bad.append("Parlor Done did not return to Hero Summons")
+	pw.show_tab("featured")
+	await get_tree().process_frame
+	var tiles: Array = pw.page.find_children("*", "Button", true, false).filter(func(b): return b.size_flags_horizontal == Control.SIZE_EXPAND_FILL)
+	if tiles.is_empty():
+		bad.append("Featured has no banner tiles")
+	else:
+		tiles[0].pressed.emit()
+		await get_tree().process_frame
+		if pw.tab == "featured":
+			bad.append("Featured tile did not open its summon tab")
+
+
+## Parley (PC chat app): opens from its desktop icon as a window on #general with the member
+## list; DMs start unread and opening one clears its badge; a live post() shows as unread;
+## the close button returns to the desktop.
+func _check_parley(desk, bad: PackedStringArray) -> void:
+	const ParleyStore = preload("res://scripts/ui/pc/parley/parley_store.gd")
+	const ParleyWindow = preload("res://scripts/ui/pc/parley/parley_window.gd")
+	preload("res://scripts/story/story_director.gd").reset()  # no story messages arriving mid-check
+	ParleyStore.reload()
+	var app: Dictionary = {}
+	for a in preload("res://scripts/ui/pc/pc_apps.gd").APPS:
+		if a["id"] == "parley":
+			app = a
+	if app.is_empty():
+		bad.append("no Parley icon")
+		return
+	main.current.open_app(app)
+	await get_tree().process_frame
+	var pw = desk.window
+	if pw == null or pw.get_script() != ParleyWindow:
+		bad.append("Parley did not open as a window")
+		return
+	var store = ParleyStore.get_store()
+	var general_msgs: int = store.messages("haven_hall/general").size()
+	var rendered: int = pw.chat.list.get_child_count()
+	if pw.thread != "haven_hall/general" or general_msgs < 8 or not pw.members.visible or rendered < 4:
+		bad.append("Parley server view: thread %s, %d messages, %d rows, members %s" % [pw.thread, general_msgs, rendered, pw.members.visible])
+	if store.unread("haven_hall/general") != 0 or store.unread("haven_hall/announcements") == 0:
+		bad.append("Parley channel unread: general %d, announcements %d" % [store.unread("haven_hall/general"), store.unread("haven_hall/announcements")])
+	pw.show_dms()
+	await get_tree().process_frame
+	var opened: String = pw.thread
+	var before: int = store.dm_unread()
+	var other := "dm_tock" if opened != "dm_tock" else "dm_lumi"
+	var other_unread: int = store.unread(other)
+	pw.sidebar.rows[other].pressed.emit()
+	await get_tree().process_frame
+	if pw.members.visible or other_unread == 0 or store.unread(other) != 0 or store.dm_unread() >= before or pw.home_icon.badge_count != store.dm_unread():
+		bad.append("Parley DMs: %s unread %d -> %d, total %d -> %d, badge %d" % [other, other_unread, store.unread(other), before, store.dm_unread(), pw.home_icon.badge_count])
+	store.post("dm_lumi", {"author": "lumi", "time": "2026-11-29T09:00", "text": "Live message test"})
+	await get_tree().process_frame
+	if store.unread("dm_lumi") == 0 and pw.thread != "dm_lumi":
+		bad.append("Parley live post not unread")
+	pw.close()
+	await get_tree().process_frame
+	if desk.window != null or main.current.page != desk:
+		bad.append("Parley close did not return to the desktop")
+	ParleyStore.reload()
+	preload("res://scripts/ui/pc/save_slot_manager.gd").clear_app_state()
+	await _check_story_daisy(desk, bad)
+
+
+## Story event: the first time Settings opens, Daisy's welcome DM arrives (3 messages, unread,
+## a notification each); opening Settings again doesn't repeat it; another user gets it too.
+func _check_story_daisy(desk, bad: PackedStringArray) -> void:
+	const StoryDirector = preload("res://scripts/story/story_director.gd")
+	const SaveSlots = preload("res://scripts/ui/pc/save_slot_manager.gd")
+	const ParleyStore = preload("res://scripts/ui/pc/parley/parley_store.gd")
+	var store = ParleyStore.get_store()
+	StoryDirector.reset()  # drop the welcome started by the Settings check above
+	SaveSlots.clear_app_state()
+	StoryDirector.time_scale = 0.02
+	var before: int = store.messages("dm_daisy").size()
+	desk.open_settings()
+	var waited := 0.0
+	while store.messages("dm_daisy").size() < 3 and waited < 5.0:
+		await get_tree().process_frame
+		waited += get_process_delta_time()
+	var got: int = store.messages("dm_daisy").size()
+	var toast_up: bool = desk.toast.visible and desk.toast.thread_id == "dm_daisy"
+	var listed: bool = store.dm_list().any(func(d): return d["id"] == "dm_daisy")
+	if before != 0 or got != 3 or store.unread("dm_daisy") != 3 or not toast_up or not listed:
+		bad.append("Daisy event: %d -> %d messages, unread %d, notification %s, in DMs %s" % [before, got, store.unread("dm_daisy"), toast_up, listed])
+	desk.window.close()
+	desk.open_settings()  # second time: no repeat
+	for i in 10:
+		await get_tree().process_frame
+	if store.messages("dm_daisy").size() != 3:
+		bad.append("Daisy event repeated (%d messages)" % store.messages("dm_daisy").size())
+	desk.window.close()
+	desk.toast.clicked.emit("dm_daisy")  # clicking the notification opens the chat on it
+	await get_tree().process_frame
+	if desk.window == null or desk.window.thread != "dm_daisy" or store.unread("dm_daisy") != 0:
+		bad.append("notification click did not open Daisy's chat")
+	elif desk.window.sidebar.rows.keys().front() != "dm_daisy":
+		bad.append("Daisy's new DM is not first in the list")
+	if desk.window != null:
+		desk.window.close()
+	var slot := SaveSlots.active_slot
+	SaveSlots.active_slot = (slot + 1) % SaveSlots.SLOT_COUNT  # another user hasn't seen it
+	var other_has: int = store.messages("dm_daisy").size()
+	var other_can: bool = StoryDirector.can_play(StoryDirector.events()[0], SaveSlots.active_slot)
+	SaveSlots.active_slot = slot
+	if other_has != 0 or not other_can:
+		bad.append("Daisy event leaked to another user (%d messages, can play %s)" % [other_has, other_can])
+	StoryDirector.time_scale = 1.0
+	StoryDirector.reset()
+	SaveSlots.clear_app_state()
 
 
 ## Equipment banners through Meta.pull: rarity and slot spread over real summons, the 10x

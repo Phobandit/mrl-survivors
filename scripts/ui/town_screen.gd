@@ -1,5 +1,5 @@
 extends Control
-## Haven: the home base, reached from the main menu. A night-time town (TownBackdrop) with
+## Haven: the home base, reached from the PC desktop's Haven icon. A night-time town (TownBackdrop) with
 ## five buildings (TownBuilding, GameData.BASE_BUILDINGS) that work as menu buttons. Each one
 ## opens its menu: a building whose "screen" is set opens that screen (Main.show_<screen>()),
 ## the Workshop opens its own panel (workshop_panel.gd), and the rest open a placeholder panel
@@ -96,7 +96,7 @@ func _build_top_bar() -> void:
 	back_button = UI.button("< Back", 18, Color("555c78"))
 	back_button.custom_minimum_size = Vector2(120, 68)
 	back_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	back_button.pressed.connect(func(): main.show_menu())
+	back_button.pressed.connect(_back)
 	row.add_child(back_button)
 	var titles := UI.vbox(0)
 	titles.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -327,13 +327,18 @@ func _close_placeholder() -> void:
 		buildings[last_id].grab_focus()
 
 
+## Back / Esc: to the PC desktop.
+func _back() -> void:
+	main.show_pc("desktop")
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		if modal != null:
 			_close_placeholder()
 		else:
-			main.show_menu()
+			_back()
 	elif modal == null and get_viewport().gui_get_focus_owner() == null and (event.is_action_pressed("ui_left") or event.is_action_pressed("ui_right") or event.is_action_pressed("ui_accept")):
 		# Nothing focused yet (mouse users never need it): the first key press picks a building.
 		get_viewport().set_input_as_handled()

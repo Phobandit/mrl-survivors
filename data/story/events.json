@@ -1,0 +1,20 @@
+{
+	"_help": "Story events (scripts/story/story_director.gd). id: unique. trigger: what starts it (see triggers below). once: play only once per user (default true). requires: event ids that must have played first. requires_flags: story flags that must be set. steps: run in order, each after its delay (seconds): {\"message\": {\"thread\": DM or channel id, \"author\": profiles.json id, \"text\": text or {\"en\": ..., \"zh_CN\": ...}}} or {\"flag\": name}. A message to a thread that doesn't exist yet starts a DM with its author. Triggers sent by the game so far: pc_settings_opened (the PC desktop's Settings window opens).",
+	"events": [
+		{
+			"id": "daisy_welcome",
+			"trigger": "pc_settings_opened",
+			"steps": [
+				{"delay": 1.5, "message": {"thread": "dm_daisy", "author": "daisy", "text": {
+					"en": "Hi there, welcome to the PC! I'm Daisy. I keep this old machine running.",
+					"zh_CN": "你好，欢迎使用这台电脑！我是黛西，这台老机器一直由我照看。"}}},
+				{"delay": 2.5, "message": {"thread": "dm_daisy", "author": "daisy", "text": {
+					"en": "You found Settings! Master Volume sets how loud everything is, and Language switches the whole game between English and Chinese. Changes save right away.",
+					"zh_CN": "你找到设置啦！主音量控制所有声音的大小，语言可以把整个游戏切换成英文或中文。改动会立刻保存。"}}},
+				{"delay": 2.5, "message": {"thread": "dm_daisy", "author": "daisy", "text": {
+					"en": "If you ever need me, I'm right here in Parley. Have fun!",
+					"zh_CN": "需要我的时候，随时在 Parley 里找我。玩得开心！"}}}
+			]
+		}
+	]
+}

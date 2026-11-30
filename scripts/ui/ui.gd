@@ -140,6 +140,29 @@ static func volume_row() -> HBoxContainer:
 	return row
 
 
+## Language buttons, one per Loc.LANGUAGES entry, the current one highlighted. Each name is
+## written in its own language (never translated), so you can always find your way back.
+## Picking another language switches (and saves) it, then calls on_changed (screens rebuild
+## there, since text built in code doesn't re-translate by itself).
+static func language_row(on_changed: Callable, button_width: float = 170.0) -> HBoxContainer:
+	var langs := hbox(12)
+	for l in Loc.LANGUAGES:
+		var on: bool = Loc.language == l[0]
+		var b := button(l[1], 18, Color("3a6fd8") if on else Color("444a60"))
+		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		b.name = "Lang_" + l[0]
+		b.custom_minimum_size = Vector2(button_width, 44)
+		if on:
+			b.add_theme_stylebox_override("normal", style(Color("3a6fd8").darkened(0.2), Color.WHITE, 10, 2))
+		b.pressed.connect(func():
+			if Loc.language != l[0]:
+				Loc.set_language(l[0])
+				Sfx.play("click")
+				on_changed.call())
+		langs.add_child(b)
+	return langs
+
+
 static func fmt_time(t: float) -> String:
 	var s := int(t)
 	@warning_ignore("integer_division")

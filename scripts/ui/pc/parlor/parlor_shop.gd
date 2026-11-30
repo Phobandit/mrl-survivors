@@ -1,0 +1,89 @@
+extends VBoxContainer
+## Royal Parlor > Shop: Daily Deals and the crystal Exchange. MOCK-UP: the layout is in place,
+## but nothing can be bought yet: prices, limits and the daily reset aren't designed, so every
+## offer shows "Coming soon". Fill in DEALS / EXCHANGE ("cost" in crystals, "limit") and
+## hook the buttons up to Meta when the economy is decided.
+
+const PS = preload("res://scripts/ui/pc/parlor/parlor_style.gd")
+const UI = preload("res://scripts/ui/ui.gd")
+
+# Daily Deals: what each offer gives ({currency: amount}); "cost" null = not priced yet.
+const DEALS := [
+	{"name": "Daily gift", "gives": {"crystals": 0}, "cost": null, "free": true},
+	{"name": "Silver Sigil", "gives": {"silver_sigil": 1}, "cost": null},
+	{"name": "Silver Ingot", "gives": {"silver_ingot": 1}, "cost": null},
+	{"name": "Gold Sigil", "gives": {"gold_sigil": 1}, "cost": null},
+]
+# Exchange: crystals for banner currency, any time; "limit" = per week, null = not decided.
+const EXCHANGE := [
+	{"gives": "silver_sigil", "cost": null, "limit": null},
+	{"gives": "silver_ingot", "cost": null, "limit": null},
+	{"gives": "gold_sigil", "cost": null, "limit": null},
+]
+
+var win
+
+
+func _ready() -> void:
+	add_theme_constant_override("separation", 10)
+	add_child(PS.header(Loc.t("Daily Deals"), Loc.t("New offers every day (coming soon)")))
+	var deals := GridContainer.new()
+	deals.columns = DEALS.size()
+	deals.add_theme_constant_override("h_separation", 12)
+	add_child(deals)
+	for d in DEALS:
+		deals.add_child(_deal(d))
+
+	var ex_head := UI.vbox(0)
+	add_child(ex_head)
+	ex_head.add_child(UI.label("Exchange", 17, PS.TEXT))
+	ex_head.add_child(UI.label("Trade crystals for banner currency, any time", 13, PS.MUTED))
+	for x in EXCHANGE:
+		add_child(_trade(x))
+
+
+func _deal(d: Dictionary) -> PanelContainer:
+	var free := bool(d.get("free", false))
+	var p := PS.panel(PS.CARD, Color("3fbf7f") if free else PS.BORDER, 12, 12.0)
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var v := UI.vbox(8)
+	p.add_child(v)
+	var art := PanelContainer.new()
+	art.add_theme_stylebox_override("panel", PS.box(PS.BG, Color(0, 0, 0, 0), 10))
+	art.custom_minimum_size.y = 56
+	v.add_child(art)
+	var cur: String = d["gives"].keys()[0]
+	var icon := preload("res://scripts/ui/currency_icon.gd").new()
+	icon.currency = cur
+	icon.custom_minimum_size = Vector2(34, 34)
+	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	art.add_child(icon)
+	v.add_child(UI.label(d["name"], 14, PS.TEXT))
+	v.add_child(UI.label(Loc.t("Free · 1 per day") if free else Loc.t("Price not set yet"), 12, PS.MUTED))
+	var buy := UI.button("Coming soon", 13, Color("3fbf7f") if free else PS.ACCENT)
+	buy.custom_minimum_size.y = 36
+	buy.disabled = true  # mock-up: nothing on sale yet
+	v.add_child(buy)
+	return p
+
+
+func _trade(x: Dictionary) -> PanelContainer:
+	var p := PS.panel(PS.CARD, PS.BORDER, 10, 5.0)
+	var h := UI.hbox(14)
+	p.add_child(h)
+	var from := UI.currency_chip("crystals", Loc.t("? Crystals"), 14)
+	from.custom_minimum_size.x = 170
+	h.add_child(from)
+	h.add_child(UI.label("->", 14, PS.FAINT))
+	var to := UI.currency_chip(x["gives"], "1 " + String(GameData.CURRENCIES[x["gives"]]["name"]), 14)
+	to.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(to)
+	var limit := UI.label(Loc.t("Limit not set"), 12, PS.MUTED)
+	limit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(limit)
+	var b := UI.button("Coming soon", 13, PS.ACCENT)
+	b.custom_minimum_size = Vector2(140, 34)
+	b.disabled = true
+	h.add_child(b)
+	return p

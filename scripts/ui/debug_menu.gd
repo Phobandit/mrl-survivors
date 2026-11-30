@@ -1,5 +1,6 @@
 extends CanvasLayer
-## Developer debug panel (F12, debug builds only): add or clear any currency (Materials and
+## Developer debug panel (debug builds only; opened from the PC desktop's Start menu, or F12
+## during a run): add or clear any currency (Materials and
 ## Ingots too), build and max the Workshop tools, add equipment, and set Haven building levels.
 ## Changes save immediately. Works on any screen, including mid-run (the game stays paused
 ## while it is open).
@@ -141,7 +142,7 @@ func _ready() -> void:
 		for id in GameData.CURRENCY_ORDER:
 			_change(id, 10000 if id == "crystals" else 100))
 	row.add_child(all)
-	var close := UI.button("Close  (F12)", 16, Color("555c78"))
+	var close := UI.button("Close", 16, Color("555c78"))
 	close.custom_minimum_size.x = 160
 	close.pressed.connect(func(): main.close_debug_menu())
 	row.add_child(close)

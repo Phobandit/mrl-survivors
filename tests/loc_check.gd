@@ -7,7 +7,7 @@ extends Node
 
 const MainScript = preload("res://scripts/main.gd")
 # Words that stay as they are in every language (keys, rarities, abbreviations, language names)
-const ALLOWED := ["SSR", "SR", "Esc", "Shift", "Ctrl", "WASD", "F12", "DPS", "MRL", "English", "Debug", "XP", "HP", "SMG", "EMP", "MIRV"]
+const ALLOWED := ["SSR", "SR", "Esc", "Shift", "Ctrl", "WASD", "F12", "DPS", "MRL", "Survivors", "Parley", "English", "Debug", "XP", "HP", "SMG", "EMP", "MIRV"]
 
 var main
 var misses := {}  # text -> screen
@@ -78,12 +78,17 @@ func _check(n: Node, text: String, where: String) -> void:
 
 
 func _walk() -> void:
-	main.show_menu()
-	await _scan("menu")
+	main.show_pc("login")
+	await _scan("select user")
+	preload("res://scripts/ui/pc/save_slot_manager.gd").log_in(0)
+	main.show_pc("desktop")
+	await _frames()
+	main.current.page.open_start_menu()
+	await _scan("desktop + start menu")
+	main.current.page.open_settings()
+	await _scan("pc settings")
 	main.show_run_setup()
 	await _scan("run setup")
-	main.show_settings()
-	await _scan("settings")
 	main.show_barracks()
 	await _scan("barracks")
 	for tab in ["weapons", "equipment"]:
