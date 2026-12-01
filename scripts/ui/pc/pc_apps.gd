@@ -26,4 +26,8 @@ const APPS := [
 		"window": "res://scripts/ui/pc/collection/collection_window.gd"},
 	{"id": "parley", "name": "Parley", "icon": "", "glyph": "chat", "color": Color("6c6ff2"),
 		"window": "res://scripts/ui/pc/parley/parley_window.gd"},
+	{"id": "equipment", "name": "Equipment", "icon": "", "glyph": "armor", "color": Color("4a5f86"),
+		"window": "res://scripts/ui/pc/equipment/equipment_window.gd"},
+	{"id": "test_lab", "name": "Test Lab", "icon": "", "glyph": "flask", "color": Color("2f8f6a"),
+		"screen": "test_lab"},
 ]

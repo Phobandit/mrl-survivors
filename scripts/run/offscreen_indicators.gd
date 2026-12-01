@@ -1,5 +1,5 @@
 extends Control
-## Arrows on the screen edge pointing at power-ups, chests and the map event when out of view.
+## Arrows on the screen edge pointing at shrines, chests, tokens and the map event when out of view.
 ## Each arrow is colored like its item and shows a small dot of that color plus the distance.
 
 const MARGIN := 34.0      # left / right / bottom inset
@@ -37,7 +37,7 @@ func _draw() -> void:
 			var dir := (sp - center).normalized()
 			var tx := half.x / absf(dir.x) if absf(dir.x) > 0.0001 else INF
 			var ty := half.y / absf(dir.y) if absf(dir.y) > 0.0001 else INF
-			var pos := center + dir * minf(tx, ty)
+			var pos := _clear_of_minimap(center + dir * minf(tx, ty), 26.0)
 			var side := dir.orthogonal()
 			var tip := pos + dir * 28.0
 			var big := 1.0 + 0.12 * sin(Time.get_ticks_msec() / 180.0)
@@ -53,27 +53,52 @@ func _draw() -> void:
 			lp.x = clampf(lp.x, 6.0, size.x - lw - 6.0)
 			draw_string_outline(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color(0, 0, 0, 0.85))
 			draw_string(font, lp, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col.lightened(0.3))
+	var ppos: Vector2 = world.player.global_position
+	# (Camps get no edge arrows: the Test Lab's Tab map shows them, see minimap.gd.)
+	# The nearest unused shrines: a diamond marker, so they read apart from the round item markers.
+	var unused: Array = world.shrines.filter(func(s): return not s.used)
+	unused.sort_custom(func(a, b): return a.global_position.distance_squared_to(ppos) < b.global_position.distance_squared_to(ppos))
+	for s in unused.slice(0, GameData.SHRINE_ARROWS):
+		_item_arrow(s, to_screen, view, center, half, font, pulse, true)
 	for p in world.pickups:
 		if p.kind == "xp" or p.kind == "crystal":
 			continue  # never pointed at (and there can be thousands of gems)
-		var col: Color = p.indicator_color()
-		if col.a <= 0.0:
-			continue
-		var sp: Vector2 = to_screen * p.global_position
-		if view.grow(-8.0).has_point(sp):
-			continue  # visible on screen already
-		var dir := (sp - center).normalized()
-		# Where the ray from the screen center leaves the inset rectangle.
-		var tx := half.x / absf(dir.x) if absf(dir.x) > 0.0001 else INF
-		var ty := half.y / absf(dir.y) if absf(dir.y) > 0.0001 else INF
-		var pos := center + dir * minf(tx, ty)
-		var side := dir.orthogonal()
-		var tip := pos + dir * 20.0
-		draw_circle(pos, 15.0, Color(0, 0, 0, 0.55))
+		_item_arrow(p, to_screen, view, center, half, font, pulse, false)
+
+
+## An edge marker that would land on the corner minimap (Test Lab) slides down below it.
+func _clear_of_minimap(pos: Vector2, r: float) -> Vector2:
+	var mc = world.hud.minimap_corner if world.hud != null else null
+	if mc == null or not mc.visible:
+		return pos
+	var box: Rect2 = mc.get_global_rect().grow(r + 4.0)
+	if box.has_point(pos):
+		pos.y = box.end.y + 2.0
+	return pos
+
+
+func _item_arrow(p, to_screen: Transform2D, view: Rect2, center: Vector2, half: Vector2, font: Font, pulse: float, diamond: bool) -> void:
+	var col: Color = p.indicator_color()
+	if col.a <= 0.0:
+		return
+	var sp: Vector2 = to_screen * p.global_position
+	if view.grow(-8.0).has_point(sp):
+		return  # visible on screen already
+	var dir := (sp - center).normalized()
+	# Where the ray from the screen center leaves the inset rectangle.
+	var tx := half.x / absf(dir.x) if absf(dir.x) > 0.0001 else INF
+	var ty := half.y / absf(dir.y) if absf(dir.y) > 0.0001 else INF
+	var pos := _clear_of_minimap(center + dir * minf(tx, ty), 20.0)
+	var side := dir.orthogonal()
+	var tip := pos + dir * 20.0
+	draw_circle(pos, 15.0, Color(0, 0, 0, 0.55))
+	if diamond:
+		draw_colored_polygon(PackedVector2Array([pos + Vector2(0, -11), pos + Vector2(9, 0), pos + Vector2(0, 11), pos + Vector2(-9, 0)]), Color(col, pulse))
+	else:
 		draw_circle(pos, 9.0, Color(col, pulse))
-		draw_colored_polygon(PackedVector2Array([tip, pos + dir * 8.0 + side * 10.0, pos + dir * 8.0 - side * 10.0]), col)
-		var meters := "%dm" % roundi(p.global_position.distance_to(world.player.global_position) / 32.0)
-		var tw := font.get_string_size(meters, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-		var label_pos := pos - dir * 28.0 + Vector2(-tw / 2.0, 4.0)
-		draw_string_outline(font, label_pos, meters, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, Color(0, 0, 0, 0.8))
-		draw_string(font, label_pos, meters, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col.lightened(0.3))
+	draw_colored_polygon(PackedVector2Array([tip, pos + dir * 8.0 + side * 10.0, pos + dir * 8.0 - side * 10.0]), col)
+	var meters := "%dm" % roundi(p.global_position.distance_to(world.player.global_position) / 32.0)
+	var tw := font.get_string_size(meters, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	var label_pos := pos - dir * 28.0 + Vector2(-tw / 2.0, 4.0)
+	draw_string_outline(font, label_pos, meters, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, Color(0, 0, 0, 0.8))
+	draw_string(font, label_pos, meters, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col.lightened(0.3))

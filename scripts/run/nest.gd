@@ -53,7 +53,7 @@ func _physics_process(delta: float) -> void:
 	spawn_t = spawn_every
 	if world.player.position.distance_to(position) > 1100.0:
 		return
-	if world.enemies.size() - world.prop_count >= world.MAX_ENEMIES + 40:
+	if world.wave_count() >= world.MAX_ENEMIES + 40:
 		return
 	var e = world.spawn_enemy(world._pick_type(), position + Vector2.from_angle(randf() * TAU) * (radius + 6.0), false)
 	e.knock = (e.position - position).normalized() * 260.0  # pops out of the mound

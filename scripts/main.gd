@@ -10,10 +10,13 @@ const TownScreen = preload("res://scripts/ui/town_screen.gd")
 const World = preload("res://scripts/run/world.gd")
 const DebugMenu = preload("res://scripts/ui/debug_menu.gd")
 const PcScreen = preload("res://scripts/ui/pc/pc_screen.gd")
+const FeedbackNotes = preload("res://scripts/dev/feedback_notes.gd")
 
 var current: Node
 var debug_menu: CanvasLayer = null
+var feedback: CanvasLayer = null  # dev feedback notes (F5), debug builds only
 var no_quit := false  # tests: quit_game() only emits quit_requested
+var game_mode := "standard"  # GameData.GAME_MODES id: which program runs start from
 
 signal quit_requested
 
@@ -60,7 +63,18 @@ func close_debug_menu() -> void:
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_setup_input()
+	if OS.is_debug_build():  # F5: write a feedback note on any screen (scripts/dev/feedback_notes.gd)
+		feedback = FeedbackNotes.new()
+		feedback.main = self
+		# The last child of the root sees every key first (before the screens and the tutorial).
+		get_tree().root.add_child.call_deferred(feedback)
 	show_pc("boot")
+
+
+func _exit_tree() -> void:
+	if feedback != null and is_instance_valid(feedback):
+		feedback.flush()  # the game is closing: notes go to feedback/inbox.md
+		feedback.queue_free()
 
 
 func _swap(node: Node) -> void:
@@ -109,8 +123,19 @@ func show_town(_return_to: String = "") -> void:
 
 
 ## Pre-run screen (the PC desktop's MRL-Survivors icon): active hero, stage choice, Start Run.
-## return_to is accepted for the desktop icon system; Back always returns to the desktop.
-func show_run_setup(_return_to: String = "") -> void:
+## Opened from the desktop (return_to "pc") it is MRL-Survivors' standard mode; opened from
+## anywhere else (the end of a run, the Barracks) it keeps the current game mode.
+## Exit Program always returns to the desktop.
+func show_run_setup(return_to: String = "") -> void:
+	if return_to == "pc":
+		game_mode = "standard"
+	_swap(RunSetup.new())
+
+
+## The Test Lab desktop app: the same pre-run screen and runs, in the "test" game mode
+## (GameData.GAME_MODES), where new game modes get tried out.
+func show_test_lab(_return_to: String = "") -> void:
+	game_mode = "test"
 	_swap(RunSetup.new())
 
 
@@ -121,16 +146,17 @@ func show_barracks(return_to: String = "town") -> void:
 	_swap(b)
 
 
-## Armory: weapons and equipment. tab: "weapons" (default) or "equipment". (Toys are in the PC
-## Collection app.)
-func show_armory(tab: String = "") -> void:
+## Armory: the weapons. (Toys are in the PC Collection app, equipment in the PC Equipment app.)
+func show_armory(_tab: String = "") -> void:
 	var a := ArmoryScreen.new()
-	a.tab = tab if tab in ["weapons", "equipment"] else "weapons"
+	a.tab = "weapons"
 	_swap(a)
 
 
 func start_run() -> void:
-	_swap(World.new())
+	var w := World.new()
+	w.game_mode = game_mode
+	_swap(w)
 	Tutorial.notify("run_started")
 
 
@@ -147,6 +173,14 @@ func _setup_input() -> void:
 		var pad := InputEventJoypadButton.new()
 		pad.button_index = JOY_BUTTON_RIGHT_SHOULDER
 		InputMap.action_add_event("dodge", pad)
+	if not InputMap.has_action("map"):  # the map overlay (Test Lab runs: scripts/run/minimap.gd)
+		InputMap.add_action("map")
+		var key := InputEventKey.new()
+		key.physical_keycode = KEY_TAB
+		InputMap.action_add_event("map", key)
+		var pad := InputEventJoypadButton.new()
+		pad.button_index = JOY_BUTTON_BACK
+		InputMap.action_add_event("map", pad)
 
 
 func _add_action(action: String, keys: Array, axis: JoyAxis, axis_value: float) -> void:

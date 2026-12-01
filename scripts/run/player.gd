@@ -48,6 +48,7 @@ var sprite: Texture2D = null   # hero artwork, if the hero has one (else drawn i
 var face_left := false         # artwork mirrors to face the last horizontal direction
 var shield := 0.0              # Overshield: absorbs damage before HP, never recharges
 var buffs: Dictionary = {}     # timed power-up id -> seconds left
+var buff_max: Dictionary = {}  # ...and how long it lasted when last taken (the HUD icon's draining ring)
 var dodge_cd := 0.0            # seconds until the next dodge is ready
 var dodge_t := 0.0             # > 0: dashing / still untouchable after a dash
 var dodge_dash := 0.0          # > 0: still moving in the dash
@@ -132,6 +133,14 @@ func _recalc(initial: bool = false) -> void:
 		hp += max_hp - old_max
 
 
+## Walks (or dashes) by motion; camp walls and buildings block it (Test Lab), dodges included.
+func _move(motion: Vector2) -> void:
+	if world.obstacles != null:
+		position = world.obstacles.move(position, motion, radius)
+	else:
+		position += motion
+
+
 func _physics_process(delta: float) -> void:
 	if dead:
 		return
@@ -146,11 +155,11 @@ func _physics_process(delta: float) -> void:
 	if dodge_dash > 0.0:
 		var step := minf(dodge_dash, delta)
 		dodge_dash -= step
-		position += dodge_dir * float(stats["dodge_dist"]) / GameData.DODGE_TIME * step
+		_move(dodge_dir * float(stats["dodge_dist"]) / GameData.DODGE_TIME * step)
 		walk_t += delta
 		ghosts.append([position, 0.0])
 	elif moving:
-		position += dir * float(stats["speed"]) * chill_mult() * delta
+		_move(dir * float(stats["speed"]) * chill_mult() * delta)
 		walk_t += delta
 	if chill_t > 0.0:
 		chill_t -= delta
@@ -169,6 +178,7 @@ func _physics_process(delta: float) -> void:
 			buffs[bid] -= delta
 			if buffs[bid] <= 0.0:
 				buffs.erase(bid)
+				buff_max.erase(bid)
 				expired = true
 		if expired:
 			_recalc()
@@ -192,6 +202,7 @@ func apply_powerup(id: String, duration: float = -1.0, picked_up: bool = true) -
 			Sfx.play("powerup")
 			var t: float = float(def["duration"]) if duration < 0.0 else duration
 			buffs[id] = maxf(float(buffs.get(id, 0.0)), t * float(stats["powerup"]))  # picking it up again refreshes the timer
+			buff_max[id] = buffs[id]
 			_recalc()
 
 
@@ -495,8 +506,7 @@ func _draw() -> void:
 		draw_circle(body + Vector2.from_angle(a) * (radius + 9.0), 3.0, GameData.POWERUPS[bid]["color"])
 		i += 1
 	if shield > 0.0:
-		draw_circle(body, radius + 5.0, Color(0.55, 0.72, 1.0, 0.12))
-		draw_arc(body, radius + 5.0, 0.0, TAU, 32, Color(0.6, 0.78, 1.0, 0.85), 2.5)
+		_draw_shield(body)
 	if chill_t > 0.0:  # Chilled: a frosty ring with ice crystals around the feet
 		var cc: Color = GameData.CHILL_COLOR
 		var fade := clampf(chill_t / 0.4, 0.0, 1.0)
@@ -522,6 +532,24 @@ func _draw() -> void:
 		draw_rect(Rect2(-w / 2.0, y + 7.0, w * k, 2.0), Color(0.55, 0.85, 1.0, 0.85))
 	else:
 		draw_circle(Vector2(0, y + 8.5), 2.2, Color(0.55, 0.85, 1.0, 0.9))
+
+
+## The overshield: a glassy bubble around the whole drawn hero (it used to be a ring the size of
+## the 14 px hit circle, which only went round the feet; feedback 2026-12-01). A slow shimmer runs
+## round its edge.
+func _draw_shield(body: Vector2) -> void:
+	var h := 66.0 if sprite != null else 56.0  # the hero art's height above the feet
+	var feet := body + Vector2(0, radius + 2.0)
+	var c := feet + Vector2(0, -h * 0.47)
+	var rx := h * 0.52  # wide enough for tails and capes
+	var ry := h * 0.6
+	draw_set_transform(c, 0.0, Vector2(rx / ry, 1.0))
+	draw_circle(Vector2.ZERO, ry, Color(0.55, 0.72, 1.0, 0.13))
+	draw_arc(Vector2.ZERO, ry, 0.0, TAU, 48, Color(0.6, 0.78, 1.0, 0.85), 2.5 * ry / rx)
+	var a := Time.get_ticks_msec() / 700.0
+	draw_arc(Vector2.ZERO, ry - 3.0, a, a + 0.9, 16, Color(0.9, 0.96, 1.0, 0.55), 2.0 * ry / rx)
+	draw_arc(Vector2.ZERO, ry * 0.8, PI * 1.15, PI * 1.45, 10, Color(1, 1, 1, 0.35), 3.0 * ry / rx)  # glint
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 ## Hero artwork, about 66 px tall with the feet just below the hit circle. It mirrors to face

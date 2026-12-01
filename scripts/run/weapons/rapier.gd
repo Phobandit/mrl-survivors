@@ -25,10 +25,7 @@ var tempo := 0.0               # Tempo bonus attack speed (0..0.5)
 var tempo_t := 0.0
 var attack_killed := false
 var cuts_busy := false         # a Thousand Cuts burst is resolving
-const LUNGE_DIST := 50.0
-const LUNGE_TIME := 0.1
-var lunge_left := 0.0
-var lunge_dir := Vector2.RIGHT
+const LUNGE_DIST := 50.0       # Lunge: extra thrust reach (weapon traits never move the hero)
 var needles_t := 7.0
 
 
@@ -37,7 +34,7 @@ func dmg() -> float:
 
 
 func _length() -> float:
-	return float(stats["length"]) * area() * (1.6 if has("longblade") else 1.0)
+	return float(stats["length"]) * area() * (1.6 if has("longblade") else 1.0) + (LUNGE_DIST if has("lunge") else 0.0)
 
 
 func _width() -> float:
@@ -54,11 +51,6 @@ func fire() -> bool:
 		return false
 	attacks += 1
 	attack_killed = false
-	if has("lunge"):
-		lunge_dir = (targets[0].position - player.position).normalized()
-		# don't lunge into the target: only close the gap beyond touching range
-		var gap: float = player.position.distance_to(targets[0].position) - player.radius - targets[0].radius - 10.0
-		lunge_left = LUNGE_TIME * clampf(gap / LUNGE_DIST, 0.0, 1.0)
 	var n := count() + (2 if has("flurry") else 0)
 	var mult := 0.75 if has("flurry") else 1.0
 	for i in n:
@@ -182,10 +174,6 @@ func on_player_hurt() -> void:
 func _tick(delta: float) -> void:
 	thrust_anim = maxf(0.0, thrust_anim - delta)
 	riposte_cd = maxf(0.0, riposte_cd - delta)
-	if lunge_left > 0.0:
-		var step := minf(lunge_left, delta)
-		lunge_left -= step
-		player.position += lunge_dir * LUNGE_DIST * step / LUNGE_TIME
 	if has("needles"):
 		needles_t -= delta
 		if needles_t <= 0.0 and world.nearest_enemy(player.position, _length() * 2.5, false) != null:

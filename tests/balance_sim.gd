@@ -173,9 +173,14 @@ func _steer(w) -> void:
 		if not is_instance_valid(k):
 			continue
 		var d: float = pos.distance_to(k.position)
-		if d < gem_d and (k.kind == "xp" or k.kind == "heal" or k.kind == "chest" or k.kind == "powerup"):
+		if d < gem_d and (k.kind == "xp" or k.kind == "heal" or k.kind == "chest"):
 			gem_d = d
 			gem = (k.position - pos) / maxf(d, 1.0)
+	for s in w.shrines:  # a player follows the shrine arrows, so the bot heads for shrines from afar
+		var d: float = pos.distance_to(s.position)
+		if not s.used and d < 1400.0 and d * 0.27 < gem_d:
+			gem_d = d * 0.27
+			gem = (s.position - pos) / maxf(d, 1.0)
 	var hp_frac: float = p.hp / maxf(1.0, p.max_hp)
 	var best_dir := dir
 	var best := INF

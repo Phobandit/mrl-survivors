@@ -28,9 +28,10 @@ func _ready() -> void:
 	add_theme_constant_override("separation", 10)
 	add_child(PS.header(Loc.t("Daily Deals"), Loc.t("New offers every day (coming soon)")))
 	var deals := GridContainer.new()
-	deals.columns = DEALS.size()
+	deals.columns = DEALS.size() + 1
 	deals.add_theme_constant_override("h_separation", 12)
 	add_child(deals)
+	deals.add_child(_free_armor())
 	for d in DEALS:
 		deals.add_child(_deal(d))
 
@@ -40,6 +41,53 @@ func _ready() -> void:
 	ex_head.add_child(UI.label("Trade crystals for banner currency, any time", 13, PS.MUTED))
 	for x in EXCHANGE:
 		add_child(_trade(x))
+
+
+## The one real offer so far: a one-time free R body armor (Meta.claim_free_armor). The equipment
+## tutorial walks the player here to claim it; until equipment is unlocked it shows as locked.
+func _free_armor() -> PanelContainer:
+	var green := Color("3fbf7f")
+	var claimed := Meta.free_armor_claimed()
+	var p := PS.panel(PS.CARD, green if not claimed else PS.BORDER, 12, 12.0)
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var v := UI.vbox(8)
+	p.add_child(v)
+	var art := PanelContainer.new()
+	art.add_theme_stylebox_override("panel", PS.box(PS.BG, Color(0, 0, 0, 0), 10))
+	art.custom_minimum_size.y = 56
+	v.add_child(art)
+	var icon := preload("res://scripts/ui/equipment_icon.gd").new()
+	icon.slot = "body"
+	icon.rarity = 0
+	icon.custom_minimum_size = Vector2(44, 44)
+	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	art.add_child(icon)
+	v.add_child(UI.label("Free Body Armor", 14, PS.TEXT))
+	v.add_child(UI.label("One-time gift · R rarity", 12, PS.MUTED))
+	var b := UI.button("Claim", 13, green)
+	b.custom_minimum_size.y = 36
+	if claimed:
+		b.text = "Claimed"
+		b.disabled = true
+	elif not Meta.equipment_unlocked():
+		b.text = "Locked"
+		b.disabled = true
+		b.tooltip_text = Loc.t("Opens with Daisy's equipment tutorial.")
+	elif Meta.inventory_full():
+		b.text = "Inventory full"
+		b.disabled = true
+	b.pressed.connect(func():
+		var it := Meta.claim_free_armor()
+		if it.is_empty():
+			return
+		Sfx.play("chest")
+		if win != null:
+			win.refresh()
+		Tutorial.notify("deal_claimed:free_armor"))
+	Tutorial.tag(b, "deal:free_armor")
+	v.add_child(b)
+	return p
 
 
 func _deal(d: Dictionary) -> PanelContainer:

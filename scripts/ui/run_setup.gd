@@ -25,10 +25,16 @@ func _ready() -> void:
 	var root := UI.vbox(10)
 	m.add_child(root)
 
-	var title := UI.label("PREPARE FOR THE RUN", 34, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 5)
+	# The game mode (MRL-Survivors or Test Lab) heads the screen.
+	var gm: Dictionary = GameData.GAME_MODES.get(main.game_mode if main != null else "standard", GameData.GAME_MODES["standard"])
+	var title := UI.label(gm["title"], 34, gm["color"], HORIZONTAL_ALIGNMENT_CENTER, 5)
 	title.custom_minimum_size.y = 52
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	root.add_child(title)
+	if gm.has("desc"):  # one line under a slimmer title, so the screen still fits
+		title.custom_minimum_size.y = 36
+		root.add_theme_constant_override("separation", 6)
+		root.add_child(UI.label(gm["desc"], 14, gm["color"].lightened(0.3), HORIZONTAL_ALIGNMENT_CENTER))
 
 	var center := CenterContainer.new()
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL

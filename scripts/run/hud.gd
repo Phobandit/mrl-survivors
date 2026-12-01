@@ -4,10 +4,13 @@ extends CanvasLayer
 
 const UI = preload("res://scripts/ui/ui.gd")
 const Indicators = preload("res://scripts/run/offscreen_indicators.gd")
+const Minimap = preload("res://scripts/run/minimap.gd")
 const DodgeMeter = preload("res://scripts/run/dodge_meter.gd")
 const WeaponIcon = preload("res://scripts/ui/weapon_icon.gd")
 const WeaponSlot = preload("res://scripts/ui/weapon_slot.gd")
 const TraitIcon = preload("res://scripts/ui/trait_icon.gd")
+const BuffIcon = preload("res://scripts/ui/buff_icon.gd")
+const BUFF_ICON_SIZE := 40.0
 const HealthGlobe = preload("res://scripts/ui/health_globe.gd")
 const EVENT_PANEL_W := 250.0
 
@@ -18,7 +21,10 @@ var level_label: Label
 var time_label: Label
 var kills_label: Label
 var crystal_label: Label
-var buff_label: Label
+var buff_label: Label    # banner tokens found this run
+var buff_row: HBoxContainer  # active shrine buffs: one BuffIcon each (top right)
+var buff_key := ""
+var buff_tip_secs := -1
 var weapon_row: HBoxContainer  # held weapon icons (bottom-right)
 var weapon_key := ""
 const WEAPON_ICON_SIZE := 52.0
@@ -46,6 +52,8 @@ var health_label: Label
 var shield_label: Label
 var modal: Control
 var mode := ""  # "", "level", "pause", "end"
+var minimap = null  # the Tab map (minimap.gd) in modes with "minimap", else null
+var minimap_corner = null  # ...and the small corner map shown while it's closed
 var option_actions: Array = []
 var trait_back: Callable
 
@@ -92,12 +100,28 @@ func setup(w) -> void:
 	crystal_label = UI.label("", 18, Color("ff8ee6"), HORIZONTAL_ALIGNMENT_RIGHT, 5)
 	right.add_child(kills_label)
 	right.add_child(crystal_label)
+	buff_row = UI.hbox(6)
+	buff_row.alignment = BoxContainer.ALIGNMENT_END
+	buff_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	right.add_child(buff_row)
 	buff_label = UI.label("", 16, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 5)
 	right.add_child(buff_label)
 
 	var indicators = Indicators.new()
 	indicators.world = world
 	root.add_child(indicators)
+	if world.mode.get("minimap", false):  # Test Lab: Tab opens the map overlay (under the menus)
+		minimap = Minimap.new()
+		minimap.world = world
+		root.add_child(minimap)
+		# ...and a small minimap sits in the top-right corner while it's closed; the kills,
+		# crystals and buff icons move down below it.
+		minimap_corner = Minimap.new()
+		minimap_corner.world = world
+		minimap_corner.corner = true
+		minimap_corner.source = minimap
+		root.add_child(minimap_corner)
+		right.offset_top = Minimap.CORNER_MARGIN + 8.0 + Minimap.CORNER_SIZE + 8.0
 
 	# Weapons, bottom-right: one icon per slot (empty slots dimmed), level in the corner
 	var wbox := UI.vbox(2)
@@ -229,9 +253,8 @@ func _process(delta: float) -> void:
 	shield_label.visible = p.shield > 0.0
 	shield_label.text = Loc.t("+%d shield") % ceili(p.shield)
 	_place_tooltip()
+	_update_buffs(p)
 	var buff_lines: PackedStringArray = []
-	for bid in p.buffs:
-		buff_lines.append("%s  %ds" % [GameData.POWERUPS[bid]["name"], ceili(p.buffs[bid])])
 	for tid in world.tokens_found:
 		buff_lines.append(GameData.currency_text(tid, world.tokens_found[tid]))
 	buff_label.text = "\n".join(buff_lines)
@@ -281,6 +304,9 @@ func _build_event_panel(site) -> void:
 	event_panel.offset_left = -12 - EVENT_PANEL_W
 	event_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	event_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	if minimap_corner != null:  # the kills, crystals and buffs now sit lower, under the corner map
+		event_panel.offset_top += 90.0
+		event_panel.offset_bottom += 90.0
 	event_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	event_panel.set_meta("state", site.state)
 	root.add_child(event_panel)
@@ -316,7 +342,7 @@ func _update_weapons(p) -> void:
 	var parts: PackedStringArray = []
 	for wid in p.weapons:
 		var w = p.weapons[wid]
-		parts.append("%s:%d:%d:%d" % [wid, w.level, w.traits.size(), w.event_traits.size()])
+		parts.append("%s:%d:%d:%d:%d" % [wid, w.level, w.traits.size(), w.event_traits.size(), w.camp_traits.size()])
 	var key := ",".join(parts)
 	if key == weapon_key:
 		return
@@ -334,6 +360,7 @@ func _update_weapons(p) -> void:
 			icon.maxed = w.level >= w.max_level()
 			icon.traits = w.traits.size()
 			icon.event_traits = w.event_traits.size()
+			icon.camp_traits = w.camp_traits.size()
 			icon.melee_slot = melee
 			icon.custom_minimum_size = Vector2(WEAPON_ICON_SIZE, WEAPON_ICON_SIZE)
 			weapon_row.add_child(icon)
@@ -370,6 +397,11 @@ func _weapon_tooltip(icon) -> Array:
 		for t in w.event_traits:
 			evn.append(GameData.find_event_trait(wid, t)["name"])
 		rows.append(["Event traits", ", ".join(evn)])
+	if not w.camp_traits.is_empty():
+		var cpn: PackedStringArray = []
+		for t in w.camp_traits:
+			cpn.append(GameData.find_camp_trait(wid, t)["name"])
+		rows.append(["Camp traits", ", ".join(cpn)])
 	var next_trait := 0
 	for lv in range(w.level + 1, w.max_level() + 1):
 		if GameData.is_trait_level(lv):
@@ -419,7 +451,14 @@ func _show_tooltip(icon: Control) -> void:
 	var sub: String
 	var rows: Array = []
 	var note := ""
-	if icon is WeaponSlot:
+	if icon is BuffIcon:
+		var info := _buff_tooltip(icon)
+		col = info[0]
+		title = info[1]
+		sub = info[2]
+		rows = info[3]
+		note = info[4]
+	elif icon is WeaponSlot:
 		var info := _weapon_tooltip(icon)
 		col = info[0]
 		title = info[1]
@@ -510,6 +549,39 @@ func _mods_text(mods: Dictionary, times: int) -> String:
 	var m := {}
 	GameData.add_mods(m, mods, times)
 	return GameData.describe_mods(m)
+
+
+## Rebuilds the buff icons when the set of active shrine buffs changes (fixed POWERUPS order),
+## and keeps a buff's open tooltip ticking with its time left.
+func _update_buffs(p) -> void:
+	var ids: Array = GameData.POWERUPS.keys().filter(func(id): return p.buffs.has(id))
+	var key := ",".join(ids)
+	if key != buff_key:
+		buff_key = key
+		for ch in buff_row.get_children():
+			ch.queue_free()
+		for id in ids:
+			var icon := BuffIcon.new()
+			icon.buff_id = id
+			icon.player = p
+			icon.custom_minimum_size = Vector2(BUFF_ICON_SIZE, BUFF_ICON_SIZE)
+			buff_row.add_child(icon)
+			_hoverable(icon)
+	if tooltip.visible and is_instance_valid(tooltip_icon) and tooltip_icon is BuffIcon:
+		var secs := ceili(tooltip_icon.time_left())
+		if secs != buff_tip_secs:
+			buff_tip_secs = secs
+			_show_tooltip(tooltip_icon)
+
+
+## Tooltip for a shrine buff icon: [colour, title, subtitle, rows, note].
+func _buff_tooltip(icon) -> Array:
+	var def: Dictionary = GameData.POWERUPS[icon.buff_id]
+	var left: float = icon.time_left()
+	var full: float = float(world.player.buff_max.get(icon.buff_id, left))
+	var rows: Array = [["Effect", def["desc"]], ["Time left", Loc.t("%ds of %ds") % [ceili(left), roundi(full)]]]
+	return [def["color"], def["name"], Loc.t("From the %s") % def.get("shrine", def["name"]), rows,
+		"Using another shrine of this kind starts its timer again."]
 
 
 ## Rebuilds the trait icons when the taken traits change: one group per rarity (rarest on
@@ -856,11 +928,12 @@ func show_event_reward(r: Dictionary, quiet: bool = false) -> void:
 	mode = "reward"
 	if not quiet:
 		Sfx.play("level_up")
-	var col: Color = GameData.EVENT_TRAIT_COLOR
+	var camp: bool = r.get("kind", "event") == "camp"  # a Camp Chest (Test Lab): camp traits
+	var col: Color = GameData.CAMP_TRAIT_COLOR if camp else GameData.EVENT_TRAIT_COLOR
 	var wid: String = r["weapon"]
 	var t: Dictionary = r["trait"]
-	v.add_child(UI.label("EVENT CHEST", 40, col, HORIZONTAL_ALIGNMENT_CENTER, 4))
-	v.add_child(UI.label(Loc.t("A new event trait for your %s") % GameData.WEAPONS[wid]["name"], 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UI.label("CAMP CHEST" if camp else "EVENT CHEST", 40, col, HORIZONTAL_ALIGNMENT_CENTER, 4))
+	v.add_child(UI.label((Loc.t("A new camp trait for your %s") if camp else Loc.t("A new event trait for your %s")) % GameData.WEAPONS[wid]["name"], 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var card := PanelContainer.new()
 	card.add_theme_stylebox_override("panel", UI.style(col.darkened(0.8), col, 12, 2, 18.0))
 	card.custom_minimum_size.x = 520
@@ -880,11 +953,12 @@ func show_event_reward(r: Dictionary, quiet: bool = false) -> void:
 	desc.custom_minimum_size.x = 360
 	text.add_child(desc)
 	var w = world.player.weapons.get(wid)
-	if w != null and not w.event_traits.is_empty():
+	var have: Array = [] if w == null else (w.camp_traits if camp else w.event_traits)
+	if not have.is_empty():
 		var owned: PackedStringArray = []
-		for id in w.event_traits:
-			owned.append(GameData.find_event_trait(wid, id)["name"])
-		v.add_child(UI.label(Loc.t("%s event traits so far:  %s") % [GameData.WEAPONS[wid]["name"], ", ".join(owned)], 14, Color("9fe8a0"), HORIZONTAL_ALIGNMENT_CENTER))
+		for id in have:
+			owned.append((GameData.find_camp_trait(wid, id) if camp else GameData.find_event_trait(wid, id))["name"])
+		v.add_child(UI.label((Loc.t("%s camp traits so far:  %s") if camp else Loc.t("%s event traits so far:  %s")) % [GameData.WEAPONS[wid]["name"], ", ".join(owned)], 14, Color("9fe8a0"), HORIZONTAL_ALIGNMENT_CENTER))
 	var claim := UI.button("Claim", 20, col.darkened(0.25))
 	claim.custom_minimum_size = Vector2(260, 46)
 	claim.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -912,7 +986,7 @@ func show_event_reward(r: Dictionary, quiet: bool = false) -> void:
 			tools.add_child(_consumable_button("banish", Loc.t("Banish x%d   (Shift+1)") % world.consumable_left("banish"), check, bact, Vector2(190, 40)))
 			card_banish[0] = bact if check[0] else null
 		if world.consumable_left("echo") > 0:
-			tools.add_child(_consumable_button("echo", Loc.t("Echo x%d   (Ctrl+1)") % world.consumable_left("echo"), [false, Loc.t("Event traits are one-time unlocks: they can't be applied twice.")], func(): pass, Vector2(190, 40)))
+			tools.add_child(_consumable_button("echo", Loc.t("Echo x%d   (Ctrl+1)") % world.consumable_left("echo"), [false, Loc.t("Camp traits are one-time unlocks: they can't be applied twice.") if camp else Loc.t("Event traits are one-time unlocks: they can't be applied twice.")], func(): pass, Vector2(190, 40)))
 		if tools.get_child_count() > 0:
 			bar.add_child(tools)
 			bar.move_child(tools, 0)
@@ -1014,7 +1088,11 @@ func show_end(victory: bool, reward: int) -> void:
 	grid.add_theme_constant_override("h_separation", 40)
 	grid.add_theme_constant_override("v_separation", 6)
 	v.add_child(grid)
-	for row in [["Time survived", UI.fmt_time(world.time)], ["Enemies defeated", str(world.kills)], ["Level reached", str(world.player.level)], ["Crystals found", str(world.crystals_found)], ["Events cleared", "%d / %d" % [world.events.stats["completed"], world.events.stats["spawned"]]]]:
+	var rows: Array = [["Time survived", UI.fmt_time(world.time)], ["Enemies defeated", str(world.kills)], ["Level reached", str(world.player.level)], ["Crystals found", str(world.crystals_found)], ["Events cleared", "%d / %d" % [world.events.stats["completed"], world.events.stats["spawned"]]]]
+	if world.camps != null:  # Test Lab
+		var cs: Dictionary = world.camps.summary()
+		rows.append(["Camps cleared", Loc.t("small %d/%d, medium %d/%d, large %d/%d") % [cs["small"][0], cs["small"][1], cs["medium"][0], cs["medium"][1], cs["large"][0], cs["large"][1]]])
+	for row in rows:
 		grid.add_child(UI.label(row[0], 18, UI.MUTED))
 		grid.add_child(UI.label(row[1], 18, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT))
 	v.add_child(UI.label(Loc.t("+%d crystals earned") % reward, 28, Color("ff8ee6"), HORIZONTAL_ALIGNMENT_CENTER, 4))
@@ -1043,6 +1121,12 @@ func show_end(victory: bool, reward: int) -> void:
 	back.custom_minimum_size.x = 340
 	back.pressed.connect(func(): world.main.show_run_setup())
 	v.add_child(back)
+	# ...or close MRL-Survivors straight away (feedback 2026-12-01)
+	var leave := UI.button("Exit to Desktop", 18, Color("555c78"))
+	leave.custom_minimum_size.x = 340
+	leave.pressed.connect(func(): world.main.show_pc("desktop"))
+	Tutorial.tag(leave, "exit_program")  # the tutorial's "back to the desktop" steps point here first
+	v.add_child(leave)
 	back.call_deferred("grab_focus")
 
 

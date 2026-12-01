@@ -97,7 +97,15 @@ func _step(delta: float) -> void:
 			return
 
 	if not collides:
-		return
+		return  # lobbed (flasks, grenades): sails over walls too
+	# Camp walls and buildings (Test Lab) stop shots: the flight ends where it meets one, and
+	# only enemies before that point can be hit.
+	var wall_hit := false
+	if world.obstacles != null and not lingering:
+		var stop = world.obstacles.first_block(prev, position)
+		if stop != null:
+			position = stop
+			wall_hit = true
 	# Swept test: check the whole path travelled this frame, so fast projectiles can't skip
 	# over small enemies between frames.
 	var mid := (prev + position) / 2.0
@@ -133,6 +141,10 @@ func _step(delta: float) -> void:
 				return
 			_expire()
 			return
+	if wall_hit:
+		world.wall_hits += 1
+		world.spawn_effect("ring", position, Color("e8c07a"), 7.0, 0.15)  # a puff of splinters
+		_expire()
 
 
 func _bounce() -> bool:

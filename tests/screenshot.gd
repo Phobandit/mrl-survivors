@@ -18,6 +18,10 @@ func _play_tutorial_to(main, want: String) -> void:
 		if id == want or id == "":
 			break
 		var t: Control = Tutorial._target
+		if id == "eq_wait":  # Daisy waits for a run: as if one just ended
+			Tutorial.notify("standard_run_ended")
+			main.show_run_setup("pc")
+			continue
 		if id == "first_run":
 			if main.current.has_method("abandon_run") and main.current.running:
 				main.current.abandon_run()
@@ -78,23 +82,7 @@ func _ready() -> void:
 		"collection":
 			if "records" in args:  # sample records for the selected hero (sandboxed)
 				Meta.hero_stats[Meta.selected_hero] = {"runs": 14, "wins": 3, "play_time": 4870.0, "kills": 9312, "best_kills": 1874, "elite_kills": 41, "boss_kills": 3, "best_level": 34, "best_time": 712.0, "crystals": 1960}
-			main.show_armory()  # weapons and equipment (toys are in the PC Collection app)
-			if "items" in args:  # equipment tab: items [view <n>] [filter <slot|rarity>] [do_equip] [do_lock] [do_salvage]
-				await get_tree().process_frame
-				main.current._set_tab("equipment")
-				await get_tree().process_frame
-				var fi := args.find("filter")
-				if fi >= 0:
-					main.current.set_filter(args[fi + 1])
-				var vi := args.find("view")
-				if vi >= 0 and int(args[vi + 1]) < Meta.gear.size():
-					main.current._view(str(Meta.gear[int(args[vi + 1])]["uid"]))
-				if "do_equip" in args:
-					main.current.equip_viewed()
-				if "do_lock" in args:
-					main.current.toggle_lock()
-				if "do_salvage" in args:
-					main.current.salvage_viewed()
+			main.show_armory()  # weapons (toys are in the PC Collection app, equipment in the PC Equipment app)
 			if "weapons" in args:  # weapons tab; an optional weapon id picks the one shown
 				await get_tree().process_frame
 				main.current._set_tab("weapons")
@@ -114,7 +102,9 @@ func _ready() -> void:
 				Meta.selected_hero = "vixen"
 			if "records" in args:  # sample records for the selected hero (sandboxed)
 				Meta.hero_stats[Meta.selected_hero] = {"runs": 14, "wins": 3, "play_time": 4870.0, "kills": 9312, "best_kills": 1874, "elite_kills": 41, "boss_kills": 3, "best_level": 34, "best_time": 712.0, "crystals": 1960}
-			if screen == "setup":
+			if screen == "setup" and "test_lab" in args:  # setup test_lab: the Test Lab app's pre-run screen
+				main.show_test_lab("pc")
+			elif screen == "setup":
 				main.show_run_setup()
 			else:
 				main.show_barracks()
@@ -128,9 +118,75 @@ func _ready() -> void:
 			Meta.crystals = 0
 			load("res://scripts/story/story_director.gd").time_scale = 0.05
 			load("res://scripts/ui/pc/save_slot_manager.gd").active_slot = 1  # shown as logged in, keeping the loaded save
+			Meta.tutorials_off = false  # (this PC's setting; not saved)
 			Tutorial.restart()
+			if want.begins_with("eq_") or want.begins_with("daisy"):  # Daisy's part: start there
+				Meta.tutorial = "daisy"
+				Tutorial.reload()
 			main.show_pc("desktop")
 			await _play_tutorial_to(main, want)
+		"feedback":  # F5's feedback note box over a run (nothing is saved)
+			main.start_run()
+			for i in 40:
+				await get_tree().physics_frame
+			main.feedback.out_dir = ProjectSettings.globalize_path("user://screenshot_feedback")  # never the project's inbox
+			main.feedback.pending_path = "user://screenshot_feedback_pending.json"
+			main.feedback.open()
+			main.feedback._text.text = "The level-up cards are hard to read on the bright stage.\nMaybe a darker card background?"
+			await get_tree().process_frame
+			if "save" in args:  # checks the note's screenshot is written (into user://, then removed)
+				main.feedback.save_note()
+				var shot: String = main.feedback.notes[-1]["shot"]
+				var full: String = main.feedback.out_dir.path_join(shot)
+				print("FEEDBACKSHOT: %s exists=%s size=%s" % [shot, FileAccess.file_exists(full), Image.load_from_file(full).get_size() if FileAccess.file_exists(full) else Vector2i.ZERO])
+				DirAccess.remove_absolute(full)
+				main.feedback.notes = []
+				main.feedback.flushed = true
+		"equipment":  # the Equipment app: a doll partly worn, a list of items (drag = a body armor being dragged)
+			load("res://scripts/ui/pc/save_slot_manager.gd").active_slot = 1
+			seed(7)
+			Meta.gear.clear()
+			Meta.equipped.clear()
+			for slot in GameData.EQUIP_SLOTS:
+				for r in [0, 1, 2]:
+					if randf() < 0.75:
+						Meta.add_item(GameData.roll_equipment(slot, r))
+			for slot in ["helmet", "necklace", "gloves", "ring"]:
+				for it in Meta.gear:
+					if it["slot"] == slot:
+						Meta.equip_item(int(it["uid"]))
+						break
+			main.show_pc("desktop")
+			await get_tree().process_frame
+			main.current.page.open_window(load("res://scripts/ui/pc/equipment/equipment_window.gd"))
+			for k in 4:
+				await get_tree().process_frame
+			var win = main.current.page.window
+			if "drag" in args:
+				var body = Meta.gear.filter(func(i): return i["slot"] == "body")[0]
+				win.select(str(body["uid"]))
+				win.dragging = {"equip_uid": int(body["uid"]), "slot": "body"}
+				win._style_sockets()
+			await get_tree().process_frame
+			if "measure" in args:
+				print("EQWIN size %s content %s" % [win.size, win.content.size])
+				for n in win.find_children("*", "Control", true, false):
+					if n.size.y > 700 or n.get_combined_minimum_size().y > 700:
+						print("  TALL %s (%s) size %s min %s" % [n.name, n.get_class(), n.size, n.get_combined_minimum_size()])
+		"tutorial_skip":  # Esc during the tutorial: the skip prompt (all = "Turn off all tutorials" ticked)
+			load("res://scripts/ui/pc/save_slot_manager.gd").active_slot = 1
+			Meta.no_tutorial = false
+			Meta.tutorial = "survivors"
+			main.show_pc("desktop")
+			await get_tree().process_frame
+			Tutorial.reload()
+			for i in 10:
+				await get_tree().process_frame
+			Tutorial.open_ask()
+			if "all" in args:
+				Tutorial._ask_all.button_pressed = true
+			for i in 3:
+				await get_tree().process_frame
 		"settings":  # the PC Settings window (volume, language, records, controls, reset)
 			load("res://scripts/ui/pc/save_slot_manager.gd").active_slot = 1  # shown as logged in, keeping the loaded save
 			main.show_pc("desktop")
@@ -501,23 +557,285 @@ func _ready() -> void:
 					w.spawn_hazard(w.player.position + Vector2(-240 + i * 30, 140 + i * 6), 40.0, 0.0, 0.0, 0.0, 3.5, GameData.CHILL_COLOR, 0.45)
 				await get_tree().create_timer(0.55).timeout
 			get_tree().paused = true
-		"powerups":  # one of each power-up nearby, one of each far away (for edge arrows)
+		"camp":  # camp <small|medium|large> [cleared]: a Test Lab camp just above the hero
+			var sid: String = "small"
+			for a in args:
+				if GameData.CAMPS.has(a):
+					sid = a
+			main.game_mode = "test"
 			main.start_run()
 			await get_tree().process_frame
 			var w = main.current
+			w.events.next_t = 1e9
+			for e in w.enemies:
+				e.visible = false
+			var pp: Vector2 = w.player.position
+			var guards_out: bool = "guards" in args or "alert" in args
+			if guards_out:  # mid-run enemy types; no wave spawns, so only the guards show
+				w.time = 330.0
+				w.spawn_acc = -1e9
+				w.next_swarm = 1e9
+				w.next_elite = 1e9
+			var c = w.camps.spawn_camp(sid, pp + Vector2(0, 16000))
+			c.frozen = not guards_out  # an empty camp: just its walls and buildings
+			w.player.position = c.position + Vector2(0, c.layout["half"].y + (GameData.CAMP_ALERT_PAD + 40.0 if guards_out else 40.0))
+			if guards_out:
+				for i in 90:  # they wake and stroll about
+					await get_tree().physics_frame
+				for e in c.guards:
+					e.max_hp *= 50.0  # the hero's gun mustn't thin them out before the shot
+					e.hp = e.max_hp
+				if "alert" in args:
+					c.guards[0].take_damage(1.0, Vector2.ZERO, false)
+					for i in 50:
+						await get_tree().physics_frame
+			if "cleared" in args:
+				c.state = "cleared"
+				c.queue_redraw()
+			var zoom: float = {"small": 0.78, "medium": 0.58, "large": 0.4}[sid]
+			var ground_anchor := Node2D.new()  # the ground tiles follow the camp, not the hero, so the zoomed-out view is covered
+			ground_anchor.position = c.position
+			w.add_child(ground_anchor)
+			for ch in w.get_children():
+				if ch.get("chunks") != null:
+					ch.target = ground_anchor
+			w.camera.zoom = Vector2(zoom, zoom)
+			for i in 30:
+				await get_tree().physics_frame
+				w.camera.offset = c.position - w.player.position + Vector2(0, 10)
+			w.camera.reset_smoothing()
+			for i in 10:
+				await get_tree().physics_frame
+			w.hud.banner_time = 0.0
+			w.hud.banner.modulate.a = 0.0
+			get_tree().paused = true
+		"warchief":  # a Stronghold's Warchief up close, alerted, mid-attack (Test Lab)
+			main.game_mode = "test"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			w.events.next_t = 1e9
+			w.time = 330.0
+			w.spawn_acc = -1e9
+			w.next_swarm = 1e9
+			w.next_elite = 1e9
+			for e in w.enemies:
+				e.visible = false
+			var c = w.camps.spawn_camp("large", w.player.position + Vector2(0, 16000))
+			w.player.position = c.position + Vector2(0, c.layout["half"].y + 700.0)
+			for i in 5:
+				await get_tree().physics_frame
+			var chief = null
+			for g in c.guards:
+				if "warchief" in g:
+					chief = g
+				else:
+					g.position = c.position + Vector2(9000, 0)  # just the chief in frame (far off)
+					g.visible = false
+			chief.max_hp *= 20.0
+			chief.hp = chief.max_hp * 0.62
+			w.player.position = chief.position + Vector2(-60, 190)
+			c.alert()
+			for i in 20:
+				await get_tree().physics_frame
+			chief.position = w.player.position + Vector2(60, -150)
+			chief.attack_cd = 99.0
+			chief._start_attack(Vector2(-0.3, 1.0))  # whatever it rolls, shown at its wind-up
+			chief.last_attack = ""
+			if chief.state == "charge_windup":
+				chief.state_t = 0.25
+			w.camera.zoom = Vector2(1.6, 1.6)
+			w.camera.offset = Vector2(30, -120)
+			w.camera.reset_smoothing()
+			for i in 12:
+				await get_tree().physics_frame
+			w.hud.banner_time = 0.0
+			w.hud.banner.modulate.a = 0.0
+			get_tree().paused = true
+		"camp_chest":  # the Camp Chest window, a camp trait on offer (Test Lab)
+			main.game_mode = "test"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			w.events.next_t = 1e9
+			w.player.add_weapon("launcher")
+			w.charges["banish"] = 2
+			w.charges["reroll"] = 1
+			await get_tree().process_frame
+			w.open_camp_chest()
+			await get_tree().process_frame
+			await get_tree().process_frame
+		"camp_loot":  # a Camp Chest and a Supply Cache on the ground, and a gun with a camp trait (Test Lab)
+			main.game_mode = "test"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			w.events.next_t = 1e9
+			for e in w.enemies:
+				e.visible = false
+			w.player.position += Vector2(0, 9000)
+			w.player.weapons["pistol"].add_camp_trait("cp_bounty")
+			w.player.weapons["pistol"].add_event_trait("ev_trick")
+			var pp: Vector2 = w.player.position
+			w.spawn_pickup("camp_chest", pp + Vector2(-90, -60), 1)
+			w.spawn_pickup("cache", pp + Vector2(90, -60), 1)
+			w.camera.zoom = Vector2(2.2, 2.2)
+			w.camera.offset = Vector2(0, -30)
+			w.camera.reset_smoothing()
+			for i in 30:
+				await get_tree().physics_frame
+			w.hud.banner_time = 0.0
+			w.hud.banner.modulate.a = 0.0
+			get_tree().paused = true
+		"camp_hud", "camp_results":  # Test Lab: the camp arrows and an alert toast; or the results screen
+			main.game_mode = "test"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			w.events.next_t = 1e9
+			w.time = 95.0
+			for i in 40:
+				await get_tree().physics_frame
+			var near = null
+			for c in w.camps.camps:
+				if near == null or c.position.distance_to(w.player.position) < near.position.distance_to(w.player.position):
+					near = c
+			if screen == "camp_results":
+				w.camps.clear_nearest()
+				for p in w.pickups.filter(func(q): return q.kind == "chest"):
+					w.pickups.erase(p)
+					p.queue_free()
+				await get_tree().physics_frame
+				w.abandon_run()
+				await get_tree().process_frame
+			else:
+				if near.state == "asleep":
+					near._wake()
+				near.alert()
+				w.player.apply_powerup("berserk")  # a buff icon under the kills and crystals
+				w.player.apply_powerup("insight")
+				for i in 20:
+					await get_tree().physics_frame
+				get_tree().paused = true
+		"map_overlay":  # Test Lab: Tab's map over a run (a camp cleared, one alerted, an event and a chest out)
+			main.game_mode = "test"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			w.time = 140.0
+			for i in 30:
+				await get_tree().physics_frame
+			var by_dist: Array = w.camps.camps.duplicate()
+			by_dist.sort_custom(func(a, b): return a.position.distance_to(w.player.position) < b.position.distance_to(w.player.position))
+			w.camps.clear_nearest()
+			for p in w.pickups.filter(func(q): return q.kind == "chest"):
+				w.pickups.erase(p)
+				p.queue_free()
+			var al = by_dist[1]
+			if al.state == "asleep":
+				al._wake()
+			al.alert()
+			w.events.spawn_event("beacon", w.player.position + Vector2(2600, -900))
+			w.spawn_pickup("event_chest", w.player.position + Vector2(-700, 500), 1)
+			w.player.facing = Vector2(1, -0.4).normalized()
+			for i in 20:
+				await get_tree().physics_frame
+			w.hud.banner_time = 0.0
+			w.hud.banner.modulate.a = 0.0
+			w.hud.minimap.set_open(true)
+			await get_tree().process_frame
+			get_tree().paused = true
+		"camp_map":  # the whole run's camp (and shrine) layout in the Test Lab, zoomed far out
+			main.game_mode = "test"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			for e in w.enemies:
+				e.visible = false
+			for s in w.shrines:
+				s.scale = Vector2(6, 6)
+			var counts := {}
+			for c in w.camps.camps:
+				counts[c.size_id] = int(counts.get(c.size_id, 0)) + 1
+			print("CAMPMAP: ", counts)
+			w.camera.zoom = Vector2(0.045, 0.045)
+			w.camera.reset_smoothing()
+			for i in 10:
+				await get_tree().physics_frame
+			w.hud.banner_time = 0.0
+			w.hud.banner.modulate.a = 0.0
+			get_tree().paused = true
+		"shrine_map":  # the whole run's shrine layout, zoomed far out (shrines drawn larger to show)
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			for e in w.enemies:
+				e.visible = false
+			for s in w.shrines:
+				s.scale = Vector2(5, 5)
+			w.camera.zoom = Vector2(0.12, 0.12)
+			w.camera.reset_smoothing()
+			for i in 10:
+				await get_tree().physics_frame
+			w.hud.banner_time = 0.0
+			w.hud.banner.modulate.a = 0.0
+			get_tree().paused = true
+		"shrine":  # shrine <power-up id> [used]: a close-up of one shrine just above the hero
+			var sid: String = args[2] if args.size() > 2 and GameData.POWERUPS.has(args[2]) else "berserk"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			for s in w.shrines:  # the random start shrine
+				s.queue_free()
+			w.shrines.clear()
+			for e in w.enemies:  # a clean backdrop
+				e.visible = false
+			var shrine = w.spawn_shrine(w.player.position + Vector2(0, -70), sid)
+			w.camera.zoom = Vector2(2.4, 2.4)
+			w.camera.offset = Vector2(0, -50)
+			w.camera.reset_smoothing()
+			for i in 40:
+				await get_tree().physics_frame
+			if "used" in args:
+				shrine.use()
+				shrine.update(0.5)
+				w.player.apply_powerup(sid)  # its effect too (the shield bubble, a buff icon)
+				for k in 5:
+					await get_tree().physics_frame
+			w.hud.banner_time = 0.0  # the run's opening banner would cover the shrine
+			w.hud.banner.modulate.a = 0.0
+			get_tree().paused = true
+		"shrines", "powerups":  # a shrine of each kind nearby (the last one used), one of each far away (edge arrows)
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			for s in w.shrines:  # the random start shrine
+				s.queue_free()
+			w.shrines.clear()
 			var pp: Vector2 = w.player.position
 			var i := 0
 			for id in GameData.POWERUPS:
-				w.spawn_powerup(pp + Vector2.from_angle(i * TAU / 5.0 + 0.3) * 900.0, id)
-				w.spawn_powerup(pp + Vector2(-140 + i * 70, 170), id)
+				w.spawn_shrine(pp + Vector2.from_angle(i * TAU / GameData.POWERUPS.size() + 0.3) * 1100.0, id)
+				w.spawn_shrine(pp + Vector2(-300 + i * 120, 230), id)
 				i += 1
+			w.shrines[-1].use()
+			for s in w.shrines:
+				s.update(0.6)
 			w.spawn_pickup("chest", pp + Vector2(-250, 600), 1)
 			for k in 3:
 				w.spawn_prop(["crate", "urn", "cluster"][k], pp + Vector2(-260 + k * 70, -150))
 			w.player.apply_powerup("berserk")
 			w.player.apply_powerup("swift")
 			w.player.apply_powerup("shield")
+			w.player.apply_powerup("insight")
+			w.player.buffs["swift"] = 4.2  # nearly out: red count, blinking ring
+			w.player.buffs["berserk"] *= 0.55
 			await get_tree().process_frame
+			await get_tree().process_frame
+			if "tip" in args:  # hovering the first buff icon shows its tooltip
+				w.hud._show_tooltip(w.hud.buff_row.get_child(0))
+				for k in 4:
+					await get_tree().process_frame
 			get_tree().paused = true
 		"event":  # event <type> <far|notice|active|reward>: a map event at each step
 			var type_id: String = "ritual"

@@ -14,9 +14,15 @@ extends CanvasLayer
 ## next launch (chat messages and open windows don't survive a restart, so later steps fall
 ## back to the step that recreates them). A fresh save starts at the first step (Meta.reset);
 ## saves from before the tutorial, tests and sims (Meta.no_tutorial) skip it.
+##
+## Esc while a step is guiding the player asks whether to skip the current part (Yukiko's PC and
+## first run, or Abby's Royal Parlor), with a checkbox that turns every tutorial off for good
+## (Meta.tutorials_off, a device setting; Settings can turn them back on for new users). A skip
+## still pays the crystals the skipped part would have given.
 
 const UI = preload("res://scripts/ui/ui.gd")
 const StoryDirector = preload("res://scripts/story/story_director.gd")
+const SaveSlots = preload("res://scripts/ui/pc/save_slot_manager.gd")
 const PAD := 8.0           # space between the highlighted control and the cut-out's edge
 const DIM := Color(0.01, 0.01, 0.04, 0.72)
 const RING := Color("ffd36b")
@@ -33,6 +39,11 @@ const GROUP := "tutorial_target"
 ##               the player acknowledges them
 ##   until       the notify() event that finishes the step ("story_done": its story finished)
 ##   block       while the step waits on the desktop with no target, swallow input anyway
+##   skip_if     a condition (see _skippable) under which the step is passed over, e.g. the free
+##               armor was already claimed
+##   unlock_equipment  opens Equipment Banners and the free armor deal when the step starts
+##   drag        mouse releases pass anywhere (the target is dragged onto another control)
+##   drop        with drag: the tag of where it goes, also left undimmed (with a green ring)
 const STEPS := [
 	{"id": "yukiko", "story": "tutorial_yukiko", "until": "story_done", "block": true, "checkpoint": "yukiko"},
 	{"id": "parley_icon", "target": "app:parley", "who": "yukiko", "ok": true, "checkpoint": "yukiko",
@@ -49,7 +60,7 @@ const STEPS := [
 		"hint": "Press Start Run. Survive as long as you can!"},
 	{"id": "first_run", "until": "run_ended", "checkpoint": "survivors"},
 	{"id": "exit_program", "target": "exit_program", "who": "yukiko", "until": "desktop_shown", "checkpoint": "abby",
-		"hint": "Someone messaged you on the PC. Press Exit Program to go back to the desktop."},
+		"hint": "Someone messaged you on the PC. Go back to the desktop."},
 	{"id": "abby", "story": "tutorial_abby", "until": "story_done", "block": true, "checkpoint": "abby"},
 	{"id": "abby_toast", "target": "toast:dm_abby", "who": "abby", "until": "dm_opened:dm_abby", "checkpoint": "abby",
 		"hint": "Abby sent you a message. Click the notification to read it."},
@@ -63,8 +74,45 @@ const STEPS := [
 		"hint": "Open the Mystery Boxes tab."},
 	{"id": "box_x10", "target": "pull:relic_common:10", "who": "abby", "until": "summon:relic_common:10", "checkpoint": "parlor",
 		"hint": "Open the Common Mystery Box x10 with Abby's crystals."},
-	{"id": "box_done", "target": "parlor_done", "who": "abby", "until": "parlor_results_done", "checkpoint": "done",
+	{"id": "box_done", "target": "parlor_done", "who": "abby", "until": "parlor_results_done", "checkpoint": "eq_wait",
 		"hint": "Your first toys! Press Done to finish."},
+	# Daisy's equipment part: after one more MRL-Survivors run (not a Test Lab one).
+	{"id": "eq_wait", "story": "tutorial_done", "until": "standard_run_ended", "checkpoint": "eq_wait"},
+	{"id": "eq_exit", "target": "exit_program", "who": "daisy", "until": "desktop_shown", "checkpoint": "daisy",
+		"hint": "Daisy messaged you on the PC. Go back to the desktop."},
+	{"id": "daisy", "story": "tutorial_daisy_equip", "until": "story_done", "block": true, "checkpoint": "daisy"},
+	{"id": "daisy_toast", "target": "toast:dm_daisy", "who": "daisy", "until": "dm_opened:dm_daisy", "checkpoint": "daisy",
+		"hint": "Daisy sent you a message. Click the notification to read it."},
+	{"id": "daisy_read", "story": "tutorial_daisy_equip_dm", "target": "parley_messages", "who": "daisy", "ok": true, "wait_story": true,
+		"checkpoint": "eq_parlor", "hint": "Read Daisy's messages, then press Got it."},
+	{"id": "daisy_close", "target": "window_close", "who": "daisy", "until": "window_closed", "checkpoint": "eq_parlor",
+		"hint": "Now close Parley."},
+	{"id": "eq_parlor", "target": "app:parlor", "who": "daisy", "until": "parlor_opened", "checkpoint": "eq_parlor", "unlock_equipment": true,
+		"hint": "Double-click Royal Parlor to open the store."},
+	{"id": "eq_banner", "target": "parlor_tab:equipment", "who": "daisy", "until": "parlor_tab:equipment", "checkpoint": "eq_parlor",
+		"hint": "Open the Equipment Summons tab. Equipment Banners are open now!"},
+	{"id": "eq_banner_info", "target": "parlor_banner_detail", "who": "daisy", "ok": true, "checkpoint": "eq_parlor",
+		"hint": "Equipment Banners give gear with rolled stats. Every hero can wear it, and you can summon here any time."},
+	{"id": "eq_shop", "target": "parlor_tab:shop", "who": "daisy", "until": "parlor_tab:shop", "checkpoint": "eq_parlor",
+		"hint": "Your first piece is on me. Open the Shop tab."},
+	{"id": "eq_deal", "target": "deal:free_armor", "who": "daisy", "until": "deal_claimed:free_armor", "checkpoint": "eq_parlor", "skip_if": "deal_claimed",
+		"hint": "Claim the free Body Armor in Daily Deals."},
+	{"id": "eq_close", "target": "window_close", "who": "daisy", "until": "window_closed", "checkpoint": "eq_app",
+		"hint": "Got it! Now close The Royal Parlor."},
+	{"id": "eq_app", "target": "app:equipment", "who": "daisy", "until": "equipment_opened", "checkpoint": "eq_app",
+		"hint": "Double-click Equipment to manage your gear."},
+	{"id": "eq_drag", "target": "equip_free_armor", "who": "daisy", "until": "item_equipped", "checkpoint": "eq_app", "drag": true, "drop": "equip_slot:body", "skip_if": "armor_worn",
+		"hint": "Drag your new armor onto the Body Armor slot (or double-click it)."},
+	{"id": "eq_done", "target": "equip_slot:body", "who": "daisy", "ok": true, "checkpoint": "done",
+		"hint": "Now you're wearing it! Equipment works for every hero. Get more from the Equipment Banners."},
+]
+
+## The tutorial's parts, for the Esc prompt: each runs from its "first" step to the next part's.
+## "gifts" = story events whose currency a skip still pays (StoryDirector.give_now).
+const PARTS := [
+	{"first": "yukiko", "text": "Skip Yukiko's tutorial about the PC and your first run?", "gifts": []},
+	{"first": "abby", "text": "Skip Abby's tutorial about The Royal Parlor? You still get her 900 crystals.", "gifts": ["tutorial_abby"]},
+	{"first": "eq_wait", "text": "Skip Daisy's tutorial about equipment? The free Body Armor stays in Daily Deals.", "gifts": []},
 ]
 
 signal step_changed(id: String)  # "" when the tutorial is over
@@ -74,6 +122,7 @@ var _story_started := ""  # the step whose story already played this session
 var _story_finished := ""  # the step whose story has finished (wait_story steps)
 var _target: Control = null
 var _hole := Rect2()
+var _drop_hole := Rect2()  # a drag step's destination, also lit
 var _time := 0.0
 var _overlay: Control
 var _bubble: PanelContainer
@@ -81,6 +130,12 @@ var _bubble_text: Label
 var _bubble_name: Label
 var _bubble_ok: Button
 var _bubble_for := ""     # the step the bubble was built for
+var _ask: Control         # the Esc prompt: skip this part? (with "turn off all tutorials")
+var _ask_text: Label
+var _ask_all: CheckBox
+var _ask_keep: Button
+var _ask_skip: Button
+var _ask_panel: PanelContainer
 
 
 func _ready() -> void:
@@ -92,14 +147,29 @@ func _ready() -> void:
 	_overlay.draw.connect(_draw_overlay)
 	add_child(_overlay)
 	_build_bubble()
+	_build_ask()
 	_resume.call_deferred()  # after Meta has loaded the save
 
 
 ## Starts (or continues) the tutorial from the saved checkpoint.
 func _resume() -> void:
+	close_ask()
+	if Meta.tutorials_off and not Meta.no_tutorial and _find(Meta.tutorial) >= 0 and SaveSlots.active_slot >= 0:
+		# Tutorials are off on this PC: a user who hasn't finished it never sees it (and still
+		# gets what it would have given).
+		for part in PARTS:
+			for ev in part["gifts"]:
+				StoryDirector.give_now(ev)
+		index = 0
+		_finish(true)
+		return
 	index = _find(Meta.tutorial)
 	_story_started = ""
 	_story_finished = ""
+	if index >= 0:
+		_enter_step()
+		if index < 0:
+			return
 	_start_story()  # already on the desktop (a save reset from Settings)
 	_refresh_view()
 
@@ -115,13 +185,75 @@ func restart() -> void:
 	_resume()
 
 
+## Debug panel: Daisy's equipment part again, from her first message (as if a run just ended).
+## Locks Equipment Banners and the free armor deal again and turns tutorials on.
+func replay_equipment() -> void:
+	Meta.tutorials_off = false
+	Meta.save_settings()
+	for g in Meta.grants.duplicate():
+		if g == "equipment_unlocked" or g == Meta.FREE_ARMOR_GRANT or String(g).begins_with("free_armor_uid:"):
+			Meta.grants.erase(g)
+	Meta.tutorial = "daisy"
+	Meta.save_game()
+	_resume()
+
+
 ## Ends the tutorial for this save (debug panel).
 func skip() -> void:
 	_finish()
 
 
+## The PARTS index the current step belongs to.
+func part_index() -> int:
+	var p := 0
+	for i in PARTS.size():
+		if index >= _find(PARTS[i]["first"]):
+			p = i
+	return p
+
+
+## The PARTS index that starts at step `first`.
+func part_of(first: String) -> int:
+	for i in PARTS.size():
+		if PARTS[i]["first"] == first:
+			return i
+	return -1
+
+
+## Skips the current part (the Esc prompt's Skip); with all_off, every tutorial is turned off
+## for good and this one ends here. Messages of the skipped part still arriving are cancelled;
+## its gifts (and, when everything ends, every later part's) are paid now.
+func skip_part(all_off: bool = false) -> void:
+	if not is_active():
+		return
+	close_ask()
+	if all_off:
+		Meta.tutorials_off = true
+		Meta.save_settings()
+	StoryDirector.reset()
+	var p := part_index()
+	var last := PARTS.size() - 1 if all_off else p
+	for i in range(p, last + 1):
+		for ev in PARTS[i]["gifts"]:
+			StoryDirector.give_now(ev)
+	if all_off or p >= PARTS.size() - 1:
+		_finish(true)
+		return
+	index = _find(PARTS[p + 1]["first"])
+	if p + 1 == part_of("eq_wait"):
+		SaveSlots.set_flag("event:tutorial_done")  # Abby was skipped: no "cute haul" message
+	Meta.tutorial = String(STEPS[index]["checkpoint"])
+	Meta.save_game()
+	_story_started = ""
+	_story_finished = ""
+	_target = null
+	_start_story()
+	_refresh_view()
+	step_changed.emit(step_id())
+
+
 func is_active() -> bool:
-	return index >= 0 and not Meta.no_tutorial
+	return index >= 0 and not Meta.no_tutorial and not Meta.tutorials_off
 
 
 func step_id() -> String:
@@ -171,6 +303,9 @@ func _advance() -> void:
 	if index >= STEPS.size():
 		_finish()
 		return
+	_enter_step()
+	if index < 0:
+		return
 	Meta.tutorial = String(STEPS[index]["checkpoint"])
 	Meta.save_game()
 	_start_story()
@@ -178,16 +313,38 @@ func _advance() -> void:
 	step_changed.emit(step_id())
 
 
-func _finish() -> void:
-	var was_running := index >= 0
+## Passes over steps whose skip_if holds, then applies the step's side effects (unlock_equipment).
+## May finish the tutorial (index -1).
+func _enter_step() -> void:
+	while index < STEPS.size() and _skippable(STEPS[index]):
+		index += 1
+	if index >= STEPS.size():
+		_finish()
+		return
+	if bool(STEPS[index].get("unlock_equipment", false)):
+		Meta.unlock_equipment()
+
+
+func _skippable(step: Dictionary) -> bool:
+	match String(step.get("skip_if", "")):
+		"deal_claimed":  # (or it can't be claimed: a full inventory must not strand the player)
+			return Meta.free_armor_claimed() or Meta.inventory_full()
+		"armor_worn":  # worn already, or gone (salvaged)
+			var uid := Meta.free_armor_uid()
+			return uid <= 0 or Meta.is_equipped(uid)
+	return false
+
+
+## The tutorial is over (or skipped). Abby's "cute haul" message plays when Daisy's part starts
+## (eq_wait's story), so nothing is sent here.
+func _finish(_skipped: bool = false) -> void:
 	index = -1
 	Meta.tutorial = "done"
 	Meta.save_game()
 	_target = null
+	close_ask()
 	_refresh_view()
 	step_changed.emit("")
-	if was_running and not Meta.no_tutorial:
-		StoryDirector.trigger("tutorial_done")
 
 
 func _find(id: String) -> int:
@@ -227,6 +384,8 @@ func _process(delta: float) -> void:
 		if d != null and d.has_method("show_thread_notification"):
 			d.show_thread_notification(String(step["target"]).substr(6))  # a faded or lost notification comes back
 	_hole = _target.get_global_rect().grow(PAD) if _target != null else Rect2()
+	var drop := _find_target(String(step.get("drop", ""))) if _target != null else null
+	_drop_hole = drop.get_global_rect().grow(PAD) if drop != null else Rect2()
 	_refresh_view()
 	_overlay.queue_redraw()
 
@@ -244,7 +403,8 @@ func _find_target(id: String) -> Control:
 
 ## Blocking: a target is on screen, or a "block" step waits on the desktop.
 func _blocking() -> bool:
-	if not is_active() or get_tree().get_first_node_in_group("debug_menu") != null:
+	if not is_active() or get_tree().get_first_node_in_group("debug_menu") != null \
+			or get_tree().get_first_node_in_group("dev_overlay") != null:  # (the F5 feedback box)
 		return false
 	if _target != null:
 		return true
@@ -260,7 +420,9 @@ func _refresh_view() -> void:
 	_bubble.visible = show_bubble
 	if show_bubble:
 		_place_bubble()
-		if bool(STEPS[index].get("ok", false)):
+		if _ask.visible:
+			pass  # the Esc prompt keeps the focus
+		elif bool(STEPS[index].get("ok", false)):
 			if get_viewport().gui_get_focus_owner() != _bubble_ok:
 				_bubble_ok.grab_focus()
 		elif _target.focus_mode != Control.FOCUS_NONE and get_viewport().gui_get_focus_owner() != _target:
@@ -272,18 +434,36 @@ func _draw_overlay() -> void:
 	if _hole.size == Vector2.ZERO:
 		_overlay.draw_rect(full, Color(DIM, DIM.a * 0.35))  # waiting for a message: a light dim
 		return
-	var h := _hole
-	_overlay.draw_rect(Rect2(0, 0, full.size.x, h.position.y), DIM)
-	_overlay.draw_rect(Rect2(0, h.end.y, full.size.x, full.size.y - h.end.y), DIM)
-	_overlay.draw_rect(Rect2(0, h.position.y, h.position.x, h.size.y), DIM)
-	_overlay.draw_rect(Rect2(h.end.x, h.position.y, full.size.x - h.end.x, h.size.y), DIM)
+	var holes: Array[Rect2] = [_hole]
+	if _drop_hole.size != Vector2.ZERO:
+		holes.append(_drop_hole)
+	# Dim everything but the holes: cut the screen into a grid along the holes' edges and fill
+	# the cells outside them.
+	var xs := [0.0, full.size.x]
+	var ys := [0.0, full.size.y]
+	for h in holes:
+		xs.append_array([clampf(h.position.x, 0, full.size.x), clampf(h.end.x, 0, full.size.x)])
+		ys.append_array([clampf(h.position.y, 0, full.size.y), clampf(h.end.y, 0, full.size.y)])
+	xs.sort()
+	ys.sort()
+	for i in xs.size() - 1:
+		for j in ys.size() - 1:
+			var cell := Rect2(xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j])
+			if cell.size.x <= 0.0 or cell.size.y <= 0.0:
+				continue
+			if not holes.any(func(h: Rect2): return h.encloses(cell)):
+				_overlay.draw_rect(cell, DIM)
 	var pulse := 0.55 + 0.45 * sin(_time * 5.0)
 	var ring := StyleBoxFlat.new()
 	ring.draw_center = false
 	ring.border_color = Color(RING, pulse)
 	ring.set_border_width_all(3)
 	ring.set_corner_radius_all(10)
-	_overlay.draw_style_box(ring, h.grow(2.0 + pulse * 3.0))
+	_overlay.draw_style_box(ring, _hole.grow(2.0 + pulse * 3.0))
+	if holes.size() > 1:
+		var ring2 := ring.duplicate() as StyleBoxFlat
+		ring2.border_color = Color(Color("7ee08a"), 1.0 - pulse * 0.6)  # pulses against the first
+		_overlay.draw_style_box(ring2, _drop_hole.grow(2.0 + (1.0 - pulse) * 3.0))
 
 
 # --- Hint bubble -----------------------------------------------------------------------
@@ -337,23 +517,128 @@ func _place_bubble() -> void:
 	_bubble.position = pos.clamp(Vector2(8, 8), screen - s - Vector2(8, 8))
 
 
+# --- Esc prompt: skip this part? ---------------------------------------------------------
+
+func _build_ask() -> void:
+	_ask = Control.new()
+	_ask.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_ask.visible = false
+	add_child(_ask)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.45)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP  # nothing under the prompt takes clicks
+	_ask.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ask.add_child(center)
+	var panel := UI.panel(Color(0.08, 0.07, 0.14, 0.98), RING.darkened(0.15))
+	panel.custom_minimum_size.x = 440
+	center.add_child(panel)
+	_ask_panel = panel
+	var v := UI.vbox(12)
+	panel.add_child(v)
+	v.add_child(UI.label("Skip tutorial?", 24, RING, HORIZONTAL_ALIGNMENT_CENTER, 3))
+	_ask_text = UI.wrap_label("", 16, Color.WHITE)
+	_ask_text.custom_minimum_size.x = 410
+	_ask_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_ask_text)
+	_ask_all = CheckBox.new()
+	_ask_all.text = "Turn off all tutorials"
+	_ask_all.add_theme_font_size_override("font_size", 16)
+	_ask_all.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_ask_all.tooltip_text = "Skips the rest of the tutorial and every tutorial after it. You can turn them back on in Settings."
+	v.add_child(_ask_all)
+	var note := UI.label("You can turn them back on in Settings.", 13, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	v.add_child(note)
+	var row := UI.hbox(14)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	_ask_keep = UI.button("Keep going", 16, Color("3a6fd8"))
+	_ask_keep.custom_minimum_size = Vector2(150, 40)
+	_ask_keep.pressed.connect(func():
+		Sfx.play("click")
+		close_ask())
+	row.add_child(_ask_keep)
+	_ask_skip = UI.button("Skip", 16, Color("8a3b3b"))
+	_ask_skip.custom_minimum_size = Vector2(150, 40)
+	_ask_skip.pressed.connect(func():
+		Sfx.play("click")
+		skip_part(_ask_all.button_pressed))
+	row.add_child(_ask_skip)
+	_ask_all.toggled.connect(func(on: bool): _ask_skip.text = Loc.t("Skip all") if on else Loc.t("Skip"))
+
+
+## Esc during a guided step: asks whether to skip the current part.
+func open_ask() -> void:
+	if not is_active() or _ask.visible:
+		return
+	_ask_text.text = Loc.t(String(PARTS[part_index()]["text"]))
+	_ask_all.button_pressed = false
+	_ask_skip.text = Loc.t("Skip")
+	_ask.visible = true
+	_ask_keep.grab_focus()
+
+
+func close_ask() -> void:
+	if _ask == null or not _ask.visible:
+		return
+	_ask.visible = false
+	var f := get_viewport().gui_get_focus_owner()
+	if f != null and _ask.is_ancestor_of(f):
+		f.release_focus()
+	_refresh_view()
+
+
+func is_asking() -> bool:
+	return _ask != null and _ask.visible
+
+
 # --- Input filter ----------------------------------------------------------------------
 
 ## Whether a mouse button event may reach the game right now: anything while nothing blocks;
 ## otherwise the wheel (reading the chat), clicks on the highlighted control (not on info
 ## steps) and on the bubble's Got it.
 func lets_click(event: InputEventMouseButton) -> bool:
+	if is_asking():  # only the prompt's own controls (the dim behind it stops the rest)
+		return event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] or _ask_panel.get_global_rect().has_point(event.position)
 	if not _blocking():
 		return true
 	if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		return true
 	var p: Vector2 = event.position
+	if bool(STEPS[index].get("drag", false)) and not event.pressed:
+		return true  # a drag picked up on the target is dropped wherever the player lets go
 	var info := bool(STEPS[index].get("ok", false))
 	return (_hole.has_point(p) and not info) or (_bubble_ok.is_visible_in_tree() and _bubble_ok.get_global_rect().has_point(p))
 
 
 func _input(event: InputEvent) -> void:
+	if is_asking():
+		# The prompt is modal: Esc again means Keep going; menu keys move between its controls
+		# and press them; every other key is swallowed. Mouse clicks reach it (the dim behind it
+		# stops them anywhere else).
+		if event is InputEventMouseMotion:
+			return
+		if event is InputEventMouseButton:
+			if not lets_click(event):
+				get_viewport().set_input_as_handled()
+			return
+		if event.is_action_pressed("ui_cancel") and not event.is_echo():
+			get_viewport().set_input_as_handled()
+			close_ask()
+			return
+		for a in ["ui_accept", "ui_left", "ui_right", "ui_up", "ui_down", "ui_focus_next", "ui_focus_prev"]:
+			if event.is_action(a):
+				return
+		get_viewport().set_input_as_handled()
+		return
 	if not _blocking():
+		return
+	if event.is_action_pressed("ui_cancel") and not event.is_echo():
+		get_viewport().set_input_as_handled()
+		open_ask()
 		return
 	if event is InputEventMouseMotion:
 		return  # hover stays live

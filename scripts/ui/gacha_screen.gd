@@ -148,7 +148,7 @@ func _select_category(c: String) -> void:
 		var inv_label := UI.label("", 14, UI.MUTED)
 		inv_label.name = "InvLabel"
 		iv.add_child(inv_label)
-		iv.add_child(UI.wrap_label("No Starlight meter: items don't max out. Salvage spares in the Armory.", 12, Color(0.6, 0.62, 0.72)))
+		iv.add_child(UI.wrap_label("No Starlight meter: items don't max out. Salvage spares in the Equipment app.", 12, Color(0.6, 0.62, 0.72)))
 		banner_list.add_child(inv)
 	else:
 		star_card = _starlight_card()
@@ -322,7 +322,7 @@ func _refresh() -> void:
 	pull10.disabled = not Meta.can_pull(banner_id, 10)
 	if Meta.pull_blocked(banner_id, 1) or Meta.pull_blocked(banner_id, 10):
 		hint.visible = true
-		hint.text = Loc.t("Your inventory is full (%d / %d). Salvage items in the Armory to make room.") % [Meta.gear.size(), GameData.EQUIP_INVENTORY_CAP] if Meta.pull_blocked(banner_id, 1) else "Not enough room for 10 items: salvage some in the Armory."
+		hint.text = Loc.t("Your inventory is full (%d / %d). Salvage items in the Equipment app to make room.") % [Meta.gear.size(), GameData.EQUIP_INVENTORY_CAP] if Meta.pull_blocked(banner_id, 1) else "Not enough room for 10 items: salvage some in the Equipment app."
 
 
 func _refresh_equipment_info(_b: Dictionary, g: int) -> void:

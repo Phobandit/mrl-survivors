@@ -1,0 +1,682 @@
+extends Node2D
+## One enemy camp (GameData.CAMPS): its walls and buildings (solid, through the director's
+## obstacle grid), the way in and out for chasing enemies (steer()), and its drawing.
+## The drawing is static and only redrawn when the camp changes state; the fire, torches and
+## flag sit on a small live layer that animates only while the camp is near the hero.
+
+const Layout = preload("res://scripts/run/camps/camp_layout.gd")
+const MiniBoss = preload("res://scripts/run/camps/mini_boss.gd")
+const CreatureArt = preload("res://scripts/run/creature_art.gd")
+const OUTLINE := Color("1d1326")
+
+# Wood, canvas, roof, dirt and stone per stage look (STAGES "decor").
+const LOOKS := {
+	"meadow": {"wood": Color("8a5a34"), "canvas": Color("d2bf92"), "roof": Color("b08d4c"), "dirt": Color("3b3324"), "stone": Color("77736a")},
+	"ember": {"wood": Color("634030"), "canvas": Color("b0603f"), "roof": Color("74463a"), "dirt": Color("35231b"), "stone": Color("574b46")},
+	"frost": {"wood": Color("7c6652"), "canvas": Color("cfdae2"), "roof": Color("95a3af"), "dirt": Color("2e3a45"), "stone": Color("85919b")},
+}
+
+var world
+var director
+var size_id := "small"
+var def: Dictionary = {}
+var layout: Dictionary = {}
+var look: Dictionary = {}
+var color := Color.WHITE
+var state := "asleep"   # asleep (guards not out yet), idle, alert, returning, cleared
+var t := 0.0
+var live: Node2D
+var guards: Array = []    # living guard enemies while the camp is awake
+var roster: Array = []    # guards still to come out: {"type", "elite", "boss", "hp"} (hp = fraction left)
+var rolled := false       # the roster has been rolled (on first approach)
+var leash_t := 0.0
+var return_t := 0.0
+var alerts := 0           # times this camp was alerted (tests)
+var packs := 0            # times its guards were packed away (tests)
+var frozen := false       # screenshots: the camp stays exactly as it is (no guards come out)
+
+
+func setup(w, d, sid: String, pos: Vector2) -> void:
+	world = w
+	director = d
+	size_id = sid
+	def = GameData.CAMPS[sid]
+	color = def["color"]
+	position = pos
+	layout = Layout.build(sid, def["entrances"])
+	look = LOOKS.get(world.stage.get("decor", "meadow"), LOOKS["meadow"])
+
+
+func _ready() -> void:
+	live = Node2D.new()
+	live.draw.connect(_draw_live)
+	add_child(live)
+
+
+func title() -> String:
+	return def["name"]
+
+
+## Footprint radius (the corner of the footprint), used for spacing camps apart.
+func radius() -> float:
+	return layout["half"].length()
+
+
+func outer_rect() -> Rect2:
+	return Rect2(layout["outer"].position + position, layout["outer"].size)
+
+
+## How far p is from the camp's footprint (0 inside it).
+func edge_dist(p: Vector2) -> float:
+	var r := outer_rect()
+	return p.distance_to(Vector2(clampf(p.x, r.position.x, r.end.x), clampf(p.y, r.position.y, r.end.y)))
+
+
+func inside(p: Vector2) -> bool:
+	return layout["inner"].has_point(p - position)
+
+
+func is_cleared() -> bool:
+	return state == "cleared"
+
+
+## World-space solid rectangles: the palisade and every building.
+func solid_rects() -> Array:
+	var out: Array = []
+	for wl in layout["walls"]:
+		out.append(Rect2(wl["rect"].position + position, wl["rect"].size))
+	for b in layout["buildings"]:
+		out.append(Rect2(b["rect"].position + position, b["rect"].size))
+	return out
+
+
+func update(delta: float) -> void:
+	t += delta
+	var d := edge_dist(world.player.position)  # wake, pack and leash count from the walls, not the center
+	if d < 1300.0:
+		live.queue_redraw()
+	if not guards.is_empty():  # guards removed some other way (freed, or vanished) no longer count
+		for g in guards:
+			if not is_instance_valid(g) or g.dead:
+				guards = guards.filter(func(x): return is_instance_valid(x) and not x.dead)
+				if guards.is_empty() and roster.is_empty() and state != "cleared" and not world.boss_defeated:
+					_clear()
+				break
+	if frozen:
+		return
+	match state:
+		"asleep":
+			if d < GameData.CAMP_WAKE_DIST:
+				_wake()
+		"idle":
+			if outer_rect().grow(GameData.CAMP_ALERT_PAD).has_point(world.player.position):
+				alert()
+			elif d > GameData.CAMP_PACK_DIST:
+				_pack()
+		"alert":
+			if d > GameData.CAMP_LEASH_DIST:
+				leash_t += delta
+				if leash_t >= GameData.CAMP_LEASH_TIME:
+					_go_home()
+			else:
+				leash_t = 0.0
+		"returning":
+			return_t += delta
+			var home := true
+			for g in guards:
+				g.hp = minf(g.max_hp, g.hp + g.max_hp * 0.25 * delta)  # they lick their wounds
+				if g.position.distance_to(position + g.home) > 30.0:
+					home = false
+			if outer_rect().grow(GameData.CAMP_ALERT_PAD).has_point(world.player.position):
+				alert()
+			elif home or return_t > 10.0:
+				state = "idle"
+				for g in guards:
+					g.hp = g.max_hp
+			elif d > GameData.CAMP_PACK_DIST:
+				_pack()
+
+
+# --- Guards ---------------------------------------------------------------------------------------
+
+## The camp's guards, rolled on first approach: a number from the size's range of the run's
+## current enemy types (CAMPS "guards"). Specials (elite, Warchief) are added in stage order.
+func _roll() -> void:
+	rolled = true
+	var g: Array = def["guards"]
+	for i in randi_range(int(g[0]), int(g[1])):
+		roster.append({"type": world._pick_type(), "elite": false, "chief": false, "hp": 1.0})
+	if def.get("elite", false):
+		roster.append({"type": world._pick_type(true), "elite": true, "chief": false, "hp": 1.0})
+	if def.get("chief", false):
+		roster.append({"type": "", "elite": false, "chief": true, "hp": 1.0})
+
+
+## The Warchief's spot: in the yard, between the fire and the banner.
+func chief_home() -> Vector2:
+	return (layout["fire"] + layout["banner"]) * 0.5 + Vector2(0, 26)
+
+
+## Brings the guards out at open spots inside the walls, with the run's current scaling.
+func _wake() -> void:
+	if not rolled:
+		_roll()
+	var spots: Array = layout["floor"].duplicate()
+	spots.shuffle()
+	var i := 0
+	for r in roster:
+		var spot: Vector2 = spots[i % spots.size()] + Vector2(randf_range(-6, 6), randf_range(-6, 6))
+		i += 1
+		var e
+		if r["chief"]:
+			spot = chief_home()
+			e = MiniBoss.new()
+			e.setup_warchief(world, world.stage_id)
+			e.position = position + spot
+			world.enemy_layer.add_child(e)
+			world.enemies.append(e)
+		else:
+			e = world.spawn_enemy(r["type"], position + spot, r["elite"])
+		e.camp = self
+		e.home = spot
+		e.guard_t = randf_range(0.5, 4.0)
+		e.hp = e.max_hp * float(r["hp"])
+		guards.append(e)
+	roster.clear()
+	state = "idle"
+	if guards.is_empty():
+		_clear()
+
+
+## Far away and calm: the guards are folded back into the roster (their HP kept) until you return.
+func _pack() -> void:
+	for g in guards:
+		if g.dead:
+			continue
+		roster.append({"type": g.type_id, "elite": g.elite, "chief": "warchief" in g, "hp": g.hp / g.max_hp})
+		g.dead = true
+		g.visible = false
+	guards.clear()
+	world.enemies_dirty = true
+	packs += 1
+	state = "asleep"
+
+
+## The guards spotted you (you came close, or shot one): the whole camp attacks.
+func alert() -> void:
+	if state == "alert" or state == "cleared" or state == "asleep":
+		return
+	state = "alert"
+	leash_t = 0.0
+	alerts += 1
+	for g in guards:
+		g.guard_t = 0.0
+		world.spawn_effect("ring", g.position, color, g.radius * 2.2, 0.35)
+	if not world.boss_spawned:
+		world.hud.show_banner(Loc.t("%s: the guards have spotted you!") % title(), "warning")
+
+
+## You ran too far: the guards give up and walk back to their own spots.
+func _go_home() -> void:
+	state = "returning"
+	return_t = 0.0
+	for g in guards:
+		g.knock = Vector2.ZERO
+
+
+func on_guard_hit() -> void:
+	if state == "idle" or state == "returning":
+		alert()
+
+
+func on_guard_killed(e) -> void:
+	guards.erase(e)
+	if world.boss_defeated:
+		return  # the night is over: guards crumble with everything else, nothing is cleared
+	if "warchief" in e:  # the Stronghold's prize: a Camp Chest and a burst of crystals
+		world.spawn_pickup("camp_chest", e.position, 1)
+		for i in GameData.CAMP_CHIEF_CRYSTALS:
+			world.spawn_pickup("crystal", e.position + Vector2.from_angle(TAU * i / GameData.CAMP_CHIEF_CRYSTALS) * 46.0, 3)
+		for i in 3:
+			world.spawn_effect("ring", e.position, GameData.CAMP_TRAIT_COLOR, 60.0 + i * 50.0, 0.4 + i * 0.2)
+		world.hud.show_banner(Loc.t("%s is defeated!  A Camp Chest appeared.") % Loc.t(e.title_name), "trait")
+	if state == "idle" or state == "returning":
+		alert()
+	if guards.is_empty() and roster.is_empty() and state != "cleared":
+		_clear()
+
+
+## Patrol: a nearby open spot (or any, now and then) for an idle guard to stroll to.
+func patrol_point(from: Vector2) -> Vector2:
+	var pts: Array = layout["floor"]
+	for i in 6:
+		var p: Vector2 = pts.pick_random()
+		if p.distance_to(from) < 130.0 or randf() < 0.15:
+			return p + Vector2(randf_range(-8, 8), randf_range(-8, 8))
+	return from
+
+
+## Every guard is dead: the banner falls and the fires go out. Rewards come in later stages.
+func _clear() -> void:
+	state = "cleared"
+	queue_redraw()
+	live.queue_redraw()
+	for i in 3:
+		world.spawn_effect("ring", position, color, 80.0 + i * 70.0, 0.4 + i * 0.2)
+	if def.get("cache", false):  # an Outpost leaves its supplies behind
+		world.spawn_pickup("cache", position + layout["fire"] + Vector2(0, 40), 1)
+	world.hud.show_banner(Loc.t("%s cleared!") % title(), "trait")
+	director.on_camp_cleared(self)
+
+
+# --- Steering: how an enemy chasing target gets past the walls ------------------------------------
+
+## Where an enemy at e should walk to reach p: p itself, a gate's waypoint or a corner around
+## the camp. Cheap and memoryless; the walls' sliding does the rest.
+func steer(e: Vector2, p: Vector2) -> Vector2:
+	var le := e - position
+	var lp := p - position
+	var inner: Rect2 = layout["inner"]
+	var ein := inner.has_point(le)
+	var pin := inner.has_point(lp)
+	if ein and pin:
+		return p
+	if not ein and not pin:
+		return position + _around(le, lp)
+	# One side in, one out: through the gate that makes the trip shortest.
+	var best = null
+	var best_cost := INF
+	for g in layout["gates"]:
+		var near: Vector2 = g["inside"] if ein else g["outside"]
+		var far: Vector2 = g["outside"] if ein else g["inside"]
+		var cost := le.distance_to(near) + far.distance_to(lp)
+		if cost < best_cost:
+			best_cost = cost
+			best = g
+	if best == null:
+		return p
+	var n: Vector2 = best["normal"]
+	var off: Vector2 = le - best["center"]
+	# Already in the gateway: keep going through it.
+	if absf(off.dot(n.orthogonal())) < best["width"] * 0.5 and absf(off.dot(n)) < Layout.TILE * 1.8:
+		return position + (best["outside"] if ein else best["inside"])
+	var near_pt: Vector2 = best["inside"] if ein else best["outside"]
+	if le.distance_to(near_pt) < 26.0:
+		return position + (best["outside"] if ein else best["inside"])
+	return position + (near_pt if ein else _around(le, near_pt))
+
+
+## Outside the camp heading for lp (camp space): straight there, or via the corner of the
+## footprint that makes the trip shortest when the walls are in the way.
+func _around(le: Vector2, lp: Vector2) -> Vector2:
+	var box: Rect2 = layout["outer"].grow(-Layout.TILE * 0.3)
+	if not _segment_hits(le, lp, box):
+		return lp
+	var g: Rect2 = layout["outer"].grow(46.0)
+	var best := lp
+	var best_cost := INF
+	for c in [g.position, Vector2(g.end.x, g.position.y), g.end, Vector2(g.position.x, g.end.y)]:
+		if le.distance_to(c) < 20.0:
+			continue
+		if _segment_hits(le, c, box):
+			continue
+		var cost: float = le.distance_to(c) + c.distance_to(lp)
+		if cost < best_cost:
+			best_cost = cost
+			best = c
+	return best
+
+
+## Liang-Barsky: does the segment a-b cross rectangle r?
+static func _segment_hits(a: Vector2, b: Vector2, r: Rect2) -> bool:
+	var d := b - a
+	var t0 := 0.0
+	var t1 := 1.0
+	for side in 4:
+		var p := 0.0
+		var q := 0.0
+		match side:
+			0:
+				p = -d.x
+				q = a.x - r.position.x
+			1:
+				p = d.x
+				q = r.end.x - a.x
+			2:
+				p = -d.y
+				q = a.y - r.position.y
+			3:
+				p = d.y
+				q = r.end.y - a.y
+		if absf(p) < 0.00001:
+			if q < 0.0:
+				return false
+			continue
+		var k := q / p
+		if p < 0.0:
+			t0 = maxf(t0, k)
+		else:
+			t1 = minf(t1, k)
+		if t0 > t1:
+			return false
+	return true
+
+
+# --- Drawing --------------------------------------------------------------------------------------
+
+func _draw() -> void:
+	var cleared := is_cleared()
+	var dim := 0.0 if not cleared else 0.35  # a cleared camp turns ashen
+	var inner: Rect2 = layout["inner"]
+	# Trampled dirt inside the palisade, with darker patches and paths from the gates.
+	var dirt: Color = look["dirt"]
+	draw_rect(inner.grow(6.0), Color(dirt, 0.9))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(position)
+	for i in mini(int(inner.get_area() / 30000.0), 70):
+		var p := inner.position + Vector2(rng.randf(), rng.randf()) * inner.size
+		draw_circle(p, rng.randf_range(18.0, 52.0), Color(dirt.darkened(0.25), 0.55))
+	for g in layout["gates"]:
+		# straight in from the gate, then across to the fire: an L-shaped trodden path
+		var n: Vector2 = g["normal"]
+		var start: Vector2 = g["center"] + n * 22.0
+		var bend: Vector2 = start - n * (start.dot(n))  # level with the camp's center line
+		var path_col := Color(dirt.lightened(0.08), 0.8)
+		draw_line(start, bend, path_col, 30.0)
+		draw_line(bend, layout["fire"], path_col, 26.0)
+		draw_circle(bend, 15.0, path_col)
+	for p in layout["posts"]:  # the Stronghold's yard: a ring of short fence posts
+		draw_circle(p + Vector2(0, 3), 4.5, OUTLINE)
+		draw_circle(p, 3.5, look["wood"].lightened(0.2).lerp(Color(0.4, 0.4, 0.4), dim))
+
+	# Everything with height, back to front.
+	var items: Array = []
+	for wl in layout["walls"]:
+		items.append([wl["rect"].end.y, "wall", wl])
+	for b in layout["buildings"]:
+		items.append([b["rect"].end.y, b["kind"], b])
+	for g in layout["gates"]:
+		var side: Vector2 = g["normal"].orthogonal() * g["width"] * 0.5
+		items.append([g["center"].y + side.y + 12.0, "gatepost", g["center"] + side])
+		items.append([g["center"].y - side.y + 12.0, "gatepost", g["center"] - side])
+	items.append([layout["fire"].y + 8.0, "fire", layout["fire"]])
+	items.append([layout["banner"].y + 4.0, "banner", layout["banner"]])
+	items.sort_custom(func(a, b): return a[0] < b[0])
+	for it in items:
+		match it[1]:
+			"wall":
+				_draw_wall(it[2], dim)
+			"tent":
+				_draw_tent(it[2]["rect"], dim)
+			"hut":
+				_draw_hut(it[2]["rect"], dim)
+			"tower":
+				_draw_tower(it[2]["rect"], dim)
+			"crates":
+				_draw_crates(it[2]["rect"], it[2]["flip"], dim)
+			"gatepost":
+				_draw_stake(it[2] + Vector2(0, 12), 12.0, 40.0, _wood(dim), true)
+			"fire":
+				_scaled_at(it[2])
+				_draw_fire_pit(it[2], dim)
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			"banner":
+				_scaled_at(it[2])
+				_draw_banner_pole(it[2], cleared)
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _wood(dim: float) -> Color:
+	return look["wood"].lerp(Color(0.38, 0.38, 0.4), dim)
+
+
+## One pointed palisade stake standing at base (bottom center): lit left face, shaded right.
+func _draw_stake(base: Vector2, w: float, h: float, wood: Color, cap := false) -> void:
+	var l := base.x - w * 0.5
+	var r := base.x + w * 0.5
+	var top := base.y - h
+	var tip := top - w * 0.6
+	var pts := PackedVector2Array([Vector2(l, base.y), Vector2(l, top), Vector2(base.x, tip), Vector2(r, top), Vector2(r, base.y)])
+	draw_colored_polygon(pts, wood.lightened(0.12))
+	draw_colored_polygon(PackedVector2Array([Vector2(base.x, base.y), Vector2(base.x, tip), Vector2(r, top), Vector2(r, base.y)]), wood.darkened(0.28))
+	pts.append(pts[0])
+	draw_polyline(pts, OUTLINE, 2.0)
+	if cap:  # gate posts: an iron band
+		draw_rect(Rect2(l, top + 6.0, w, 4.0), Color("3a3640"))
+
+
+## A run of palisade. Horizontal runs show the stakes' faces; vertical runs show them stacked
+## one behind another, drawn top to bottom so the nearer stakes overlap.
+## Batched: every stake's two-tone faces go out as one triangle list and all their outlines as
+## one multiline, so a whole run costs a handful of draw calls (one call per stake was ~3x the
+## enemies' draw calls when a big camp was on screen).
+func _draw_wall(wl: Dictionary, dim: float) -> void:
+	var r: Rect2 = wl["rect"]
+	var wood := _wood(dim)
+	var lit := wood.lightened(0.12)
+	var shade := wood.darkened(0.28)
+	draw_rect(Rect2(r.position + Vector2(4, 8), r.size), Color(0, 0, 0, 0.28))  # shadow
+	var pts := PackedVector2Array()
+	var cols := PackedColorArray()
+	var idx := PackedInt32Array()
+	var lines := PackedVector2Array()
+	if wl["horizontal"]:
+		var n := maxi(1, roundi(r.size.x / 9.0))
+		var sw := r.size.x / n
+		for i in n:
+			var h := 30.0 + float((i * 7 + int(r.position.x)) % 5) * 1.6
+			_stake_tris(Vector2(r.position.x + sw * (i + 0.5), r.end.y), sw, h, lit, shade, pts, cols, idx, lines)
+	else:
+		# Seen end-on down its length: one tall column of stakes, banded where each meets the next,
+		# with the end stake's point at the top.
+		var w := r.size.x * 0.62
+		var l := r.get_center().x - w * 0.5
+		var rr := l + w
+		var top := r.position.y - 30.0
+		var cx := r.get_center().x
+		var o := 0
+		for q in [[Vector2(l, top), Vector2(cx, top), Vector2(cx, r.end.y), Vector2(l, r.end.y), lit], [Vector2(cx, top), Vector2(rr, top), Vector2(rr, r.end.y), Vector2(cx, r.end.y), shade]]:
+			for k in 4:
+				pts.append(q[k])
+				cols.append(q[4])
+			idx.append_array([o, o + 1, o + 2, o, o + 2, o + 3])
+			o += 4
+		for p in [Vector2(l, top), Vector2(cx, top - w * 0.6), Vector2(cx, top)]:
+			pts.append(p)
+			cols.append(lit)
+		for p in [Vector2(cx, top), Vector2(cx, top - w * 0.6), Vector2(rr, top)]:
+			pts.append(p)
+			cols.append(shade)
+		idx.append_array([o, o + 1, o + 2, o + 3, o + 4, o + 5])
+		lines.append_array([Vector2(l, top), Vector2(l, r.end.y), Vector2(rr, top), Vector2(rr, r.end.y), Vector2(l, r.end.y), Vector2(rr, r.end.y),
+			Vector2(l, top), Vector2(cx, top - w * 0.6), Vector2(cx, top - w * 0.6), Vector2(rr, top)])
+		var n := maxi(1, roundi(r.size.y / 10.0))
+		for i in range(1, n):
+			var y := top + 30.0 + r.size.y * i / n
+			lines.append_array([Vector2(l + 1.0, y), Vector2(rr - 1.0, y)])
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), idx, pts, cols)
+	draw_multiline(lines, OUTLINE, 2.0)
+	if wl["horizontal"]:
+		draw_line(Vector2(r.position.x, r.end.y - 18.0), Vector2(r.end.x, r.end.y - 18.0), OUTLINE.lerp(wood, 0.25), 3.0)
+
+
+## One stake (as _draw_stake) appended to a batch: triangles with colors, and outline segments.
+func _stake_tris(base: Vector2, w: float, h: float, lit: Color, shade: Color, pts: PackedVector2Array, cols: PackedColorArray, idx: PackedInt32Array, lines: PackedVector2Array) -> void:
+	var l := base.x - w * 0.5
+	var r := base.x + w * 0.5
+	var top := base.y - h
+	var tip := Vector2(base.x, top - w * 0.6)
+	var o := pts.size()
+	for p in [Vector2(l, base.y), Vector2(l, top), tip, Vector2(base.x, base.y)]:  # lit left half
+		pts.append(p)
+		cols.append(lit)
+	for p in [Vector2(base.x, base.y), tip, Vector2(r, top), Vector2(r, base.y)]:  # shaded right half
+		pts.append(p)
+		cols.append(shade)
+	idx.append_array([o, o + 1, o + 2, o, o + 2, o + 3, o + 4, o + 5, o + 6, o + 4, o + 6, o + 7])
+	lines.append_array([Vector2(l, base.y), Vector2(l, top), Vector2(l, top), tip, tip, Vector2(r, top), Vector2(r, top), Vector2(r, base.y)])
+
+
+func _shadow(r: Rect2) -> void:
+	draw_set_transform(Vector2(r.get_center().x + 4.0, r.end.y - 2.0), 0.0, Vector2(1.0, 0.35))
+	draw_circle(Vector2.ZERO, r.size.x * 0.62, Color(0, 0, 0, 0.3))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _outline_poly(pts: PackedVector2Array, w := 2.0) -> void:
+	var closed := pts.duplicate()
+	closed.append(pts[0])
+	draw_polyline(closed, OUTLINE, w)
+
+
+func _draw_tent(r: Rect2, dim: float) -> void:
+	_shadow(r)
+	var canvas: Color = look["canvas"].lerp(Color(0.45, 0.45, 0.47), dim)
+	var base := r.end.y
+	var cx := r.get_center().x
+	var apex := Vector2(cx, r.position.y - 14.0)
+	draw_colored_polygon(PackedVector2Array([Vector2(r.position.x, base), apex, Vector2(cx, base)]), canvas.lightened(0.08))
+	draw_colored_polygon(PackedVector2Array([Vector2(cx, base), apex, Vector2(r.end.x, base)]), canvas.darkened(0.25))
+	draw_colored_polygon(PackedVector2Array([Vector2(cx - 8.0, base), Vector2(cx, base - 22.0), Vector2(cx + 8.0, base)]), OUTLINE.lerp(canvas, 0.2))
+	_outline_poly(PackedVector2Array([Vector2(r.position.x, base), apex, Vector2(r.end.x, base)]))
+	draw_line(apex, apex + Vector2(0, -8), OUTLINE, 3.0)
+	draw_line(apex + Vector2(0, -8), apex + Vector2(7, -5), color.lerp(Color(0.4, 0.4, 0.4), dim * 2.0), 3.0)  # pennant
+
+
+func _draw_hut(r: Rect2, dim: float) -> void:
+	_shadow(r)
+	var wood := _wood(dim)
+	var roof: Color = look["roof"].lerp(Color(0.42, 0.42, 0.44), dim)
+	var wall := Rect2(r.position.x + 3.0, r.position.y + r.size.y * 0.3, r.size.x - 6.0, r.size.y * 0.7)
+	draw_rect(wall, wood.darkened(0.12))
+	for i in range(1, 4):
+		var y := wall.position.y + wall.size.y * i / 4.0
+		draw_line(Vector2(wall.position.x, y), Vector2(wall.end.x, y), wood.darkened(0.35), 1.5)
+	draw_rect(Rect2(wall.get_center().x - 7.0, wall.end.y - 18.0, 14.0, 18.0), OUTLINE.lerp(wood, 0.15))
+	draw_rect(wall, OUTLINE, false, 2.0)
+	var eave := r.position.y + r.size.y * 0.42
+	var ridge := r.position.y - 12.0
+	var cx := r.get_center().x
+	var left := PackedVector2Array([Vector2(r.position.x - 5.0, eave), Vector2(r.position.x + 8.0, ridge), Vector2(cx, ridge), Vector2(cx, eave)])
+	var right := PackedVector2Array([Vector2(cx, eave), Vector2(cx, ridge), Vector2(r.end.x - 8.0, ridge), Vector2(r.end.x + 5.0, eave)])
+	draw_colored_polygon(left, roof.lightened(0.1))
+	draw_colored_polygon(right, roof.darkened(0.22))
+	for i in range(1, 3):  # thatch rows
+		var y := lerpf(ridge, eave, i / 3.0)
+		draw_line(Vector2(r.position.x - 1.0, y), Vector2(r.end.x + 1.0, y), roof.darkened(0.4), 1.5)
+	_outline_poly(PackedVector2Array([Vector2(r.position.x - 5.0, eave), Vector2(r.position.x + 8.0, ridge), Vector2(r.end.x - 8.0, ridge), Vector2(r.end.x + 5.0, eave)]))
+
+
+func _draw_tower(r: Rect2, dim: float) -> void:
+	_shadow(r)
+	var wood := _wood(dim)
+	var deck := r.position.y - 30.0
+	for x in [r.position.x + 4.0, r.end.x - 4.0]:  # legs and braces
+		draw_line(Vector2(x, r.end.y), Vector2(x, deck + 10.0), OUTLINE, 6.0)
+		draw_line(Vector2(x, r.end.y), Vector2(x, deck + 10.0), wood.darkened(0.15), 3.5)
+	draw_line(Vector2(r.position.x + 4.0, r.end.y - 4.0), Vector2(r.end.x - 4.0, deck + 14.0), wood.darkened(0.4), 2.5)
+	draw_line(Vector2(r.end.x - 4.0, r.end.y - 4.0), Vector2(r.position.x + 4.0, deck + 14.0), wood.darkened(0.4), 2.5)
+	var top := Rect2(r.position.x - 5.0, deck, r.size.x + 10.0, 12.0)
+	draw_rect(top, wood.lightened(0.1))
+	draw_rect(Rect2(top.position.x, top.end.y - 5.0, top.size.x, 5.0), wood.darkened(0.3))
+	draw_rect(top, OUTLINE, false, 2.0)
+	for i in 4:  # railing
+		var x := top.position.x + 3.0 + (top.size.x - 6.0) * i / 3.0
+		draw_line(Vector2(x, deck), Vector2(x, deck - 12.0), OUTLINE, 3.0)
+	draw_line(Vector2(top.position.x + 2.0, deck - 12.0), Vector2(top.end.x - 2.0, deck - 12.0), OUTLINE, 3.0)
+	draw_line(Vector2(top.position.x + 2.0, deck - 12.0), Vector2(top.end.x - 2.0, deck - 12.0), wood.lightened(0.2), 1.5)
+
+
+func _draw_crates(r: Rect2, flip: bool, dim: float) -> void:
+	_shadow(r)
+	var wood: Color = Color("9a6a3a").lerp(Color(0.42, 0.42, 0.44), dim)
+	var k: float = r.size.x / 36.0  # the boxes were laid out for a 36 px wide stack
+	var boxes := [Rect2(0, 8, 22, 22), Rect2(18, 12, 18, 18), Rect2(6, -8, 18, 17)]
+	if flip:
+		boxes = [Rect2(14, 8, 22, 22), Rect2(0, 12, 18, 18), Rect2(12, -8, 18, 17)]
+	boxes = boxes.map(func(b): return Rect2(r.position + b.position * k, b.size * k))
+	for b in boxes:
+		draw_rect(b, wood)
+		draw_rect(Rect2(b.position, Vector2(b.size.x, b.size.y * 0.3)), wood.lightened(0.15))
+		draw_line(b.position + Vector2(0, b.size.y * 0.3), b.end, wood.darkened(0.35), 2.0)
+		draw_rect(b, OUTLINE, false, 2.0)
+
+
+func _draw_fire_pit(p: Vector2, dim: float) -> void:
+	draw_circle(p + Vector2(0, 2), 17.0, Color(0, 0, 0, 0.3))
+	for i in 7:
+		var s := p + Vector2.from_angle(TAU * i / 7.0) * Vector2(14.0, 10.0)
+		draw_circle(s, 5.0, OUTLINE)
+		draw_circle(s + Vector2(-0.5, -0.5), 3.8, look["stone"].lerp(Color(0.3, 0.3, 0.3), dim))
+	draw_line(p + Vector2(-9, 4), p + Vector2(9, -3), Color("4a2e1c"), 5.0)
+	draw_line(p + Vector2(-9, -3), p + Vector2(9, 4), Color("5a3a24"), 5.0)
+	if is_cleared():
+		draw_circle(p, 7.0, Color(0.25, 0.24, 0.24))
+
+
+func _draw_banner_pole(p: Vector2, cleared: bool) -> void:
+	if cleared:  # snapped pole, the flag lying in the dirt
+		draw_line(p, p + Vector2(0, -16), OUTLINE, 6.0)
+		draw_line(p, p + Vector2(0, -16), look["wood"].darkened(0.1), 3.5)
+		draw_line(p + Vector2(4, 6), p + Vector2(46, 2), OUTLINE, 5.0)
+		draw_line(p + Vector2(4, 6), p + Vector2(46, 2), look["wood"].darkened(0.1), 3.0)
+		var flag := PackedVector2Array([p + Vector2(30, 4), p + Vector2(52, 8), p + Vector2(44, 16), p + Vector2(26, 14)])
+		draw_colored_polygon(flag, color.darkened(0.55))
+		_outline_poly(flag, 1.5)
+		return
+	draw_circle(p + Vector2(3, 2), 6.0, Color(0, 0, 0, 0.3))
+	draw_line(p, p + Vector2(0, -70), OUTLINE, 6.0)
+	draw_line(p, p + Vector2(0, -70), look["wood"].lightened(0.1), 3.5)
+	draw_circle(p + Vector2(0, -72), 4.0, OUTLINE)
+	draw_circle(p + Vector2(0, -72), 2.6, Color("e8c07a"))
+
+
+## The animated bits: flames (or smoke once cleared), gate torches and the waving flag.
+## The fire and the banner are drawn PROP_K times larger, around their own spot, to suit the yard.
+const PROP_K := 1.7
+
+func _scaled_at(p: Vector2, ci: CanvasItem = null) -> void:
+	(ci if ci != null else self).draw_set_transform(p - p * PROP_K, 0.0, Vector2(PROP_K, PROP_K))
+
+
+func _draw_live() -> void:
+	var cleared := is_cleared()
+	var f: Vector2 = layout["fire"]
+	_scaled_at(f, live)
+	if cleared:
+		for i in 3:
+			var k := fmod(t * 0.35 + i / 3.0, 1.0)
+			live.draw_circle(f + Vector2(sin(t + i * 2.0) * 6.0 + k * 10.0, -10.0 - k * 50.0), 5.0 + k * 9.0, Color(0.55, 0.55, 0.58, 0.32 * (1.0 - k)))
+	else:
+		CreatureArt.glow(live, f + Vector2(0, -6), 60.0, Color("ff9a3d"), 0.22 + 0.05 * sin(t * 9.0))
+		for i in 3:
+			var fl := 0.8 + 0.25 * sin(t * (11.0 + i * 3.0) + i)
+			var x := (i - 1) * 5.0
+			var pts := PackedVector2Array([f + Vector2(x - 6, 2), f + Vector2(x, -20.0 * fl - (6.0 if i == 1 else 0.0)), f + Vector2(x + 6, 2)])
+			live.draw_colored_polygon(pts, Color("ff7a2e") if i != 1 else Color("ffb347"))
+		live.draw_colored_polygon(PackedVector2Array([f + Vector2(-3, 2), f + Vector2(0, -9.0 - 2.0 * sin(t * 13.0)), f + Vector2(3, 2)]), Color("fff0a0"))
+		live.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		for g in layout["gates"]:  # a torch on each gate post
+			var side: Vector2 = g["normal"].orthogonal() * g["width"] * 0.5
+			for s in [side, -side]:
+				var tp: Vector2 = g["center"] + s + Vector2(0, 12 - 40.0 - 12.0)
+				CreatureArt.glow(live, tp, 26.0, Color("ffb347"), 0.25)
+				live.draw_circle(tp, 4.0 + 1.2 * sin(t * 12.0 + s.x), Color("ffb347"))
+				live.draw_circle(tp + Vector2(0, -1), 2.0, Color("fff0a0"))
+		_scaled_at(layout["banner"], live)
+		var b: Vector2 = layout["banner"] + Vector2(0, -68)
+		var pts := PackedVector2Array()
+		for i in 7:  # the flag's top edge, waving
+			pts.append(b + Vector2(i * 6.0, sin(t * 4.0 - i * 0.8) * (i * 0.6)))
+		for i in range(6, -1, -1):
+			pts.append(b + Vector2(i * 6.0, 22.0 - i * 1.2 + sin(t * 4.0 - i * 0.8) * (i * 0.6)))
+		live.draw_colored_polygon(pts, color.darkened(0.15))
+		var half_pts := PackedVector2Array()
+		for i in 7:
+			half_pts.append(pts[i])
+		for i in range(6, -1, -1):
+			half_pts.append(pts[i].lerp(pts[13 - i], 0.4))
+		live.draw_colored_polygon(half_pts, color.lightened(0.15))
+		pts.append(pts[0])
+		live.draw_polyline(pts, OUTLINE, 2.0)
+		live.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

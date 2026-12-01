@@ -4,3 +4,6 @@
 
 # Exported builds
 /build/
+
+# F5 feedback screenshots (local dev material; inbox.md and TODO.md are kept)
+/feedback/shots/

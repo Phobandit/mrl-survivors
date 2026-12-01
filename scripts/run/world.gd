@@ -9,6 +9,7 @@ const EnemyScript = preload("res://scripts/run/enemy.gd")
 const BossScript = preload("res://scripts/run/boss.gd")
 const PropScript = preload("res://scripts/run/prop.gd")
 const PickupScript = preload("res://scripts/run/pickup.gd")
+const ShrineScript = preload("res://scripts/run/shrine.gd")
 const EffectScript = preload("res://scripts/run/effect.gd")
 const BackgroundScript = preload("res://scripts/run/background.gd")
 const HudScript = preload("res://scripts/run/hud.gd")
@@ -27,6 +28,7 @@ const MAX_DAMAGE_NUMBERS := 40
 const DESPAWN_MARGIN := 350.0
 const HazardScript = preload("res://scripts/run/hazard.gd")
 const EventDirector = preload("res://scripts/run/event_director.gd")
+const CampDirector = preload("res://scripts/run/camps/camp_director.gd")
 
 var main
 var player
@@ -59,6 +61,7 @@ var gem_merge_t := 0.0
 var pickup_phase := 0  # which quarter of the resting pickups is checked this step
 var gems_merged := 0  # far gems folded into near ones this run (tests)
 var prop_count := 0
+var guard_count := 0  # camp guards alive (Test Lab): like props, they don't count toward MAX_ENEMIES
 var prop_t := 0.0
 var props_broken := 0
 var pending_splits: Array = []  # slimes to split next frame (see _spawn_splits)
@@ -68,7 +71,12 @@ var dmg_source = null    # the weapon whose code is running now: hits are credit
 var elite_kills := 0
 var boss_kills := 0
 var tokens_found := {}  # banner currency id -> amount collected this run
-var powerups_taken := {}  # power-up id -> times collected
+var powerups_taken := {}  # power-up id -> shrines of that kind used
+var shrines: Array = []   # shrines on the map (unused, or used and crumbling)
+var shrines_spawned := 0
+var shrines_rolled := 0   # how many the run's shrine roll gave (roll_shrine_count)
+var game_mode := "standard"  # GameData.GAME_MODES id, set by Main before the run starts
+var mode: Dictionary = {}     # that GAME_MODES entry: test-mode rules will read from here
 var stage_id := "meadow"
 var stage: Dictionary = {}     # GameData.STAGES entry: enemies, boss, difficulty, look
 var boss_def: Dictionary = {}  # GameData.BOSSES entry for this stage's boss
@@ -77,9 +85,13 @@ var boss_spawned := false
 var boss_defeated := false
 var victory_timer := 0.0
 var events                         # EventDirector: map events (see event_site.gd)
+var camps = null                   # CampDirector in modes with "camps" (Test Lab), else null
+var obstacles = null               # its solid walls / buildings (camps/obstacles.gd), else null
+var wall_hits := 0                 # shots (yours and enemies') stopped by camp walls (tests)
 var pending_rewards: Array = []    # Event Chest traits waiting to be shown: {"weapon", "trait"}
 var reward_open := false
 var event_traits_taken: Array = []  # event trait ids claimed this run
+var camp_traits_taken: Array = []   # camp trait ids claimed this run (Test Lab)
 # Workshop tools: id -> charges left this run. Every run starts full (Meta.tool_charges); uses
 # only spend this run's copy, so the tools refill for the next run by themselves.
 var charges := {}
@@ -88,7 +100,10 @@ var offer: Array = []            # the level-up cards on screen now
 
 
 func _ready() -> void:
-	stage_id = Meta.selected_stage if Meta.is_stage_unlocked(Meta.selected_stage) else "meadow"
+	if not GameData.GAME_MODES.has(game_mode):
+		game_mode = "standard"
+	mode = GameData.GAME_MODES[game_mode]
+	stage_id =Meta.selected_stage if Meta.is_stage_unlocked(Meta.selected_stage) else "meadow"
 	stage = GameData.STAGES[stage_id]
 	boss_def = GameData.BOSSES[stage["boss"]]
 	next_elite = float(stage["elite_interval"])
@@ -134,9 +149,23 @@ func _ready() -> void:
 	events.world = self
 	add_child(events)
 	hud.show_banner(Loc.t("%s: survive until %s, then defeat %s!") % [stage["name"], _fmt(GameData.RUN_LENGTH), boss_def["name"]])
+	if mode.get("camps", false):  # placed first: props, shrines and events keep clear of them
+		camps = CampDirector.new()
+		camps.world = self
+		add_child(camps)
+		obstacles = camps.obstacles
+		camps.place_camps()
 	# Start with some props nearby, a few already in view.
 	for i in 9:
-		spawn_prop(_pick_prop(), player.position + Vector2.from_angle(randf() * TAU) * randf_range(220.0, 1100.0))
+		var pp: Vector2 = player.position + Vector2.from_angle(randf() * TAU) * randf_range(220.0, 1100.0)
+		if is_clear(pp, 40.0):
+			spawn_prop(_pick_prop(), pp)
+	_place_shrines()
+
+
+## False if pos (with a margin r) lands on a camp: random props, shrines and events skip it.
+func is_clear(pos: Vector2, r: float) -> bool:
+	return camps == null or not camps.blocked(pos, r)
 
 
 ## Each enemy type is drawn once into a shared texture (first run of the session only); enemies
@@ -182,7 +211,11 @@ func _physics_process(delta: float) -> void:
 		_update_spawning(delta)
 		_update_props(delta)
 		events.update(delta)
+	if camps != null:
+		camps.update(delta)
 	_update_enemies(delta)
+	if running:
+		_update_shrines(delta)
 	if running:
 		_update_pickups(delta)
 
@@ -321,7 +354,7 @@ func _update_spawning(delta: float) -> void:
 	spawn_acc += rate * delta
 	while spawn_acc >= 1.0:
 		spawn_acc -= 1.0
-		if enemies.size() - prop_count < MAX_ENEMIES:
+		if wave_count() < MAX_ENEMIES:
 			spawn_enemy(_pick_type(), _spawn_pos(), false)
 	if boss_spawned:
 		return  # no swarms or elites during the boss fight
@@ -339,7 +372,7 @@ func _spawn_swarm() -> void:
 	var type_id := _pick_type()
 	var r := _spawn_radius() * 0.85
 	for i in n:
-		if enemies.size() >= MAX_ENEMIES + 60:
+		if wave_count() + prop_count >= MAX_ENEMIES + 60:
 			break
 		spawn_enemy(type_id, player.position + Vector2.from_angle(TAU * i / n) * r, false)
 	hud.show_banner("You are surrounded!", "warning")
@@ -421,7 +454,9 @@ func _update_props(delta: float) -> void:
 	prop_t = GameData.PROP_RESPAWN_EVERY
 	if prop_count < GameData.PROP_MAX:
 		var r := _spawn_radius()
-		spawn_prop(_pick_prop(), player.position + Vector2.from_angle(randf() * TAU) * randf_range(r + 40.0, r + 600.0))
+		var pp: Vector2 = player.position + Vector2.from_angle(randf() * TAU) * randf_range(r + 40.0, r + 600.0)
+		if is_clear(pp, 40.0):
+			spawn_prop(_pick_prop(), pp)
 
 
 func _break_prop(e) -> void:
@@ -435,8 +470,6 @@ func _break_prop(e) -> void:
 		spawn_pickup("crystal", e.position + Vector2(randf_range(-12, 12), randf_range(-12, 12)), crystals)
 	if randf() < float(d["heal"]):
 		spawn_pickup("heal", e.position + Vector2(10, 6), 1)
-	if randf() < float(d["powerup"]):
-		spawn_powerup(e.position + Vector2(-8, -6))
 	if randf() < float(d.get("token", 0.0)):
 		spawn_token(e.position + Vector2(8, -10), ["silver_sigil", "silver_key"].filter(GameData.drops_currency).pick_random())
 	for i in 5:  # splinters
@@ -462,10 +495,110 @@ func _add_token(currency_id: String, amount: int) -> void:
 	spawn_effect("text", player.position + Vector2(0, -48), c["color"], 0.0, 1.4, "+" + GameData.currency_text(currency_id, amount), 17)
 
 
-func spawn_powerup(pos: Vector2, id: String = "") -> void:
+# --- Shrines -------------------------------------------------------------------------------
+
+## Places a shrine granting power-up id (random by POWERUP_WEIGHTS unless given) at pos.
+func spawn_shrine(pos: Vector2, id: String = ""):
 	if id == "":
 		id = GameData.roll_weighted(GameData.POWERUP_WEIGHTS)
-	spawn_pickup("powerup", pos, 1, id)
+	var s = ShrineScript.new()
+	s.pid = id
+	s.position = pos
+	pickup_layer.add_child(s)  # on the ground, under enemies
+	shrines.append(s)
+	shrines_spawned += 1
+	return s
+
+
+func unused_shrines() -> int:
+	return shrines.filter(func(s): return not s.used).size()
+
+
+## How many shrines this run gets: a chain of rolls, the first at SHRINE_CHAIN_FIRST, each next
+## at SHRINE_CHAIN_DECAY times the last, stopping at the first miss (at most SHRINE_MAX).
+static func roll_shrine_count() -> int:
+	var n := 0
+	var p: float = GameData.SHRINE_CHAIN_FIRST
+	while n < GameData.SHRINE_MAX and randf() < p:
+		n += 1
+		p *= GameData.SHRINE_CHAIN_DECAY
+	return n
+
+
+## The run's shrines, all placed now (see GameData shrine notes): a random number of them
+## (roll_shrine_count), their kinds by POWERUP_WEIGHTS without repeats until every kind has
+## appeared, in shuffled slices around the spawn point, kept SHRINE_SPACING apart; the first
+## lands close to the start.
+func _place_shrines() -> void:
+	var n := roll_shrine_count()
+	shrines_rolled = n
+	if n == 0:
+		return
+	var kinds: Array = []
+	var pool: Dictionary = GameData.POWERUP_WEIGHTS.duplicate()
+	while kinds.size() < n:
+		if pool.is_empty():
+			pool = GameData.POWERUP_WEIGHTS.duplicate()
+		var id: String = GameData.roll_weighted(pool)
+		pool.erase(id)
+		kinds.append(id)
+	var slices: Array = range(n)
+	slices.shuffle()
+	var origin: Vector2 = player.position
+	var placed: Array = []
+	for i in n:
+		var dist: Array = GameData.SHRINE_FIRST_DIST if i == 0 else GameData.SHRINE_DIST
+		var pos := origin
+		var best_gap := -1.0
+		for attempt in 40:  # the spot in this slice furthest from the others wins if none is clear
+			var a: float = (float(slices[i]) + randf()) * TAU / n
+			var lo: float = dist[0]
+			var hi: float = dist[1]
+			var r := sqrt(randf_range(lo * lo, hi * hi))  # even spread over the ring's area
+			var cand: Vector2 = origin + Vector2.from_angle(a) * r
+			var gap := INF
+			for q in placed:
+				gap = minf(gap, cand.distance_to(q))
+			if not is_clear(cand, 120.0):
+				gap = -1.0 + randf() * 0.5  # on a camp: only if nothing better turns up
+			if gap > best_gap:
+				best_gap = gap
+				pos = cand
+			if gap >= GameData.SHRINE_SPACING:
+				break
+		placed.append(pos)
+		spawn_shrine(pos, kinds[i])
+
+
+## Animates shrines, uses one the hero touches and clears away spent ones once they crumble.
+## Shrines are never added or brought back during a run.
+func _update_shrines(delta: float) -> void:
+	var ppos: Vector2 = player.position
+	for s in shrines.duplicate():
+		s.update(delta)
+		if not s.used and s.position.distance_to(ppos) < GameData.SHRINE_RADIUS + player.radius:
+			use_shrine(s)
+			if not running:
+				return
+		if s.gone:
+			shrines.erase(s)
+			s.queue_free()
+
+
+## The hero touched shrine s: its power-up takes effect and the shrine goes dark.
+func use_shrine(s) -> void:
+	s.use()
+	var def: Dictionary = GameData.POWERUPS[s.pid]
+	powerups_taken[s.pid] = int(powerups_taken.get(s.pid, 0)) + 1
+	spawn_effect("text", player.position + Vector2(0, -34), def["color"], 0.0, 1.4, def["name"] + "!", 18)
+	spawn_effect("ring", s.position + Vector2(0, -20), def["color"], 90.0, 0.5)
+	spawn_effect("ring", player.position, def["color"], 70.0, 0.4)
+	player.apply_powerup(s.pid)
+
+
+## Enemies that count toward the caps: everything but props and camp guards.
+func wave_count() -> int:
+	return enemies.size() - prop_count - guard_count
 
 
 func spawn_enemy(type_id: String, pos: Vector2, elite: bool):
@@ -483,7 +616,7 @@ func _spawn_splits() -> void:
 	var queued := pending_splits
 	pending_splits = []
 	for s in queued:
-		if enemies.size() - prop_count >= MAX_ENEMIES + 60:
+		if wave_count() >= MAX_ENEMIES + 60:
 			return
 		ability_uses["split"] = int(ability_uses.get("split", 0)) + 1
 		var n: int = s["count"]
@@ -530,11 +663,18 @@ func _update_enemies(delta: float) -> void:
 					return
 			continue
 		var vel := Vector2.ZERO
-		if e.ability != "" and e.ability_tick(delta, to_p, d):
+		if e.camp != null and e.camp.state != "alert":
+			vel = _guard_walk(e, epos, delta)  # a calm guard: patrols, or walks home after a leash
+		elif e.ability != "" and e.ability_tick(delta, to_p, d):
 			vel = e.ab_vel        # winding up, dashing, leaping or blinking
 			epos = e.position     # a leap or blink may have moved it
 		elif d > 0.001:
-			vel = to_p / d * float(e.speed) * e.move_mult()
+			if camps != null:  # past camp walls via their gates (camp.gd steer)
+				var goal: Vector2 = camps.steer(epos, ppos)
+				var to_g := goal - epos
+				vel = to_g.normalized() * float(e.speed) * e.move_mult() if to_g.length_squared() > 1.0 else Vector2.ZERO
+			else:
+				vel = to_p / d * float(e.speed) * e.move_mult()
 		# Soft separation against enemies sharing this grid cell.
 		var push := Vector2.ZERO
 		var bucket = grid.get(_cell(epos))
@@ -550,14 +690,33 @@ func _update_enemies(delta: float) -> void:
 					var dist := sqrt(dist_sq)
 					push += diff / dist * (min_d - dist)
 		e.position = epos + vel * delta + push * 0.3 + e.knock * delta
+		if obstacles != null:
+			e.position = obstacles.resolve(e.position, e.radius)
 		e.knock *= decay
 		e.animate(delta)
 		if d < e.radius + pr and e.can_touch():
 			player.take_damage(e.hit_damage())
 			if not running:
 				return
-		elif d > despawn_r:
+		elif d > despawn_r and e.camp == null:  # guards stay at their camp
 			e.position = _spawn_pos()
+
+
+## A calm camp guard's step: idle guards stroll between open spots inside the walls, now and
+## then pausing; after a leash they walk back home (through a gate if need be).
+func _guard_walk(e, epos: Vector2, delta: float) -> Vector2:
+	var c = e.camp
+	var target: Vector2 = c.position + e.home
+	var returning: bool = c.state == "returning"
+	var to: Vector2 = camps.steer(epos, target) - epos
+	var dist := to.length()
+	if dist < 6.0:
+		e.guard_t -= delta
+		if e.guard_t <= 0.0 and not returning:
+			e.home = c.patrol_point(e.home)
+			e.guard_t = randf_range(1.5, 4.5)
+		return Vector2.ZERO
+	return to / dist * float(e.speed) * (1.15 if returning else 0.35) * e.move_mult()
 
 
 func on_enemy_killed(e) -> void:
@@ -565,6 +724,8 @@ func on_enemy_killed(e) -> void:
 	if e.is_prop:
 		_break_prop(e)
 		return
+	if e.camp != null:
+		e.camp.on_guard_killed(e)
 	kills += 1
 	if not boss_defeated:
 		events.on_enemy_killed(e)
@@ -611,7 +772,6 @@ func on_enemy_killed(e) -> void:
 		return  # split-off minis drop nothing
 	if e.elite:
 		spawn_pickup("chest", e.position, 1)
-		spawn_powerup(e.position + Vector2(0, 26))
 		if randf() < GameData.ELITE_TOKEN_CHANCE:
 			spawn_token(e.position + Vector2(24, 8), GameData.ELITE_TOKENS.filter(GameData.drops_currency).pick_random())  # Sigil, Key or Ingot, evenly (no Keys while relics are off)
 	else:
@@ -764,7 +924,7 @@ func _spread_dot(e) -> void:
 
 # --- Pickups ----------------------------------------------------------------------
 
-func spawn_pickup(kind: String, pos: Vector2, value: int, powerup_id: String = "") -> void:
+func spawn_pickup(kind: String, pos: Vector2, value: int, pid: String = "") -> void:
 	if kind == "xp" and xp_gems >= MAX_XP_GEMS:
 		# Too many gems on the floor: fold this one into the gem nearest to where it dropped
 		# (any gem within 64 px will do, so the search usually stops at once mid-fight).
@@ -783,7 +943,7 @@ func spawn_pickup(kind: String, pos: Vector2, value: int, powerup_id: String = "
 			return
 	var p = PickupScript.new()
 	p.setup(kind, value)
-	p.pid = powerup_id
+	p.pid = pid
 	p.position = pos
 	pickup_layer.add_child(p)
 	pickups.append(p)
@@ -800,7 +960,7 @@ func _update_pickups(delta: float) -> void:
 	var mag: float = player.stats["magnet"]
 	var grab: float = player.radius + 6.0
 	# With up to MAX_XP_GEMS on the ground, resting XP gems are checked a quarter at a time (each
-	# one every 4th physics step, ~1/15 s). Everything else (chests, power-ups, crystals, tokens)
+	# one every 4th physics step, ~1/15 s). Everything else (chests, crystals, tokens)
 	# and gems already flying to you are checked every step.
 	pickup_phase = (pickup_phase + 1) % 4
 	for i in range(pickups.size() - 1, -1, -1):
@@ -875,12 +1035,6 @@ func _collect(p) -> void:
 		"token":
 			Sfx.play("powerup")
 			_add_token(p.pid, p.value)
-		"powerup":
-			var def: Dictionary = GameData.POWERUPS[p.pid]
-			powerups_taken[p.pid] = int(powerups_taken.get(p.pid, 0)) + 1
-			spawn_effect("text", player.position + Vector2(0, -34), def["color"], 0.0, 1.2, def["name"] + "!", 18)
-			spawn_effect("ring", player.position, def["color"], 70.0, 0.4)
-			player.apply_powerup(p.pid)
 		"chest":
 			Sfx.play("chest")
 			crystals_found += 20
@@ -888,6 +1042,17 @@ func _collect(p) -> void:
 			request_level_up()
 		"event_chest":
 			open_event_chest()
+		"camp_chest":
+			open_camp_chest()
+		"cache":  # an Outpost's Supply Cache
+			Sfx.play("chest")
+			var n := randi_range(int(GameData.CAMP_CACHE_CRYSTALS[0]), int(GameData.CAMP_CACHE_CRYSTALS[1]))
+			crystals_found += n
+			world_scatter_xp(player.position, GameData.CAMP_CACHE_XP)
+			if randf() < GameData.CAMP_CACHE_HEAL:
+				spawn_pickup("heal", player.position + Vector2(18, 0), 1)
+			spawn_effect("ring", player.position, GameData.CAMPS["small"]["color"], 70.0, 0.4)
+			spawn_effect("text", player.position + Vector2(0, -32), GameData.CAMPS["small"]["color"], 0.0, 1.2, Loc.t("Supply Cache: +%d crystals") % n, 16)
 
 
 # --- Event Chests ------------------------------------------------------------------------
@@ -909,17 +1074,51 @@ func open_event_chest() -> void:
 		_show_reward()
 
 
-## Every event trait an Event Chest could hold right now: {"weapon", "trait"} for each gun
-## you carry and each of its event traits you don't own and haven't got waiting in a chest.
+## A Camp Chest (Test Lab): the same, from the camp trait pool (GameData.CAMP_TRAITS).
+func open_camp_chest() -> void:
+	Sfx.play("chest")
+	spawn_effect("ring", player.position, GameData.CAMP_TRAIT_COLOR, 90.0, 0.45)
+	var pool := camp_trait_pool()
+	if pool.is_empty():
+		crystals_found += 60
+		player.heal(player.max_hp * 0.3)
+		spawn_effect("text", player.position + Vector2(0, -34), GameData.CAMP_TRAIT_COLOR, 0.0, 1.4, "Camp Chest: +60 crystals, +30% HP", 17)
+		return
+	pending_rewards.append(pool.pick_random())
+	if pending_levelups == 0 and not reward_open:
+		_show_reward()
+
+
+## Every event trait an Event Chest could hold right now: {"weapon", "trait", "kind"} for each
+## gun you carry and each of its event traits you don't own and haven't got waiting in a chest.
 func event_trait_pool() -> Array:
+	return _trait_pool("event")
+
+
+## The same for Camp Chests (camp traits).
+func camp_trait_pool() -> Array:
+	return _trait_pool("camp")
+
+
+func _trait_pool(kind: String) -> Array:
+	var table: Dictionary = GameData.CAMP_TRAITS if kind == "camp" else GameData.EVENT_TRAITS
 	var queued: Array = pending_rewards.map(func(r): return r["trait"]["id"])
 	var pool: Array = []
 	for wid in player.weapons:
 		var w = player.weapons[wid]
-		for t in GameData.EVENT_TRAITS.get(wid, []):
-			if not w.has(t["id"]) and not t["id"] in queued and not player.banished.has("event:" + t["id"]):
-				pool.append({"weapon": wid, "trait": t})
+		for t in table.get(wid, []):
+			if not w.has(t["id"]) and not t["id"] in queued and not player.banished.has(kind + ":" + t["id"]):
+				pool.append({"weapon": wid, "trait": t, "kind": kind})
 	return pool
+
+
+## The pool the chest on screen draws from (its kind: "event" or "camp").
+func _reward_pool() -> Array:
+	return _trait_pool(_reward_kind())
+
+
+func _reward_kind() -> String:
+	return String(pending_rewards[0].get("kind", "event")) if not pending_rewards.is_empty() else "event"
 
 
 func _show_reward() -> void:
@@ -935,8 +1134,12 @@ func claim_event_reward() -> void:
 	var r: Dictionary = pending_rewards.pop_front()
 	var w = player.weapons.get(r["weapon"])
 	if w != null:
-		w.add_event_trait(r["trait"]["id"])
-		event_traits_taken.append(r["trait"]["id"])
+		if r.get("kind", "event") == "camp":
+			w.add_camp_trait(r["trait"]["id"])
+			camp_traits_taken.append(r["trait"]["id"])
+		else:
+			w.add_event_trait(r["trait"]["id"])
+			event_traits_taken.append(r["trait"]["id"])
 		player._recalc()  # Rocket Jump changes the dodge cooldown
 	reward_open = false
 	_next_modal()
@@ -1116,23 +1319,25 @@ func use_echo_check(o: Dictionary) -> Array:
 func reward_reroll_check() -> Array:
 	if consumable_left("reroll") <= 0:
 		return [false, Loc.t("No Reroll charges left this run.")]
-	if event_trait_pool().is_empty():
-		return [false, Loc.t("No other event trait is left to roll.")]
-	return [true, Loc.t("Roll a different event trait.")]
+	var camp := _reward_kind() == "camp"
+	if _reward_pool().is_empty():
+		return [false, Loc.t("No other camp trait is left to roll.") if camp else Loc.t("No other event trait is left to roll.")]
+	return [true, Loc.t("Roll a different camp trait.") if camp else Loc.t("Roll a different event trait.")]
 
 
 func reward_banish_check() -> Array:
 	if consumable_left("banish") <= 0:
 		return [false, Loc.t("No Banish charges left this run.")]
-	if event_trait_pool().is_empty():
-		return [false, Loc.t("Banishing this would leave the chest empty: no other event trait is left.")]
-	return [true, Loc.t("Banish this event trait for the rest of the run and roll another.")]
+	var camp := _reward_kind() == "camp"
+	if _reward_pool().is_empty():
+		return [false, Loc.t("Banishing this would leave the chest empty: no other camp trait is left.") if camp else Loc.t("Banishing this would leave the chest empty: no other event trait is left.")]
+	return [true, Loc.t("Banish this camp trait for the rest of the run and roll another.") if camp else Loc.t("Banish this event trait for the rest of the run and roll another.")]
 
 
 func reroll_reward() -> bool:
 	if pending_rewards.is_empty() or not reward_reroll_check()[0] or not _use_consumable("reroll"):
 		return false
-	pending_rewards[0] = event_trait_pool().pick_random()
+	pending_rewards[0] = _reward_pool().pick_random()
 	hud.show_event_reward(pending_rewards[0], true)
 	return true
 
@@ -1140,8 +1345,9 @@ func reroll_reward() -> bool:
 func banish_reward() -> bool:
 	if pending_rewards.is_empty() or not reward_banish_check()[0] or not _use_consumable("banish"):
 		return false
-	player.banished["event:" + str(pending_rewards[0]["trait"]["id"])] = true
-	pending_rewards[0] = event_trait_pool().pick_random()
+	var kind := _reward_kind()
+	player.banished[kind + ":" + str(pending_rewards[0]["trait"]["id"])] = true
+	pending_rewards[0] = _reward_pool().pick_random()
 	hud.show_event_reward(pending_rewards[0], true)
 	return true
 
@@ -1170,6 +1376,8 @@ func _end_run(victory: bool) -> void:
 	get_tree().paused = true
 	hud.show_end(victory, reward)
 	Tutorial.notify("run_ended")
+	if game_mode == "standard":
+		Tutorial.notify("standard_run_ended")  # (Daisy's equipment tutorial waits for one)
 
 
 func compute_reward(victory: bool) -> int:

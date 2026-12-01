@@ -133,7 +133,7 @@ func _tick_task(delta: float) -> void:
 
 
 func _spawn_foe(pos: Vector2) -> void:
-	if world.enemies.size() - world.prop_count >= world.MAX_ENEMIES + 40:
+	if world.wave_count() >= world.MAX_ENEMIES + 40:
 		return
 	world.spawn_enemy(world._pick_type(), pos, false)
 

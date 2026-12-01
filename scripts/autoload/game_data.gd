@@ -264,7 +264,7 @@ var HEROES := {
 	},
 }
 
-# --- Equipment (account-wide, Armory > Equipment; summoned on Equipment Banners) -----------
+# --- Equipment (account-wide, the PC Equipment app; summoned on Equipment Banners) --------
 # Every item is its own record with rolled stats (see roll_equipment), so items never stack as
 # copies the way relics do. One item per slot, worn by whichever hero is active; the bonuses go
 # in the same bucket as relics: base x (rank bonus + relics + perk + equipment).
@@ -345,7 +345,7 @@ var EQUIPMENT_UNIQUES := {
 	"fourth_card": {"slot": "necklace", "name": "Fourth Card", "title": "Oracle's", "mod": "u_fourth_card",
 		"desc": "Level-ups offer 4 cards instead of 3."},
 	"powerup_heal": {"slot": "necklace", "name": "Vital Spark", "title": "Lifespark", "mod": "u_powerup_heal",
-		"desc": "Picking up a power-up heals 10% of max HP.", "heal_pct": 0.10},
+		"desc": "Using a shrine heals 10% of max HP.", "heal_pct": 0.10},
 }
 
 
@@ -689,7 +689,7 @@ var WEAPONS := {
 			{"radius": 12.0}, {"stun": 0.2}, {"interval": 0.88}, {"damage": 12.0},
 		],
 		"traits": [
-			[{"id": "charge", "name": "Shield Charge", "priority": true, "desc": "The shield turns toward elites and bosses first. Bashes lunge you forward, deal +50% damage, and double damage to elites and bosses."},
+			[{"id": "charge", "name": "Shield Charge", "priority": true, "desc": "The shield turns toward elites and bosses first. Bashes surge 90 px further, deal +50% damage, and double damage to elites and bosses."},
 			 {"id": "wall", "name": "Riot Wall", "desc": "Bashes hit all around you, and the shield blocks shots from every side."},
 			 {"id": "tower", "name": "Tower Shield", "desc": "Bashes reach 30% farther in a wider cone and the shield blocks a wider arc, but -13% attack speed."}],
 			[{"id": "spikes", "name": "Spiked Shield", "desc": "Enemies touching you take 60% bash damage every 0.5s and are shoved away."},
@@ -741,7 +741,7 @@ var WEAPONS := {
 		"traits": [
 			[{"id": "riposte", "name": "Riposte", "desc": "When you're hit, instantly counter with 5 thrusts at nearby enemies for 150% damage (at most once per second)."},
 			 {"id": "longblade", "name": "Long Blade", "desc": "+60% reach and wider thrusts."},
-			 {"id": "lunge", "name": "Lunge", "desc": "Each attack lunges you forward toward its target, and thrusts deal +30% damage."}],
+			 {"id": "lunge", "name": "Lunge", "desc": "Thrusts lunge 50 px further and deal +30% damage."}],
 			[{"id": "pin", "name": "Pinning Thrust", "priority": true, "desc": "Thrusts aim at elites and bosses first, deal +50% damage to them and slow them by 40% for 2s."},
 			 {"id": "opening", "name": "First Blood", "desc": "Thrusts deal triple damage to enemies at full HP."},
 			 {"id": "bleed", "name": "Serrated Tip", "dot_chance": 0.4, "dot_kind": "bleed", "desc": "Thrusts have a 40% chance to make enemies bleed for 60% of the damage over 3s."}],
@@ -939,6 +939,30 @@ var EVENT_TRAITS := {
 }
 
 
+# --- Camp traits (Test Lab) ------------------------------------------------------------------
+# Rewards from Camp Chests (a Stronghold's Warchief drops one): raiding, siege and plunder traits,
+# one per weapon for now. Same rules as event traits (one you don't own, for a gun you carry;
+# Reroll / Banish work on them), but their own pool. The code is generic, in weapon.gd.
+var CAMP_TRAITS := {
+	"pistol": [{"id": "cp_bounty", "name": "Bounty Rounds", "desc": "+50% damage to elites, champions and camp guards. Killing one fires a ring of 8 bullets."}],
+	"shotgun": [{"id": "cp_breach", "name": "Breach and Clear", "desc": "Hits on enemies at full HP deal +60% damage and stun them for 0.4s."}],
+	"smg": [{"id": "cp_suppress", "name": "Suppressing Fire", "desc": "An enemy hit 4 times within 1s is slowed by 30% and weakened by 25% for 2s."}],
+	"rifle": [{"id": "cp_watch", "name": "Watchtower", "desc": "After standing still for 1s: +50% damage and +30% attack speed until you move."}],
+	"launcher": [{"id": "cp_siege", "name": "Siege Shells", "desc": "Enemies it kills leave burning ground for 2.5s that deals 40% of its damage per second."}],
+	"riot_shield": [{"id": "cp_bulwark", "name": "Bulwark", "desc": "Every bash hit gives 3 shield, up to 20% of your max HP."}],
+	"greataxe": [{"id": "cp_pillage", "name": "Pillage", "desc": "Every 25 axe kills drop a healing orb and 3 crystals. Each kill has a 10% chance to drop a 5 XP gem."}],
+	"rapier": [{"id": "cp_duel", "name": "Duelist's Prize", "desc": "The toughest enemy near you is challenged: +75% damage against it. Killing it gives +30% attack speed for 5s."}],
+	"grenade": [{"id": "cp_keg", "name": "Powder Keg", "desc": "Every 12th hit sets off a powder keg: 250% damage in a wide blast that sets enemies on fire."}],
+}
+
+
+func find_camp_trait(weapon_id: String, trait_id: String) -> Dictionary:
+	for t in CAMP_TRAITS.get(weapon_id, []):
+		if t["id"] == trait_id:
+			return t
+	return {}
+
+
 func find_event_trait(weapon_id: String, trait_id: String) -> Dictionary:
 	for t in EVENT_TRAITS.get(weapon_id, []):
 		if t["id"] == trait_id:
@@ -1004,28 +1028,112 @@ func roll_generic_tier() -> int:
 
 # --- Destructible props ----------------------------------------------------------------
 # Scattered around the map; any weapon can break them. xp/crystals are [min, max] totals.
-# heal / powerup are drop chances. weight = how often this prop type spawns.
+# heal is a drop chance. weight = how often this prop type spawns.
 const PROP_TARGET_BIAS := 1.5  # weapons aim at props too; a prop counts as this much farther than an enemy
 const PROP_MAX := 14           # props kept around the player at once
 const PROP_RESPAWN_EVERY := 2.5
 
 var PROPS := {
-	"crate": {"name": "Crate", "hp": 18, "radius": 15.0, "weight": 5, "xp": [3, 6], "crystals": [0, 0], "heal": 0.20, "powerup": 0.18},
-	"urn": {"name": "Urn", "hp": 10, "radius": 12.0, "weight": 4, "xp": [0, 2], "crystals": [2, 6], "heal": 0.05, "powerup": 0.15},
-	"cluster": {"name": "Crystal Cluster", "hp": 60, "radius": 20.0, "weight": 1, "xp": [6, 12], "crystals": [8, 16], "heal": 0.0, "powerup": 0.50, "token": 0.10},
+	"crate": {"name": "Crate", "hp": 18, "radius": 15.0, "weight": 5, "xp": [3, 6], "crystals": [0, 0], "heal": 0.20},
+	"urn": {"name": "Urn", "hp": 10, "radius": 12.0, "weight": 4, "xp": [0, 2], "crystals": [2, 6], "heal": 0.05},
+	"cluster": {"name": "Crystal Cluster", "hp": 60, "radius": 20.0, "weight": 1, "xp": [6, 12], "crystals": [8, 16], "heal": 0.0, "token": 0.10},
 }
 
 # --- Power-ups ---------------------------------------------------------------------------
-# Timed buffs apply "mods" for "duration" seconds (picking one up again refreshes it).
-# Overshield absorbs damage before HP and never recharges; Magnet pulls in every item.
+# Power-ups come from shrines on the map (scripts/run/shrine.gd); "shrine" is the shrine's
+# name. Timed buffs apply "mods" for "duration" seconds (another shrine of the same kind
+# refreshes it). Overshield absorbs damage before HP and never recharges; Magnet pulls in
+# every item.
 var POWERUPS := {
-	"berserk": {"name": "Berserk", "desc": "+60% damage, +20% crit chance", "color": Color("ff5a4f"), "duration": 12.0, "mods": {"might_pct": 0.60, "crit_chance": 0.20}},
-	"overclock": {"name": "Overclock", "desc": "+67% attack speed", "color": Color("4fd8ff"), "duration": 12.0, "mods": {"attack_speed": 0.67}},
-	"swift": {"name": "Swiftness", "desc": "+50% move and projectile speed", "color": Color("7dff8a"), "duration": 12.0, "mods": {"speed_pct": 0.50, "proj_speed_pct": 0.50}},
-	"shield": {"name": "Overshield", "desc": "Shield worth 50% of max HP. Doesn't recharge.", "color": Color("8fb8ff"), "amount_pct": 0.5},
-	"magnet": {"name": "Magnet", "desc": "Pulls in every item on the map", "color": Color("ffd36b")},
+	"berserk": {"name": "Berserk", "shrine": "Shrine of Fury", "desc": "+60% damage, +20% crit chance", "color": Color("ff5a4f"), "duration": SHRINE_DURATION, "mods": {"might_pct": 0.60, "crit_chance": 0.20}},
+	"overclock": {"name": "Overclock", "shrine": "Shrine of Haste", "desc": "+67% attack speed", "color": Color("4fd8ff"), "duration": SHRINE_DURATION, "mods": {"attack_speed": 0.67}},
+	"swift": {"name": "Swiftness", "shrine": "Shrine of the Wind", "desc": "+50% move and projectile speed", "color": Color("7dff8a"), "duration": SHRINE_DURATION, "mods": {"speed_pct": 0.50, "proj_speed_pct": 0.50}},
+	"shield": {"name": "Overshield", "shrine": "Shrine of Warding", "desc": "Shield worth 50% of max HP. Doesn't recharge.", "color": Color("8fb8ff"), "amount_pct": 0.5},
+	"magnet": {"name": "Magnet", "shrine": "Shrine of Greed", "desc": "Pulls in every item on the map", "color": Color("ffd36b")},
+	"insight": {"name": "Insight", "shrine": "Shrine of Wisdom", "desc": "+100% XP gain", "color": Color("c79bff"), "duration": SHRINE_DURATION, "mods": {"xp_pct": 1.0}},
 }
-var POWERUP_WEIGHTS := {"berserk": 25, "overclock": 25, "swift": 20, "shield": 20, "magnet": 10}
+var POWERUP_WEIGHTS := {"berserk": 25, "overclock": 25, "swift": 20, "shield": 20, "magnet": 10, "insight": 15}
+
+# --- Shrines -----------------------------------------------------------------------------
+# All of a run's shrines are placed when the run loads and never come back once used: one
+# of each power-up, the rest rolled by POWERUP_WEIGHTS. They are spread around the spawn
+# point, one per slice of the circle (in a shuffled order), SHRINE_DIST away and at least
+# SHRINE_SPACING apart; the first stands in view (SHRINE_FIRST_DIST). Touching one (within
+# SHRINE_RADIUS) grants its power-up; it then goes dark and crumbles after SHRINE_LINGER s.
+# Edge arrows point at the SHRINE_ARROWS nearest unused shrines.
+const SHRINE_DURATION := 60.0  # base length of the timed shrine power-ups (x Power-up Duration)
+# How many: a chain of rolls (feedback 2026-12-01: shrines should be random). The first shrine
+# appears at SHRINE_CHAIN_FIRST, each next at SHRINE_CHAIN_DECAY times the last chance, and the
+# chain stops at the first miss: about 3.4 a run on average, 5% of runs none, at most SHRINE_MAX.
+const SHRINE_CHAIN_FIRST := 0.95
+const SHRINE_CHAIN_DECAY := 0.9
+const SHRINE_MAX := 10
+const SHRINE_DIST := [650.0, 2800.0]
+const SHRINE_FIRST_DIST := [280.0, 380.0]
+const SHRINE_SPACING := 700.0
+const SHRINE_ARROWS := 3
+const SHRINE_RADIUS := 30.0
+const SHRINE_LINGER := 3.0
+
+# --- Game modes ----------------------------------------------------------------------------
+# Which program a run was started from. "standard" is MRL-Survivors; "test" is the Test Lab
+# desktop app, a sandbox for trying new game modes. A run knows its mode (World.game_mode /
+# World.mode); for now both play exactly the same, and Test Lab runs pay real rewards and
+# progress like any run. "title" heads the pre-run screen.
+var GAME_MODES := {
+	"standard": {"name": "MRL-Survivors", "title": "PREPARE FOR THE RUN", "color": Color("ffd36b")},
+	"test": {"name": "Test Lab", "title": "TEST LAB", "color": Color("5fe08a"),
+		"desc": "A sandbox for trying out new game modes. Now testing: enemy camps.", "camps": true, "minimap": true},
+}
+
+# --- Enemy camps (Test Lab: GAME_MODES "camps") -----------------------------------------------
+# Walled camps placed once at run start around the spawn point. Guards wait inside until you come
+# close; clearing a camp pays its reward. Layout templates live in scripts/run/camps/camp_layout.gd.
+const CAMP_TILE := 84.0                # layout grid step (px); camps were 2.3x smaller at 36 (feedback 2026-12-01)
+const CAMP_WALL := 28.0                # palisade thickness (px)
+const CAMP_PAD := 600.0                # min gap between camps; 120 felt crowded (feedback 2026-12-01)
+const CAMP_START_CLEAR := 2000.0       # no camp edge closer than this to the start
+const CAMP_MEDIUM_DIST := [3000.0, 7000.0]
+const CAMP_MEDIUM_SPACING := 3800.0
+const CAMP_LARGE_DIST := [5000.0, 8500.0]
+const CAMP_LARGE_SPACING := 6000.0
+const CAMP_OUTPOST_DIST := [1900.0, 2500.0]  # small camps around each medium (center to center)
+const CAMP_LOOSE_DIST := [2600.0, 7500.0]   # the loose small camps
+const CAMP_WAKE_DIST := 1000.0         # guards appear when you come this close to a camp's walls
+const CAMP_PACK_DIST := 2000.0         # ...and are packed away again (if calm) beyond this from them
+const CAMP_ALERT_PAD := 150.0          # aggro when you're this close to the walls
+const CAMP_LEASH_DIST := 900.0         # guards give up when you're this far from the walls...
+const CAMP_LEASH_TIME := 3.0           # ...for this long
+# "count": small = [per medium camp, loose]; others = how many. "guards" = [min, max].
+var CAMPS := {
+	"small": {"name": "Outpost", "count": [[1, 2], 2], "guards": [6, 8], "entrances": [2, 2], "color": Color("9fc27a"), "cache": true},
+	"medium": {"name": "Camp", "count": 3, "guards": [14, 18], "entrances": [3, 4], "color": Color("ffd36b"), "elite": true},
+	"large": {"name": "Stronghold", "count": 2, "guards": [24, 30], "entrances": [3, 4], "color": Color("ff5a4a"), "chief": true},
+}
+const CAMP_ORDER := ["small", "medium", "large"]
+# Outpost reward: a Supply Cache in the middle of the cleared camp.
+const CAMP_CACHE_CRYSTALS := [6, 10]
+const CAMP_CACHE_XP := 25
+const CAMP_CACHE_HEAL := 0.3          # chance of a healing orb too
+const CAMP_CHIEF_CRYSTALS := 10       # the Warchief bursts into this many 3-crystal pickups
+var CAMP_TRAIT_COLOR := Color("e0a04a")
+# The Stronghold's Warchief (scripts/run/camps/mini_boss.gd): one per stage, drawn as that stage's
+# brute scaled up with a war helm. HP = an elite of the strongest current type x hp_k (at least
+# hp_min), times the run's HP scaling, never above hp_cap x the stage boss's HP.
+var WARCHIEFS := {
+	"meadow": {"name": "Bramble Warchief", "base": "brute", "trim": Color("9fc27a")},
+	"emberfall": {"name": "Cinder Warlord", "base": "magma_brute", "trim": Color("ff9a3d")},
+	"frostveil": {"name": "Frost Jarl", "base": "yeti", "trim": Color("8fe3ff")},
+}
+const WARCHIEF := {
+	"radius": 34.0, "speed": 70.0, "hp_k": 42.0, "hp_min": 1500.0, "hp_cap": 0.35,
+	"damage_k": 1.5,              # contact damage x the strongest type's (an elite's)
+	"bullet_k": 0.7,              # each bullet x its contact damage
+	"attack_interval": [3.0, 2.2],  # seconds between attacks: [healthy, below half HP]
+	"slam_radius": 130.0, "slam_windup": 0.9, "slam_k": 1.3,
+	"charge_windup": 0.7, "charge_speed": 520.0, "charge_time": 0.5,
+	"volley_speed": 240.0,
+}
 
 
 func roll_weighted(weights: Dictionary) -> String:

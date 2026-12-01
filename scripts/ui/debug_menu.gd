@@ -78,6 +78,40 @@ func _ready() -> void:
 			Sfx.play("chest")
 			main.close_debug_menu())
 		ev_row.add_child(chest)
+		var shrine_row := UI.hbox(10)  # a shrine of each kind, a short walk ahead
+		shrine_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_child(shrine_row)
+		for id in GameData.POWERUPS:
+			var sb := UI.button(GameData.POWERUPS[id]["shrine"], 14, GameData.POWERUPS[id]["color"].darkened(0.55))
+			sb.pressed.connect(func():
+				w.spawn_shrine(w.player.position + w.player.facing * 200.0, id)
+				main.close_debug_menu())
+			shrine_row.add_child(sb)
+
+	# Test Lab runs: enemy camps
+	if w != null and "camps" in w and w.camps != null:
+		v.add_child(HSeparator.new())
+		v.add_child(UI.label("Enemy camps (Test Lab)", 18, GameData.CAMP_TRAIT_COLOR, HORIZONTAL_ALIGNMENT_CENTER))
+		var camp_row := UI.hbox(10)
+		camp_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_child(camp_row)
+		for sid in GameData.CAMP_ORDER:
+			var cb := UI.button(Loc.t("Spawn ") + GameData.CAMPS[sid]["name"], 14, GameData.CAMPS[sid]["color"].darkened(0.5))
+			cb.pressed.connect(func():
+				w.camps.debug_spawn(sid)
+				main.close_debug_menu())
+			camp_row.add_child(cb)
+		var clear_b := UI.button("Clear nearest camp", 14, Color("6b3d3d"))
+		clear_b.pressed.connect(func():
+			w.camps.clear_nearest()
+			main.close_debug_menu())
+		camp_row.add_child(clear_b)
+		var cchest := UI.button("Drop a Camp Chest", 14, GameData.CAMP_TRAIT_COLOR.darkened(0.45))
+		cchest.pressed.connect(func():
+			w.spawn_pickup("camp_chest", w.player.position + Vector2(70, 0), 1)
+			Sfx.play("chest")
+			main.close_debug_menu())
+		camp_row.add_child(cchest)
 
 	# Out of a run: Haven building levels, to preview how each level looks
 	if w == null or not "events" in w:
@@ -115,7 +149,7 @@ func _ready() -> void:
 	stock_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	ws_row.add_child(stock_label)
 
-	# Equipment: items and Ingots for testing the Armory and the Equipment Banners
+	# Equipment: items and Ingots for testing the Equipment app and the Equipment Banners
 	var eq_row := UI.hbox(12)
 	eq_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(eq_row)
@@ -151,6 +185,13 @@ func _ready() -> void:
 		main.close_debug_menu()
 		main.show_pc("desktop"))
 	row.add_child(tut)
+	var eq := UI.button("Equipment tutorial", 15, Color("4a5f86"))
+	eq.tooltip_text = "Plays Daisy's equipment tutorial from her first message (as if a run just ended). Locks Equipment Banners and the free armor again, and turns tutorials on."
+	eq.pressed.connect(func():
+		Tutorial.replay_equipment()
+		main.close_debug_menu()
+		main.show_pc("desktop"))
+	row.add_child(eq)
 	var skip := UI.button("Skip tutorial", 15, Color("555c78"))
 	skip.disabled = not Tutorial.is_active()
 	skip.pressed.connect(func():

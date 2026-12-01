@@ -5,9 +5,9 @@ extends Node2D
 const CurrencyIcon = preload("res://scripts/ui/currency_icon.gd")
 const CreatureArt = preload("res://scripts/run/creature_art.gd")
 
-var kind := "xp"  # "xp", "crystal", "heal", "chest", "powerup", "token"
+var kind := "xp"  # "xp", "crystal", "heal", "chest", "token", "event_chest", "camp_chest", "cache"
 var value := 1
-var pid := ""  # power-up id ("powerup") or banner currency id ("token")
+var pid := ""  # banner currency id ("token")
 var attracted := false
 var speed := 0.0
 var t := 0.0
@@ -19,7 +19,7 @@ func setup(k: String, v: int) -> void:
 
 
 func _ready() -> void:
-	set_process(kind == "powerup" or kind == "token" or kind == "event_chest")  # these animate (bob + pulse)
+	set_process(kind in ["token", "event_chest", "camp_chest", "cache"])  # these animate (bob + pulse)
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS  # baked gems are drawn at half their baked size
 
 
@@ -30,50 +30,22 @@ func _process(delta: float) -> void:
 
 ## Color for off-screen indicators; transparent = not worth pointing at.
 func indicator_color() -> Color:
-	if kind == "powerup":
-		return GameData.POWERUPS[pid]["color"]
 	if kind == "token":
 		return GameData.CURRENCIES[pid]["color"]
 	if kind == "chest":
 		return Color("ffd36b")
 	if kind == "event_chest":
 		return GameData.EVENT_TRAIT_COLOR
+	if kind == "camp_chest":
+		return GameData.CAMP_TRAIT_COLOR
+	if kind == "cache":
+		return GameData.CAMPS["small"]["color"]
 	return Color(0, 0, 0, 0)
 
 
 func add_value(v: int) -> void:
 	value += v
 	queue_redraw()
-
-
-func _draw_powerup() -> void:
-	var col: Color = GameData.POWERUPS[pid]["color"]
-	var pulse := 0.5 + 0.5 * sin(t * 5.0)
-	var c := Vector2(0, -3.0 - 3.0 * sin(t * 3.0))
-	draw_set_transform(Vector2(0, 9), 0.0, Vector2(1.0, 0.35))
-	draw_circle(Vector2.ZERO, 10.0, Color(0, 0, 0, 0.3))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	draw_circle(c, 18.0 + 4.0 * pulse, Color(col, 0.15 + 0.1 * pulse))
-	draw_circle(c, 11.0, col.darkened(0.35))
-	draw_arc(c, 11.0, 0.0, TAU, 24, col.lightened(0.4), 2.0)
-	var w := Color.WHITE
-	match pid:
-		"berserk":  # crossed blades
-			draw_line(c + Vector2(-6, -6), c + Vector2(6, 6), w, 2.5)
-			draw_line(c + Vector2(6, -6), c + Vector2(-6, 6), w, 2.5)
-		"overclock":  # clock face
-			draw_arc(c, 6.5, 0.0, TAU, 16, w, 1.8)
-			draw_line(c, c + Vector2(0, -5), w, 2.0)
-			draw_line(c, c + Vector2(4, 1), w, 2.0)
-		"swift":  # double chevron
-			draw_polyline(PackedVector2Array([c + Vector2(-6, -5), c + Vector2(-1, 0), c + Vector2(-6, 5)]), w, 2.2)
-			draw_polyline(PackedVector2Array([c + Vector2(1, -5), c + Vector2(6, 0), c + Vector2(1, 5)]), w, 2.2)
-		"shield":
-			draw_colored_polygon(PackedVector2Array([c + Vector2(-6, -6), c + Vector2(6, -6), c + Vector2(6, 0), c + Vector2(0, 7), c + Vector2(-6, 0)]), w)
-		"magnet":  # horseshoe with red tips
-			draw_arc(c + Vector2(0, -1), 5.5, 0.0, PI, 12, w, 3.0)
-			draw_line(c + Vector2(-5.5, -1), c + Vector2(-5.5, -6), Color("ff5a4f"), 3.0)
-			draw_line(c + Vector2(5.5, -1), c + Vector2(5.5, -6), Color("ff5a4f"), 3.0)
 
 
 ## An XP gem or crystal (CreatureArt.GEM_LOOKS): one region of the shared baked texture once it
@@ -104,8 +76,6 @@ func _draw() -> void:
 			draw_circle(Vector2.ZERO, 9.0, Color("e2443b"))
 			draw_rect(Rect2(-5, -1.5, 10, 3), Color.WHITE)
 			draw_rect(Rect2(-1.5, -5, 3, 10), Color.WHITE)
-		"powerup":
-			_draw_powerup()
 		"token":
 			var col: Color = GameData.CURRENCIES[pid]["color"]
 			var pulse := 0.5 + 0.5 * sin(t * 4.0)
@@ -135,3 +105,43 @@ func _draw() -> void:
 			draw_rect(Rect2(c + Vector2(-18, -4), Vector2(36, 3)), Color("ffd36b"))
 			draw_rect(Rect2(c + Vector2(-4, -8), Vector2(8, 10)), Color("ffd36b"))
 			draw_circle(c + Vector2(0, -3), 2.0, Color("3d2152"))
+		"camp_chest":  # a raider's war chest: dark wood, iron bands, bronze glow
+			var col: Color = GameData.CAMP_TRAIT_COLOR
+			var pulse := 0.5 + 0.5 * sin(t * 4.0)
+			var c := Vector2(0, -4.0 - 3.0 * sin(t * 2.5))
+			var ol := CreatureArt.OUTLINE
+			draw_set_transform(Vector2(0, 15), 0.0, Vector2(1.0, 0.35))
+			draw_circle(Vector2.ZERO, 20.0, Color(0, 0, 0, 0.3))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			draw_circle(c, 34.0 + 5.0 * pulse, Color(col, 0.12 + 0.1 * pulse))
+			for i in 8:  # light rays
+				var a := -t * 0.6 + TAU * i / 8.0
+				draw_line(c + Vector2.from_angle(a) * 24.0, c + Vector2.from_angle(a) * (36.0 + 4.0 * pulse), Color(col.lightened(0.4), 0.5), 2.0)
+			var body := Rect2(c + Vector2(-20, -8), Vector2(40, 22))
+			var lid := PackedVector2Array([c + Vector2(-20, -8), c + Vector2(-17, -18), c + Vector2(17, -18), c + Vector2(20, -8)])
+			draw_rect(body, Color("4a2e1c"))
+			draw_rect(Rect2(body.position, Vector2(body.size.x, 7)), Color("5e3b24"))
+			CreatureArt.shape(self, lid, Color("6b4428"), ol, 2.0)
+			for x in [-12.0, 12.0]:  # iron bands
+				draw_rect(Rect2(c + Vector2(x - 3, -18), Vector2(6, 32)), Color("5a5660"))
+			draw_rect(body, ol, false, 2.5)
+			draw_rect(Rect2(c + Vector2(-5, -10), Vector2(10, 11)), col)
+			draw_rect(Rect2(c + Vector2(-5, -10), Vector2(10, 11)), ol, false, 1.5)
+			draw_circle(c + Vector2(0, -5), 2.0, ol)
+		"cache":  # an Outpost's supply cache: a lidded crate with a sack
+			var col: Color = GameData.CAMPS["small"]["color"]
+			var pulse := 0.5 + 0.5 * sin(t * 3.0)
+			var ol := CreatureArt.OUTLINE
+			draw_set_transform(Vector2(0, 12), 0.0, Vector2(1.0, 0.35))
+			draw_circle(Vector2.ZERO, 22.0, Color(0, 0, 0, 0.3))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			draw_circle(Vector2(0, -2), 28.0 + 4.0 * pulse, Color(col, 0.1 + 0.08 * pulse))
+			draw_circle(Vector2(14, 4), 9.0, ol)
+			draw_circle(Vector2(14, 3), 7.5, Color("c9ac78"))  # sack
+			draw_line(Vector2(11, -4), Vector2(17, -4), ol, 2.0)
+			var box := Rect2(-16, -10, 26, 22)
+			draw_rect(box, Color("9a6a3a"))
+			draw_rect(Rect2(box.position, Vector2(box.size.x, 7)), Color("b4824c"))
+			draw_line(box.position + Vector2(0, 7), box.end, Color("6e4824"), 2.0)
+			draw_rect(box, ol, false, 2.0)
+			draw_rect(Rect2(-6, -12, 6, 4), col)

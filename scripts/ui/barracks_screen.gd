@@ -3,7 +3,7 @@ extends "res://scripts/ui/collection_base.gd"
 ## ones as silhouettes. A hero's details: effective stats (rank, perk, toys and the equipment
 ## worn), starting weapon, perk, toy and equipment totals and lifetime records. Clicking an
 ## owned hero, or "Choose", makes them the hero you take into runs (saved right away); the
-## active hero wears a gold border. Equipment is account-wide and managed in the Armory.
+## active hero wears a gold border. Equipment is account-wide and managed in the PC Equipment app.
 
 const Portrait = preload("res://scripts/ui/hero_portrait.gd")
 
@@ -156,7 +156,7 @@ func _hero_detail(id: String) -> void:
 		var relic_text := GameData.describe_mods(Meta.get_relic_mods())
 		detail.add_child(UI.wrap_label(Loc.t("Toys:  %s") % (relic_text if relic_text != "" else Loc.t("none yet")), 14))
 	var gear_text := GameData.describe_mods(Meta.get_equipment_mods())
-	detail.add_child(UI.wrap_label(Loc.t("Equipment (%d / %d slots, shared by every hero; change it in the Armory):  %s") % [_filled_slots(), GameData.EQUIP_SLOTS.size(), gear_text if gear_text != "" else Loc.t("none")], 14))
+	detail.add_child(UI.wrap_label(Loc.t("Equipment (%d / %d slots, shared by every hero; change it in the Equipment app):  %s") % [_filled_slots(), GameData.EQUIP_SLOTS.size(), gear_text if gear_text != "" else Loc.t("none")], 14))
 	detail.add_child(UI.wrap_label("Stats include rank, perk, toy and equipment bonuses." if GameData.RELICS_ENABLED else "Stats include rank, perk and equipment bonuses.", 13, Color(0.5, 0.53, 0.65)))
 
 	detail.add_child(HSeparator.new())

@@ -1,12 +1,13 @@
 extends Control
-## The game's opening (and the PC's boot): the title logo and a filling bar on black. Any key, click or controller
-## button skips it.
+## The game's opening (and the PC's boot): the title logo and a filling bar on black, made to feel
+## like a real load: it fills unevenly, stalling now and then. Any key, click or controller button
+## skips it, but nothing on screen says so (it would break the illusion; feedback 2026-12-01).
 
 signal finished
 
 const UI = preload("res://scripts/ui/ui.gd")
 const TITLE_LOGO: Texture2D = preload("res://assets/ui/title_logo.png")
-const DURATION := 1.2
+const DURATION := 2.4  # was 1.2: a little longer, so it reads as a load
 
 var _t := 0.0
 var _done := false
@@ -41,15 +42,26 @@ func _ready() -> void:
 	_bar.add_theme_stylebox_override("background", UI.style(Color(1, 1, 1, 0.08), Color(0, 0, 0, 0), 4, 0, 0.0))
 	_bar.add_theme_stylebox_override("fill", UI.style(Color("8f74e8"), Color(0, 0, 0, 0), 4, 0, 0.0))
 	v.add_child(_bar)
-	var skip := UI.label("Press any key to skip", 13, Color(0.45, 0.47, 0.58), HORIZONTAL_ALIGNMENT_CENTER)
-	v.add_child(skip)
 
 
 func _process(delta: float) -> void:
 	_t += delta
-	_bar.value = _t / DURATION
+	_bar.value = load_curve(_t / DURATION)
 	if _t >= DURATION:
 		skip()
+
+
+## How full the bar is at share x of the time: quick at first, a stall around 40-55%, a slow
+## middle and a fast finish, like a real loading bar.
+static func load_curve(x: float) -> float:
+	x = clampf(x, 0.0, 1.0)
+	if x < 0.3:
+		return x / 0.3 * 0.42
+	if x < 0.5:
+		return 0.42 + (x - 0.3) / 0.2 * 0.04  # the stall
+	if x < 0.85:
+		return 0.46 + (x - 0.5) / 0.35 * 0.38
+	return 0.84 + (x - 0.85) / 0.15 * 0.16
 
 
 func skip() -> void:

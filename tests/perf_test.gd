@@ -39,9 +39,18 @@ func _ready() -> void:
 	Meta.selected_stage = "meadow"
 	main = MainScript.new()
 	add_child(main)
+	# "camps": a Test Lab run with the hero inside a Stronghold and a Camp next door, both awake
+	# (their guards come on top of the crowd; walls and gate steering work on everything)
+	var camps := "camps" in args
+	if camps:
+		main.game_mode = "test"
 	main.start_run()
 	await get_tree().process_frame
 	w = main.current
+	if camps:
+		var big = w.camps.spawn_camp("large", w.player.position + Vector2(0, 9000))
+		w.camps.spawn_camp("medium", big.position + Vector2(900, 0))
+		w.player.position = big.position + big.layout["floor"][0]
 	w.time = 420.0  # late-game enemy mix and HP
 	w.next_elite = 99999.0
 	w.next_swarm = 99999.0
@@ -83,7 +92,7 @@ func _process(delta: float) -> void:
 	# Keep the crowd at the target size, spread over the visible area
 	var live := 0
 	for e in w.enemies:
-		if not e.dead and not e.is_prop:
+		if not e.dead and not e.is_prop and e.camp == null:  # camp guards come on top
 			live += 1
 	var ids: Array = w.stage["enemies"] if w.stage.has("enemies") else GameData.ENEMIES.keys()
 	while live < target:
@@ -122,6 +131,8 @@ func _pct(a: Array, p: float) -> float:
 
 
 func _report() -> void:
+	if w.camps != null:
+		print("PERF CAMPS: %d camps placed, %d guards awake on top of the crowd, %d wall / building rectangles" % [w.camps.camps.size(), w.guard_count, w.obstacles.rects.size()])
 	print("PERF %s enemies=%d (alive avg %.0f) frames=%d: avg %.2f ms (%.0f fps), p95 %.2f ms, worst %.2f ms | process %.2f ms, physics %.2f ms | draw calls %.0f, primitives %.0f, projectiles %d, pickups %d" % [
 		"idle" if idle else "combat", target, _avg(alive), samples.size(), _avg(samples), 1000.0 / maxf(0.001, _avg(samples)), _pct(samples, 0.95), _pct(samples, 1.0),
 		_avg(process_ms), _avg(physics_ms), _avg(draw_calls), _avg(primitives), w.projectile_layer.get_child_count(), w.pickup_layer.get_child_count()])

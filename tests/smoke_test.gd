@@ -22,6 +22,10 @@ var dot_specials_pending := false
 var traits_granted := false
 var hero_mode := false
 var powerups_dropped := false
+var shrines_placed: Array = []
+var shrine_check := ""
+var shrine_ok := false
+var shrine_stage := 0
 var gems_checked := false
 var dodge_timer := 1.0
 var dodge_check := ""
@@ -67,8 +71,33 @@ func _ready() -> void:
 	if ti >= 0 and ti + 1 < args.size():
 		trait_pick = int(args[ti + 1])
 		Engine.time_scale = 1.0
+	_check_test_lab()
 	main.start_run()
 	last_ticks = Time.get_ticks_usec()
+
+
+## The Test Lab desktop app: opens the pre-run screen in the "test" game mode, its runs carry
+## that mode, coming back from a run keeps it, and MRL-Survivors' icon switches back.
+func _check_test_lab() -> void:
+	var Apps = preload("res://scripts/ui/pc/pc_apps.gd")
+	var app: Dictionary = {}
+	for a in Apps.APPS:
+		if a["id"] == "test_lab":
+			app = a
+	var icon_ok: bool = not app.is_empty() and main.has_method("show_" + String(app.get("screen", "")))
+	main.call("show_" + String(app.get("screen", "test_lab")), Apps.RETURN_TO)
+	var setup_mode: String = main.game_mode
+	var titled: bool = main.current.get_script() == main.RunSetup and main.current.find_children("*", "Label", true, false).any(
+		func(l): return l.text == Loc.t(GameData.GAME_MODES["test"]["title"]))
+	main.start_run()
+	var run_mode: String = main.current.game_mode
+	var rules_ok: bool = main.current.mode == GameData.GAME_MODES["test"]
+	main.show_run_setup()  # the end of a run comes back here
+	var kept: String = main.game_mode
+	main.show_run_setup(Apps.RETURN_TO)  # the MRL-Survivors icon
+	var back: String = main.game_mode
+	_report("TEST LAB", icon_ok and setup_mode == "test" and titled and run_mode == "test" and rules_ok and kept == "test" and back == "standard",
+		"icon %s, setup mode %s, titled %s, run mode %s, rules %s, after the run %s, MRL-Survivors icon -> %s" % [icon_ok, setup_mode, titled, run_mode, rules_ok, kept, back])
 
 
 func _process(delta: float) -> void:
@@ -105,9 +134,69 @@ func _drive_run(delta: float) -> void:
 		gems_checked = true
 		_check_gem_merge(w)
 	if not powerups_dropped and w.time > 2.0:
-		powerups_dropped = true  # collect one of each power-up right away
+		powerups_dropped = true  # a shrine of each kind right under the hero: all used at once
+		shrine_stage = 1
+		# All placed at load: the right count, every kind, spread out, one close to the start.
+		var placed: Array = w.shrines.duplicate()
+		var min_gap := INF
+		var nearest := INF
+		var far := 0.0
+		for a in placed:
+			nearest = minf(nearest, a.position.length())
+			far = maxf(far, a.position.length())
+			for b in placed:
+				if a != b:
+					min_gap = minf(min_gap, a.position.distance_to(b.position))
+		# Kinds don't repeat until every kind has appeared.
+		var distinct := {}
+		for s in placed:
+			distinct[s.pid] = true
+		var kinds_ok: bool = distinct.size() == mini(placed.size(), GameData.POWERUPS.size())
+		# The count is a diminishing chain of rolls: check its spread over many rolls.
+		var total := 0
+		var zero := 0
+		var most := 0
+		for k in 20000:
+			var c: int = w.roll_shrine_count()
+			total += c
+			zero += 1 if c == 0 else 0
+			most = maxi(most, c)
+		var mean := total / 20000.0
+		var chain_ok: bool = mean > 3.1 and mean < 3.65 and zero > 700 and zero < 1300 and most <= GameData.SHRINE_MAX
+		shrine_ok = w.shrines_spawned == w.shrines_rolled and placed.size() == w.shrines_rolled and kinds_ok and chain_ok \
+			and (placed.size() < 2 or min_gap >= GameData.SHRINE_SPACING * 0.8) \
+			and (placed.is_empty() or nearest <= float(GameData.SHRINE_FIRST_DIST[1]) + 300.0)
+		shrine_check = "rolled %d (chain: mean %.2f, none %.1f%%, most %d), no repeats %s, closest gap %.0f, nearest %.0f, furthest %.0f" % [w.shrines_rolled, mean, zero / 200.0, most, kinds_ok, min_gap, nearest, far]
 		for id in GameData.POWERUPS:
-			w.spawn_powerup(w.player.position, id)
+			shrines_placed.append(w.spawn_shrine(w.player.position, id))
+	if shrine_stage == 1 and w.time > 3.0:
+		shrine_stage = 2
+		var all_used: bool = shrines_placed.all(func(s): return s.used)
+		var every_kind: bool = GameData.POWERUPS.keys().all(func(id): return int(w.powerups_taken.get(id, 0)) >= 1)
+		var no_drops: bool = w.pickups.all(func(p): return p.kind != "powerup")
+		shrine_check += ", all used %s, every kind taken %s, no power-up pickups %s" % [all_used, every_kind, no_drops]
+		shrine_ok = shrine_ok and all_used and every_kind and no_drops
+		# Buff icons (top right): one per active timed buff, its ring draining, a tooltip on hover.
+		var icons: Array = w.hud.buff_row.get_children().filter(func(ch): return not ch.is_queued_for_deletion())
+		var icon_ids: Array = icons.map(func(ch): return ch.buff_id)
+		var timed: Array = GameData.POWERUPS.keys().filter(func(id): return w.player.buffs.has(id))
+		var draining: bool = icons.all(func(ch): return ch.fraction() > 0.0 and ch.fraction() < 1.0)
+		var tip_ok := false
+		if not icons.is_empty():
+			w.hud._show_tooltip(icons[0])
+			var tip_text := ""
+			for l in w.hud.tooltip.find_children("*", "Label", true, false):
+				tip_text += l.text + " | "
+			tip_ok = GameData.POWERUPS[icons[0].buff_id]["name"] in tip_text and GameData.POWERUPS[icons[0].buff_id]["desc"] in tip_text
+			w.hud._hide_tooltip()
+		var icons_ok: bool = icon_ids == timed and not timed.is_empty() and draining and tip_ok
+		shrine_check += ", buff icons %s (%s, draining %s, tooltip %s)" % [icons_ok, ",".join(icon_ids), draining, tip_ok]
+		shrine_ok = shrine_ok and icons_ok
+	if shrine_stage == 2 and w.time > 3.0 + GameData.SHRINE_LINGER + 1.5:
+		shrine_stage = 3
+		var cleared: bool = shrines_placed.all(func(s): return not s in w.shrines)
+		shrine_check += ", spent ones cleared %s" % cleared
+		shrine_ok = shrine_ok and cleared
 	# Dodge through the real input action every 1.5s; once, check a dash ignores damage.
 	if Input.is_action_pressed("dodge"):
 		Input.action_release("dodge")
@@ -157,6 +246,11 @@ func _drive_run(delta: float) -> void:
 			w.time, w.kills, w.player.level, picks, max_enemies, w.player.hp, w.player.max_hp,
 			str(w.player.weapons.keys()), w.compute_reward(false), frame_ms_max])
 		print("PROPS: alive=%d broken=%d powerups=%s active_buffs=%s shield=%.0f" % [w.prop_count, w.props_broken, str(w.powerups_taken), str(w.player.buffs), w.player.shield])
+		if trait_pick < 0 and not hero_mode and not boss_mode and not stress:
+			# No shrine is ever added later (only the load-time ones and the test's own).
+			var later: int = w.shrines_spawned - w.shrines_rolled - GameData.POWERUPS.size()
+			_report("SHRINES", shrine_ok and shrine_stage == 3 and later == 0,
+				"%s, added later %d, unused now %d" % [shrine_check, later, w.unused_shrines()])
 		print("PLAYER STATS: crit=%.0f%% x%.2f proj_speed=%.2f flat=%.1f area=%.2f armor=%.1f amount=%d" % [w.player.stats["crit_chance"] * 100.0, w.player.stats["crit_damage"], w.player.stats["proj_speed"], w.player.stats["flat_damage"], w.player.stats["area"], w.player.stats["armor"], w.player.stats["amount"]])
 		print("GENERIC: taken=%s crit=%.0f%% x%.2f proj_speed=%.2f flat_dmg=%.0f" % [str(w.player.generic_taken), w.player.stats["crit_chance"] * 100.0, w.player.stats["crit_damage"], w.player.stats["proj_speed"], w.player.stats["flat_damage"]])
 		# Per-weapon stats: every point of damage should be credited to some weapon.
@@ -420,8 +514,9 @@ func _check_equipment_rolls() -> void:
 	_report("EQUIP ROLLS", bad.is_empty() and load_ok and unknown_slot, "%d items rolled, %d names (e.g. %s), uniques %d/%d, load cleaning %s/%s%s" % [n, names.size(), ", ".join(examples), uniques_seen.size(), GameData.EQUIPMENT_UNIQUES.size(), load_ok, unknown_slot, (", bad: " + ", ".join(bad.slice(0, 5))) if not bad.is_empty() else ""])
 
 
-## Armory Equipment tab: equip / unequip through the buttons, filters, lock, salvage refunds
-## (locked and worn items are skipped), "Salvage all unlocked R", and the Barracks line.
+## The PC Equipment app (it replaced the Armory's Equipment tab): equip / unequip through the
+## buttons, the slot filter, lock, salvage refunds (locked and worn items are skipped), "Salvage
+## all unlocked R", and the Barracks line. (Drag and drop: tests/equipment_test.tscn.)
 func _check_equipment_menus() -> void:
 	Meta.gear.clear()
 	Meta.equipped.clear()
@@ -430,18 +525,16 @@ func _check_equipment_menus() -> void:
 	for slot in GameData.EQUIP_SLOTS:
 		for rarity in 3:
 			made.append(Meta.add_item(GameData.roll_equipment(slot, rarity)))
-	main.show_armory()
-	await get_tree().process_frame
-	var arm = main.current
-	arm._set_tab("equipment")
+	var arm = preload("res://scripts/ui/pc/equipment/equipment_window.gd").new()
+	add_child(arm)
 	await get_tree().process_frame
 	var bad: PackedStringArray = []
-	if arm.cards.size() != made.size():
-		bad.append("cards %d" % arm.cards.size())
+	if arm.rows.size() != made.size():
+		bad.append("rows %d" % arm.rows.size())
 	# Equip an SR helmet through the button; its bonus reaches the start mods
 	var helm: Dictionary = made.filter(func(i): return i["slot"] == "helmet" and int(i["rarity"]) == 1)[0]
-	arm._view(str(helm["uid"]))
-	arm.equip_viewed()
+	arm.select(str(helm["uid"]))
+	arm.toggle_equip()
 	if Meta.equipped.get("helmet", 0) != helm["uid"] or arm.equip_button.text != "Unequip":
 		bad.append("equip")
 	var mods := Meta.get_start_mods(Meta.selected_hero)
@@ -450,32 +543,30 @@ func _check_equipment_menus() -> void:
 		if float(mods.get(key, 0.0)) < float(helm["affixes"][aid]) - 0.0001:
 			bad.append("start mods miss %s" % key)
 	# The doll shows the slot; an empty slot can be viewed
-	arm._view("slot:boots")
-	if not arm.viewed_item().is_empty() or not arm.equip_button.disabled:
+	arm.select("slot:boots")
+	if not arm._item(arm.selected).is_empty() or not arm.equip_button.disabled:
 		bad.append("empty slot view")
 	# Filters
 	arm.set_filter("ring")
-	var rings_only: bool = arm.cards.size() == 3
-	arm.set_filter("SSR")
-	var ssr_rings: bool = arm.cards.size() == 1
-	arm.set_filter("all")
-	if not rings_only or not ssr_rings or arm.cards.size() != made.size():
-		bad.append("filters %s/%s/%d" % [rings_only, ssr_rings, arm.cards.size()])
+	var rings_only: bool = arm.rows.size() == 3
+	arm.set_filter("")
+	if not rings_only or arm.rows.size() != made.size():
+		bad.append("filters %s/%d" % [rings_only, arm.rows.size()])
 	# Lock an R ring, wear an R boots; salvage refuses both, refunds the right amounts
 	var r_ring: Dictionary = made.filter(func(i): return i["slot"] == "ring" and int(i["rarity"]) == 0)[0]
 	var r_boots: Dictionary = made.filter(func(i): return i["slot"] == "boots" and int(i["rarity"]) == 0)[0]
-	arm._view(str(r_ring["uid"]))
+	arm.select(str(r_ring["uid"]))
 	arm.toggle_lock()
-	var locked_refused: bool = arm.salvage_viewed() == 0 and arm.salvage_button.disabled and not Meta.find_item(int(r_ring["uid"])).is_empty()
-	arm._view(str(r_boots["uid"]))
-	arm.equip_viewed()
-	var worn_refused: bool = arm.salvage_viewed() == 0 and not Meta.find_item(int(r_boots["uid"])).is_empty()
+	var locked_refused: bool = arm.salvage_selected() == 0 and arm.salvage_button.disabled and not Meta.find_item(int(r_ring["uid"])).is_empty()
+	arm.select(str(r_boots["uid"]))
+	arm.toggle_equip()
+	var worn_refused: bool = arm.salvage_selected() == 0 and not Meta.find_item(int(r_boots["uid"])).is_empty()
 	var ssr_body: Dictionary = made.filter(func(i): return i["slot"] == "body" and int(i["rarity"]) == 2)[0]
 	var sr_gloves: Dictionary = made.filter(func(i): return i["slot"] == "gloves" and int(i["rarity"]) == 1)[0]
-	arm._view(str(ssr_body["uid"]))
-	var got_ssr: int = arm.salvage_viewed()
-	arm._view(str(sr_gloves["uid"]))
-	var got_sr: int = arm.salvage_viewed()
+	arm.select(str(ssr_body["uid"]))
+	var got_ssr: int = arm.salvage_selected()
+	arm.select(str(sr_gloves["uid"]))
+	var got_sr: int = arm.salvage_selected()
 	var refunds_ok: bool = got_ssr == 100 and got_sr == 30 and Meta.crystals == 130
 	# Salvage all unlocked R: 6 R items minus the locked ring and the worn boots = 4 x 10
 	var res: Array = arm.salvage_all_r()
@@ -483,11 +574,12 @@ func _check_equipment_menus() -> void:
 	if not (locked_refused and worn_refused and refunds_ok and all_r_ok):
 		bad.append("salvage locked %s worn %s refunds %d/%d all R %s" % [locked_refused, worn_refused, got_ssr, got_sr, str(res)])
 	# Unequip
-	arm._view(str(r_boots["uid"]))
-	arm.equip_viewed()
+	arm.select(str(r_boots["uid"]))
+	arm.toggle_equip()
 	if Meta.equipped.has("boots"):
 		bad.append("unequip")
 	var gear_left: int = Meta.gear.size()
+	arm.queue_free()
 	# Barracks: the hero page lists the equipment bonuses
 	main.show_barracks()
 	await get_tree().process_frame
@@ -1100,8 +1192,8 @@ func _drive_menus() -> void:
 	Meta.set_building_level("workshop", 1)
 	var bad: bool = town.buildings.size() != 5 or opened != placeholders or town.modal != null or clamped != GameData.BASE_MAX_LEVEL or reloaded != GameData.BASE_MAX_LEVEL or not town.buildings.has("parlor")
 	print("TOWN: %d buildings, %d / %d placeholder menus opened, level clamp %d, after reload %d%s" % [town.buildings.size(), opened, placeholders, clamped, reloaded, "  FAIL" if bad else ""])
-	# Armory: opened from its building; weapons and equipment tabs (toys live in the PC
-	# Collection app); view every weapon
+	# Armory: opened from its building; weapons only (toys live in the PC Collection app,
+	# equipment in the PC Equipment app); view every weapon
 	town.buildings["armory"]._activate()
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -1119,7 +1211,7 @@ func _drive_menus() -> void:
 		ar._back()
 		await get_tree().process_frame
 	var ar_back_ok: bool = main.current.get_script() == main.TownScreen
-	var want_tabs: Array = ["weapons", "equipment"]
+	var want_tabs: Array = []  # one tab (weapons): no tab bar is shown
 	var want_viewed: int = GameData.WEAPONS.size()
 	var bad_a: bool = not is_armory or ar_tabs != want_tabs or ar_viewed != want_viewed or not ar_back_ok
 	print("ARMORY: opened=%s, tabs %s, viewed %d weapons, back to Haven %s%s" % [is_armory, str(ar_tabs), ar_viewed, ar_back_ok, "  FAIL" if bad_a else ""])

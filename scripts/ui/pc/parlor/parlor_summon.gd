@@ -96,7 +96,7 @@ func _pool_info(banner_id: String) -> VBoxContainer:
 			slots.append(GameData.EQUIP_SLOT_NAMES[s])
 		v.add_child(_wrap(Loc.t("Slots: %s. Each item's slot is random; its affixes are rolled.") % ", ".join(slots)))
 		v.add_child(_wrap("R: 2 affixes   SR: 3 affixes   SSR: 4 affixes, plus a unique effect on rings and necklaces"))
-		v.add_child(_wrap("No Starlight meter: items don't max out. Salvage spares in the Armory."))
+		v.add_child(_wrap("No Starlight meter: items don't max out. Salvage spares in the Equipment app."))
 		return v
 	var defs: Dictionary = GameData.HEROES if pool == "hero" else GameData.RELICS
 	var owned: Dictionary = Meta.heroes if pool == "hero" else Meta.relics

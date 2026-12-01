@@ -8,6 +8,7 @@ var level := 1
 var maxed := false
 var traits := 0
 var event_traits := 0
+var camp_traits := 0  # Test Lab: camp traits, in the camp colour after the event ones
 var empty := false
 var melee_slot := false  # the melee-only slot: an empty one shows a faint sword
 
@@ -38,12 +39,12 @@ func _draw() -> void:
 		return
 	_draw_weapon(c + Vector2(0, -2.0 * k), s * 0.44)
 	# Trait pips along the bottom edge
-	var pips := traits + event_traits
+	var pips := traits + event_traits + camp_traits
 	if pips > 0:
 		var gap := 6.0 * k
 		var x0 := c.x - gap * (pips - 1) / 2.0
 		for i in pips:
-			var pc := Color("ffd36b") if i < traits else GameData.EVENT_TRAIT_COLOR
+			var pc := Color("ffd36b") if i < traits else (GameData.EVENT_TRAIT_COLOR if i < traits + event_traits else GameData.CAMP_TRAIT_COLOR)
 			var pos := Vector2(x0 + gap * i, c.y + s / 2.0 - 5.0 * k)
 			draw_circle(pos, 2.4 * k, Color(0, 0, 0, 0.8))
 			draw_circle(pos, 1.7 * k, pc)

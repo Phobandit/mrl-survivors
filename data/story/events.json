@@ -83,6 +83,34 @@
 					"en": "Cute haul! Every toy you own shows up in the Collection app, and they power up your runs too. Have fun out there!",
 					"zh_CN": "收获好可爱！你拥有的玩具都会出现在收藏应用里，而且还能强化你的战斗。玩得开心哦！"}}}
 			]
+		},
+		{
+			"id": "tutorial_daisy_equip",
+			"trigger": "tutorial_daisy_equip",
+			"once": false,
+			"steps": [
+				{"delay": 1.2, "message": {"thread": "dm_daisy", "author": "daisy", "text": {
+					"en": "Hey, it's Daisy again! Nice run out there.",
+					"zh_CN": "嘿，又是我黛西！刚才那局打得不错。"}}},
+				{"delay": 2.2, "message": {"thread": "dm_daisy", "author": "daisy", "text": {
+					"en": "Good news: the Equipment Banners just opened at The Royal Parlor. Equipment comes with rolled stats, and every hero can wear it.",
+					"zh_CN": "好消息：皇家会客厅的装备卡池刚刚开放了。装备的属性是随机的，而且每个英雄都能穿。"}}},
+				{"delay": 2.2, "message": {"thread": "dm_daisy", "author": "daisy", "text": {
+					"en": "And there's a free body armor waiting for you in the Daily Deals. My treat!",
+					"zh_CN": "还有，每日特惠里有一件免费的身甲在等你。我请客！"}}},
+				{"delay": 0.3, "tutorial": "story_done"}
+			]
+		},
+		{
+			"id": "tutorial_daisy_equip_dm",
+			"trigger": "tutorial_daisy_equip_dm",
+			"once": false,
+			"steps": [
+				{"delay": 1.0, "message": {"thread": "dm_daisy", "author": "daisy", "text": {
+					"en": "Close Parley and open The Royal Parlor. Take a look at the Equipment Banners, then grab the armor in the Shop's Daily Deals!",
+					"zh_CN": "关掉 Parley，打开皇家会客厅。先看看装备卡池，然后去商店的每日特惠领取身甲！"}}},
+				{"delay": 0.4, "tutorial": "story_done"}
+			]
 		}
 	]
 }

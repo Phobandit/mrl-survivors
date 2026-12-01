@@ -80,6 +80,12 @@ func _draw() -> void:
 	if app.get("glyph", "") == "case":
 		_draw_case(tile.get_center())
 		return
+	if app.get("glyph", "") == "flask":
+		_draw_flask(tile.get_center())
+		return
+	if app.get("glyph", "") == "armor":
+		_draw_armor(tile.get_center())
+		return
 	var font := get_theme_default_font()
 	var letter: String = Loc.t(app["name"]).substr(0, 1).to_upper()
 	var fs := 34
@@ -116,6 +122,36 @@ func _draw_case(c: Vector2) -> void:
 		draw_circle(c + Vector2(-5 + i * 5, y + 7), 2.6, [Color("ff8ee6"), Color("ffd36b"), Color("7fd4ff")][i])
 		draw_rect(Rect2(c + Vector2(-13, y + 9.5), Vector2(26, 1)), Color(1, 1, 1, 0.5))  # glass shelf
 	draw_colored_polygon(PackedVector2Array([c + Vector2(-12, -17), c + Vector2(-6, -17), c + Vector2(-12, -5)]), Color(1, 1, 1, 0.18))
+
+
+## "armor" glyph: a chest plate with pauldrons and a gold trim (Equipment).
+func _draw_armor(c: Vector2) -> void:
+	var ol := Color(0.1, 0.08, 0.14, 0.9)
+	var plate := PackedVector2Array([c + Vector2(-8, -18), c + Vector2(-3, -13), c + Vector2(3, -13), c + Vector2(8, -18),
+		c + Vector2(17, -14), c + Vector2(20, -4), c + Vector2(13, -2), c + Vector2(12, 16), c + Vector2(0, 20),
+		c + Vector2(-12, 16), c + Vector2(-13, -2), c + Vector2(-20, -4), c + Vector2(-17, -14)])
+	draw_colored_polygon(plate, Color(0.88, 0.9, 0.96))
+	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -13), c + Vector2(3, -13), c + Vector2(8, -18), c + Vector2(17, -14),
+		c + Vector2(20, -4), c + Vector2(13, -2), c + Vector2(12, 16), c + Vector2(0, 20)]), Color(0.66, 0.7, 0.8))  # shaded half
+	var closed := plate.duplicate()
+	closed.append(plate[0])
+	draw_polyline(closed, ol, 2.0)
+	draw_line(c + Vector2(0, -12), c + Vector2(0, 19), ol, 1.5)
+	draw_polyline(PackedVector2Array([c + Vector2(-12, 4), c + Vector2(0, 8), c + Vector2(12, 4)]), Color("ffd36b"), 2.5)
+	draw_circle(c + Vector2(0, -4), 3.0, Color("ffd36b"))
+
+
+## "flask" glyph: a lab flask half full of bubbling green liquid (Test Lab).
+func _draw_flask(c: Vector2) -> void:
+	var glass := PackedVector2Array([c + Vector2(-5, -20), c + Vector2(5, -20), c + Vector2(5, -6), c + Vector2(17, 16),
+		c + Vector2(14, 20), c + Vector2(-14, 20), c + Vector2(-17, 16), c + Vector2(-5, -6)])
+	draw_colored_polygon(glass, Color(1, 1, 1, 0.9))
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-9.5, 3), c + Vector2(9.5, 3), c + Vector2(15, 15.5),
+		c + Vector2(12.5, 18), c + Vector2(-12.5, 18), c + Vector2(-15, 15.5)]), Color("5fe08a"))
+	draw_rect(Rect2(c + Vector2(-7, -23), Vector2(14, 4)), Color.WHITE)  # rim
+	for b in [[Vector2(-4, 10), 2.4], [Vector2(4, 13), 1.8], [Vector2(1, 6), 1.5], [Vector2(2, -2), 1.6], [Vector2(-1, -10), 1.2]]:
+		draw_circle(c + b[0], b[1], Color("d8ffe4"))  # bubbles rising
+	draw_line(c + Vector2(-2.5, -18), c + Vector2(-2.5, -8), Color(1, 1, 1, 0.6), 1.5)  # glint
 
 
 func _box(bg: Color, border: Color, radius: int = 8, width: int = 1) -> StyleBoxFlat:

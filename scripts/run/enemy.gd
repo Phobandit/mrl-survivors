@@ -54,6 +54,9 @@ var ab_trail_t := 0.0
 var mini := false       # a small slime from a split: doesn't split again, drops no XP
 var champion := false   # Champion Hunt event: a much tougher, faster-acting version
 var event_site = null   # the map event this enemy belongs to (champions, nests)
+var camp = null         # the enemy camp this guard belongs to (Test Lab), see camps/camp.gd
+var home := Vector2.ZERO  # a guard's patrol spot, relative to its camp
+var guard_t := 0.0        # a guard's pause before it picks its next patrol spot
 
 
 func setup(w, id: String, hp_mult: float, is_elite: bool) -> void:
@@ -111,6 +114,9 @@ func take_damage(amount: float, kb: Vector2 = Vector2.ZERO, can_crit: bool = tru
 	if dead:
 		return
 	var crit := false
+	var src0 = world.dmg_source
+	if src0 != null and is_instance_valid(src0) and src0.has_method("camp_hit_mult"):
+		amount *= src0.camp_hit_mult(self)  # camp traits (Test Lab): 1.0 for weapons without any
 	if can_crit and world.player != null and randf() < float(world.player.stats["crit_chance"]):
 		amount *= float(world.player.stats["crit_damage"])
 		crit = true
@@ -128,6 +134,8 @@ func take_damage(amount: float, kb: Vector2 = Vector2.ZERO, can_crit: bool = tru
 	if hp <= 0.0:
 		dead = true
 		visible = false
+	elif camp != null:
+		camp.on_guard_hit()  # a shot guard calls the whole camp
 	var src = world.dmg_source
 	if src != null and is_instance_valid(src):
 		src.credit(dealt, amount, self)

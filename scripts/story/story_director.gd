@@ -69,6 +69,18 @@ static func has_played(id: String, slot: int = -1) -> bool:
 	return SaveSlots.has_flag("event:" + id, slot)
 
 
+## Pays an event's currency gifts at once, without its messages (a skipped tutorial still hands
+## over the crystals it promised). Gifts with a "grant" are still paid only once per save.
+static func give_now(id: String) -> void:
+	var slot := maxi(SaveSlots.active_slot, 0)
+	for ev in events():
+		if String(ev.get("id", "")) != id:
+			continue
+		for step in ev.get("steps", []):
+			if step.has("give"):
+				_run_step({"give": step["give"], "grant": step.get("grant", "")}, slot)
+
+
 ## Cancels every event still running its steps (tests; a future "new game").
 static func reset() -> void:
 	_generation += 1

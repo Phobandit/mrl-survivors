@@ -37,11 +37,19 @@ func _process(delta: float) -> void:
 		live_layer.queue_redraw()
 
 
+## Half the world area on screen: the viewport divided by the camera's zoom (zoomed-out views,
+## such as screenshots of a whole camp, need more ground).
+func _view_half() -> Vector2:
+	var cam := get_viewport().get_camera_2d()
+	var z: Vector2 = cam.zoom if cam != null else Vector2.ONE
+	return get_viewport_rect().size * 0.5 / z.min(Vector2.ONE)
+
+
 ## Adds the tiles around the view that aren't there yet and frees the ones far behind.
 func _update_chunks() -> void:
 	# A full tile of margin: patches spill up to ~480 px past their own tile, so the tiles just
 	# outside the view must already exist or their patches would pop in at the edge
-	var half := get_viewport_rect().size * 0.5 + Vector2(CHUNK, CHUNK)
+	var half := _view_half() + Vector2(CHUNK, CHUNK)
 	var lo := Vector2i(floori((target.position.x - half.x) / CHUNK), floori((target.position.y - half.y) / CHUNK))
 	var hi := Vector2i(floori((target.position.x + half.x) / CHUNK), floori((target.position.y + half.y) / CHUNK))
 	for cx in range(lo.x, hi.x + 1):
@@ -63,7 +71,7 @@ func _update_chunks() -> void:
 func _draw() -> void:
 	if target == null:
 		return
-	var half := get_viewport_rect().size * 0.5 + Vector2(160, 160)
+	var half := _view_half() + Vector2(160, 160)
 	draw_rect(Rect2(target.position - half, half * 2.0), stage.get("ground", Color("17211d")))
 
 

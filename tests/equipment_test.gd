@@ -1,0 +1,161 @@
+extends Node
+## Equipment app test (PC desktop). Never touches the real save (test sandbox).
+## Run: godot --headless --path . res://tests/equipment_test.tscn
+## Drag and drop is driven through the same calls Godot makes (the drop targets' _can_drop_data /
+## _drop_data with the data a drag would carry), since headless Godot does no mouse dragging.
+
+const MainScript = preload("res://scripts/main.gd")
+const Apps = preload("res://scripts/ui/pc/pc_apps.gd")
+const SaveSlots = preload("res://scripts/ui/pc/save_slot_manager.gd")
+const EquipWindow = preload("res://scripts/ui/pc/equipment/equipment_window.gd")
+
+var main
+var failures: PackedStringArray = []
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	Meta.begin_test_sandbox()
+	Meta.reset()
+	main = MainScript.new()
+	main.no_quit = true
+	add_child(main)
+	_run.call_deferred()
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("ok   " if ok else "FAIL ") + what)
+	if not ok:
+		failures.append(what)
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+
+func _item(slot: String, rarity: int) -> int:
+	return int(Meta.add_item(GameData.roll_equipment(slot, rarity))["uid"])
+
+
+func _run() -> void:
+	SaveSlots.log_in(0, "Tester")
+	Meta.gear.clear()
+	Meta.equipped.clear()
+	var body_r := _item("body", 0)
+	var body_ssr := _item("body", 2)
+	var helm := _item("helmet", 1)
+	var ring := _item("ring", 0)
+	Meta.save_game()
+	main.show_pc("desktop")
+	await _frames(3)
+	var app: Dictionary = {}
+	for a in Apps.APPS:
+		if a["id"] == "equipment":
+			app = a
+	_check(not app.is_empty() and app.get("glyph") == "armor", "the desktop has an Equipment app")
+	main.current.open_app(app)
+	await _frames(4)
+	var w = main.current.page.window
+	_check(w != null and w.get_script() == EquipWindow, "its icon opens the Equipment window")
+	if w == null or w.get_script() != EquipWindow:
+		_finish()
+		return
+	_check(w.sockets.size() == 6 and w.rows.size() == 4, "a slot for each of the 6 equipment slots, a row per item (%d)" % w.rows.size())
+	var vp: Vector2 = main.current.page.size
+	_check(w.size.x <= vp.x and w.size.y <= vp.y, "the window fits the desktop (%s in %s)" % [w.size, vp])
+
+	# Drag an item from the list onto its slot: only its own slot takes it.
+	var data := {"equip_uid": body_r, "slot": "body"}
+	_check(w.sockets["body"]._can_drop_data(Vector2.ZERO, data) and not w.sockets["helmet"]._can_drop_data(Vector2.ZERO, data), "a body armor can only be dropped on the body slot")
+	w.sockets["body"]._drop_data(Vector2.ZERO, data)
+	await _frames(2)
+	_check(Meta.is_equipped(body_r) and Meta.equipped_item("body")["uid"] == body_r, "dropping it on the slot wears it")
+	_check(w.sockets["body"].item_icon.rarity == 0, "the slot shows the worn item")
+	# A better one dropped on the same slot replaces it.
+	w.sockets["body"]._drop_data(Vector2.ZERO, {"equip_uid": body_ssr, "slot": "body"})
+	await _frames(2)
+	_check(Meta.is_equipped(body_ssr) and not Meta.is_equipped(body_r), "dropping another body armor swaps it in")
+	# Drag the worn one off its slot back onto the list: it comes off.
+	var off := {"equip_uid": body_ssr, "slot": "body", "from_slot": "body"}
+	var drop = w.list_scroll.get_parent()
+	_check(drop._can_drop_data(Vector2.ZERO, off) and not w.sockets["body"]._can_drop_data(Vector2.ZERO, off), "a worn item dragged off its slot drops on the list (not back on a slot)")
+	drop._drop_data(Vector2.ZERO, off)
+	await _frames(2)
+	_check(Meta.equipped_item("body").is_empty(), "dropping it on the list takes it off")
+	_check(not drop._can_drop_data(Vector2.ZERO, {"equip_uid": helm, "slot": "helmet"}), "an unworn item dropped on the list does nothing")
+
+	# Click and buttons, and double-click
+	w.select(str(helm))
+	w.toggle_equip()
+	await _frames(2)
+	_check(Meta.is_equipped(helm) and w.equip_button.text == "Unequip", "Equip wears the selected item (button turns to Unequip)")
+	w.toggle_equip()
+	await _frames(2)
+	_check(not Meta.is_equipped(helm), "Unequip takes it off")
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = true
+	ev.double_click = true
+	w.rows[str(ring)].gui_input.emit(ev)
+	await _frames(2)
+	_check(Meta.is_equipped(ring), "double-clicking an item wears it")
+	w = main.current.page.window
+	w.sockets["ring"].gui_input.emit(ev)
+	await _frames(2)
+	_check(not Meta.is_equipped(ring), "double-clicking a worn slot takes it off")
+
+	# Lock and salvage
+	w = main.current.page.window
+	w.select(str(body_r))
+	w.toggle_lock()
+	await _frames(1)
+	_check(bool(Meta.find_item(body_r)["locked"]) and w.salvage_button.disabled and w.salvage_selected() == 0, "a locked item can't be salvaged")
+	w.toggle_lock()
+	var before := Meta.crystals
+	var got: int = w.salvage_selected()
+	await _frames(2)
+	_check(got == GameData.EQUIP_SALVAGE[0] and Meta.crystals == before + got and Meta.find_item(body_r).is_empty(), "Salvage breaks it down for crystals")
+	_check(w.rows.size() == 3, "the list drops the salvaged item")
+
+	# Salvage all unlocked R: spare R items go, locked and worn ones stay
+	var r1 := _item("gloves", 0)
+	var r2 := _item("boots", 0)
+	var r_locked := _item("boots", 0)
+	Meta.set_item_locked(r_locked, true)
+	Meta.equip_item(ring)
+	w.refresh()
+	await _frames(1)
+	var c0 := Meta.crystals
+	var res: Array = w.salvage_all_r()
+	await _frames(2)
+	_check(res == [2, 2 * GameData.EQUIP_SALVAGE[0]] and Meta.crystals == c0 + res[1] and Meta.find_item(r1).is_empty() and Meta.find_item(r2).is_empty()
+		and not Meta.find_item(r_locked).is_empty() and not Meta.find_item(ring).is_empty(), "Salvage all unlocked R skips locked and worn items (%s)" % str(res))
+	_check(w.salvage_r_button.disabled, "...and greys out once there's nothing left to salvage")
+	Meta.unequip_slot("ring")
+	Meta.set_item_locked(r_locked, false)
+	Meta.salvage_item(r_locked)
+	w.refresh()
+	await _frames(1)
+	# Filter
+	w.set_filter("helmet")
+	await _frames(2)
+	_check(w.rows.size() == 1 and w.rows.has(str(helm)), "the Helmet filter shows only helmets")
+	w.set_filter("")
+	await _frames(2)
+
+	# Saved, and the bonuses line follows what is worn
+	w.sockets["helmet"]._drop_data(Vector2.ZERO, {"equip_uid": helm, "slot": "helmet"})
+	await _frames(2)
+	Meta.use_slot(0)  # reload from the file
+	_check(int(Meta.equipped.get("helmet", 0)) == helm, "what you wear is saved")
+	_check(w.bonus_label.text.begins_with(Loc.t("Equipment bonuses:  %s").split("%")[0]) and not w.bonus_label.text.ends_with(Loc.t("none")), "the bonuses line lists what the worn items give")
+	_finish()
+
+
+func _finish() -> void:
+	print("EQUIPMENT TEST RESULT: %s" % ("PASS" if failures.is_empty() else "FAIL (%d)" % failures.size()))
+	for f in failures:
+		print("  - " + f)
+	Meta.end_test_sandbox()
+	get_tree().quit()

@@ -10,13 +10,11 @@ const AIM_RANGE := 320.0
 const BLOCK_REACH := 44.0     # shots this close to you on the shield's side are blocked
 const BLOCK_ARC := 1.15        # half-width of the blocking arc (radians)
 const BASH_ARC := 1.0          # half-width of the bash cone (radians)
-const CHARGE_DIST := 90.0
-const CHARGE_TIME := 0.12
+const CHARGE_DIST := 90.0     # Shield Charge: extra bash reach (weapon traits never move the hero)
 
 var aim := Vector2.RIGHT
 var bashes := 0
 var bash_anim := 0.0
-var charge_left := 0.0
 var spike_t := 0.0
 var aegis_t := 12.0
 # Event traits
@@ -60,7 +58,7 @@ func _radius() -> float:
 
 func fire() -> bool:
 	var r := _radius()
-	if enemies_near(player.position, r + 40.0).is_empty():
+	if enemies_near(player.position, r + 40.0 + (CHARGE_DIST if has("charge") else 0.0)).is_empty():
 		return false
 	bashes += 1
 	if has("ev_battery") and battery >= BATTERY_MAX:  # Kinetic Battery discharge
@@ -71,8 +69,8 @@ func fire() -> bool:
 	elif has("quake") and bashes % 3 == 0:
 		_bash(r * 2.0, TAU, dmg() * 2.0, 1.5, true)
 	else:
-		if has("charge"):
-			charge_left = CHARGE_TIME
+		if has("charge"):  # the bash surges forward without moving you: it reaches further
+			r += CHARGE_DIST
 		_bash(r, TAU if has("wall") else _arc() * 2.0, dmg() * (1.5 if has("charge") else 1.0), _stun_time(), false)
 	if has("rebound"):
 		rebounds.append(0.4)
@@ -139,10 +137,6 @@ func _tick(delta: float) -> void:
 	var want: Vector2 = (target.position - player.position).normalized() if target != null else player.facing
 	if want != Vector2.ZERO:
 		aim = Vector2.from_angle(lerp_angle(aim.angle(), want.angle(), minf(1.0, 12.0 * delta)))
-	if charge_left > 0.0:
-		var step := minf(charge_left, delta)
-		charge_left -= step
-		player.position += aim * CHARGE_DIST * step / CHARGE_TIME
 	bash_anim = maxf(0.0, bash_anim - delta)
 	retaliate_cd = maxf(0.0, retaliate_cd - delta)
 	_block()

@@ -35,6 +35,7 @@ var last_workshop: Dictionary = {}  # what the hopper did when the last run ende
 # "done". A fresh save starts at the first step; saves from before the tutorial skip it.
 var tutorial := "done"
 var no_tutorial := false  # tests and sims: the tutorial never starts or blocks input
+var tutorials_off := false  # the player turned every tutorial off: a device setting (settings.json)
 
 ## A building was upgraded. Hook for future building effects (see building_effect()).
 signal building_upgraded(id: String, level: int)
@@ -168,6 +169,7 @@ func load_settings() -> void:
 	volume = clampf(float(data.get("volume", 0.8)), 0.0, 1.0)
 	language = String(data.get("language", "en"))
 	last_user = clampi(int(data.get("last_user", 0)), 0, SLOT_COUNT - 1)
+	tutorials_off = bool(data.get("tutorials_off", false))
 
 
 func save_settings() -> void:
@@ -177,7 +179,7 @@ func save_settings() -> void:
 	if f == null:
 		push_error("Could not write settings: %s" % SETTINGS_PATH)
 		return
-	f.store_string(JSON.stringify({"volume": volume, "language": language, "last_user": last_user}, "\t"))
+	f.store_string(JSON.stringify({"volume": volume, "language": language, "last_user": last_user, "tutorials_off": tutorials_off}, "\t"))
 
 
 ## The single save from before users existed becomes User 1 (its name is asked for at the next
@@ -689,6 +691,8 @@ func pull_cost(banner_id: String, count: int) -> int:
 func can_pull(banner_id: String, count: int) -> bool:
 	if pull_blocked(banner_id, count):
 		return false
+	if GameData.BANNERS[banner_id]["pool"] == "equipment" and not equipment_unlocked():
+		return false  # Equipment Banners open with Daisy's equipment tutorial
 	return currency(GameData.BANNERS[banner_id]["currency"]) >= pull_cost(banner_id, count)
 
 
@@ -829,6 +833,54 @@ func get_start_mods(hero_id: String) -> Dictionary:
 # --- Equipment (account-wide) -----------------------------------------------------------
 # gear holds every owned item record (see GameData.roll_equipment); equipped maps a slot to the
 # uid of the item in it. Equipment applies to whichever hero is active.
+
+## Equipment Banners (and the free armor in Daily Deals) open with Daisy's equipment tutorial: when
+## it reaches the Royal Parlor (the "equipment_unlocked" grant), or once the tutorial is done or
+## skipped (saves from before it count as done). Tests and sims run with them open.
+func equipment_unlocked() -> bool:
+	return no_tutorial or tutorial == "done" or "equipment_unlocked" in grants
+
+
+func unlock_equipment() -> void:
+	if not "equipment_unlocked" in grants:
+		grants.append("equipment_unlocked")
+		save_game()
+		changed.emit()
+
+
+# Daily Deals: a one-time free R body armor (the equipment tutorial claims it; it stays on offer
+# until claimed). Claiming records "deal_free_armor" and the item's uid in grants.
+const FREE_ARMOR_GRANT := "deal_free_armor"
+
+
+func free_armor_claimed() -> bool:
+	return FREE_ARMOR_GRANT in grants
+
+
+func free_armor_available() -> bool:
+	return equipment_unlocked() and not free_armor_claimed() and not inventory_full()
+
+
+## Claims the free armor: a fresh R body armor into the inventory. Returns it ({} if refused).
+func claim_free_armor() -> Dictionary:
+	if not free_armor_available():
+		return {}
+	var rec := add_item(GameData.roll_equipment("body", 0))
+	grants.append(FREE_ARMOR_GRANT)
+	grants.append("free_armor_uid:%d" % int(rec["uid"]))
+	save_game()
+	changed.emit()
+	return rec
+
+
+## The uid of the claimed free armor (0 if not claimed, or it's gone).
+func free_armor_uid() -> int:
+	for g in grants:
+		if String(g).begins_with("free_armor_uid:"):
+			var uid := int(String(g).trim_prefix("free_armor_uid:"))
+			return uid if not find_item(uid).is_empty() else 0
+	return 0
+
 
 ## A new item into the inventory (gets the next uid). Returns the stored record.
 func add_item(item: Dictionary) -> Dictionary:

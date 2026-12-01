@@ -31,6 +31,11 @@ func _physics_process(delta: float) -> void:
 	if life <= 0.0 or world.boss_defeated:
 		destroy()
 		return
+	if world.obstacles != null and world.obstacles.point_blocked(position):  # camp walls stop it
+		world.wall_hits += 1
+		world.spawn_effect("ring", position, Color("e8c07a"), 7.0, 0.15)
+		destroy()
+		return
 	var p = world.player
 	if position.distance_to(p.position) < radius + p.radius and not p.is_dodging():  # dodging: shots pass through
 		p.take_damage(damage)

@@ -52,7 +52,11 @@ func spawn_event(type_id: String = "", pos = null):
 		used_types.append(type_id)
 	if pos == null:
 		var dist: Array = GameData.EVENT_SPAWN_DIST
-		pos = world.player.position + Vector2.from_angle(randf() * TAU) * randf_range(float(dist[0]), float(dist[1]))
+		var r := float(GameData.EVENTS[type_id]["radius"]) + GameData.CAMP_PAD
+		for attempt in 60:  # keep clear of camps (Test Lab)
+			pos = world.player.position + Vector2.from_angle(randf() * TAU) * randf_range(float(dist[0]), float(dist[1]))
+			if world.is_clear(pos, r):
+				break
 	var s = SiteScript.new()
 	s.setup(world, self, type_id, pos)
 	world.pickup_layer.add_child(s)  # on the ground, under enemies

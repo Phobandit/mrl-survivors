@@ -101,17 +101,41 @@ func _walk() -> void:
 		main.current.page.window.show_case(t)
 		await _scan("collection case %d" % t)
 	main.current.page.window.close()
+	# Equipment: empty, then with items (one worn, one selected), then a filter with nothing in it.
+	# (The loaded save's items are put back afterwards.)
+	var gear_before: Array = Meta.gear.duplicate(true)
+	var worn_before: Dictionary = Meta.equipped.duplicate()
+	Meta.gear.clear()
+	Meta.equipped.clear()
+	for app in preload("res://scripts/ui/pc/pc_apps.gd").APPS:
+		if app["id"] == "equipment":
+			main.current.open_app(app)
+	await _frames(3)
+	await _scan("equipment (empty)")
+	main.current.page.window.close()
+	for slot in ["body", "ring"]:
+		Meta.add_item(GameData.roll_equipment(slot, 2))
+	Meta.equip_item(int(Meta.gear[0]["uid"]))
+	for app in preload("res://scripts/ui/pc/pc_apps.gd").APPS:
+		if app["id"] == "equipment":
+			main.current.open_app(app)
+	await _frames(3)
+	var ew = main.current.page.window
+	ew.select(str(Meta.gear[1]["uid"]))
+	await _scan("equipment (items)")
+	ew.toggle_equip()
+	ew.set_filter("boots")
+	await _scan("equipment (filter, message)")
+	ew.close()
+	Meta.gear = gear_before
+	Meta.equipped = worn_before
 	main.show_run_setup()
 	await _scan("run setup")
 	main.show_barracks()
 	await _scan("barracks")
-	for tab in ["weapons", "equipment"]:
-		main.show_armory(tab)
-		await _frames()
-		if tab == "equipment":
-			var ar = main.current
-			ar._view(str(Meta.gear[0]["uid"]))
-		await _scan("armory " + tab)
+	main.show_armory()
+	await _frames()
+	await _scan("armory weapons")
 	main.show_gacha()
 	await _frames()
 	for cat in GameData.banner_categories():
@@ -173,3 +197,17 @@ func _walk() -> void:
 	w.hud._close_modal()
 	w.abandon_run()
 	await _scan("run end")
+	# A Test Lab run: enemy camps, a Camp Chest and the results line
+	get_tree().paused = false
+	main.game_mode = "test"
+	main.start_run()
+	await _frames(5)
+	w = main.current
+	w.player.xp_next = 999999.0
+	w.open_camp_chest()
+	await _scan("camp chest")
+	w.claim_event_reward()
+	await _frames()
+	w.abandon_run()
+	await _scan("test lab run end")
+	main.game_mode = "standard"

@@ -1,11 +1,12 @@
 extends "res://scripts/ui/pc/pc_window.gd"
-## PC Settings window (Start > Settings): master volume and language (saved immediately,
-## shared by every user), your lifetime records and the controls. (A user's save is deleted on
+## PC Settings window (Start > Settings): master volume, language and whether tutorials show
+## (saved immediately, shared by every user), your lifetime records and the controls. (A user's save is deleted on
 ## Select User: Delete User.)
 
 signal language_changed
 
 var records_label: Label
+var tutorials_check: CheckBox
 
 
 func _init() -> void:
@@ -21,6 +22,22 @@ func _build() -> void:
 	content.add_child(UI.label("Language", 18, UI.MUTED))
 	# The desktop rebuilds itself in the new language and reopens this window
 	content.add_child(UI.language_row(func(): language_changed.emit(), 150.0))
+	content.add_child(UI.label("Tutorials", 18, UI.MUTED))
+	# Shared by every user on this PC, like the volume. Turning them back on gives new users the
+	# tutorial; ones already skipped or finished stay that way.
+	var tut := CheckBox.new()
+	tut.text = "Show tutorials"
+	tut.add_theme_font_size_override("font_size", 16)
+	tut.button_pressed = not Meta.tutorials_off
+	tut.tooltip_text = "Turned off, no user on this PC sees the tutorial. Turned back on, new users get it from the start."
+	tut.toggled.connect(func(on: bool):
+		if not on and Tutorial.is_active():
+			Tutorial.skip_part(true)  # ends the one running now, and saves the setting
+		else:
+			Meta.tutorials_off = not on
+			Meta.save_settings())
+	content.add_child(tut)
+	tutorials_check = tut
 
 	content.add_child(HSeparator.new())
 	content.add_child(UI.label("Records", 18, UI.MUTED))

@@ -268,8 +268,12 @@ func banner_detail(banner_id: String, pool: String) -> VBoxContainer:
 	p10.pressed.connect(func(): summon(banner_id, 10))
 	Tutorial.tag(p10, "pull:%s:10" % banner_id)
 	buttons.add_child(p10)
-	if Meta.pull_blocked(banner_id, 1) or Meta.pull_blocked(banner_id, 10):
-		v.add_child(UI.label("Inventory full: salvage items in the Armory to make room.", 12, Color("ff8a8a")))
+	if b["pool"] == "equipment":
+		Tutorial.tag(v, "parlor_banner_detail")  # the equipment tutorial points at it
+	if b["pool"] == "equipment" and not Meta.equipment_unlocked():
+		v.add_child(UI.label("Locked: Daisy will show you Equipment Banners after one more run.", 12, Color("ffb86b")))
+	elif Meta.pull_blocked(banner_id, 1) or Meta.pull_blocked(banner_id, 10):
+		v.add_child(UI.label("Inventory full: salvage items in the Equipment app to make room.", 12, Color("ff8a8a")))
 	elif p1.disabled:
 		v.add_child(UI.label(Loc.t("Not enough %s") % GameData.CURRENCIES[cur]["plural"], 12, PS.MUTED))
 	return v

@@ -22,6 +22,7 @@ func _ready() -> void:
 	Meta.begin_test_sandbox()
 	Meta.reset()
 	Meta.no_tutorial = false  # the one test that wants it
+	Meta.tutorials_off = false  # (whatever this PC's real settings say; the sandbox keeps it from saving there)
 	StoryDirector.time_scale = 0.05
 	SaveSlots.clear_app_state()
 	main = MainScript.new()
@@ -90,6 +91,154 @@ func _key(action: String) -> void:
 	await _frames(2)
 
 
+## Esc's skip prompt: Skip moves on to the next part, Skip with "Turn off all tutorials" ends
+## it and turns tutorials off on this PC (new users then skip it, gift included), and Settings
+## turns them back on.
+func _skip_prompt() -> void:
+	var store = ParleyStore.get_store()
+	SaveSlots.log_off()
+	SaveSlots.log_in(2, "Skipper")
+	main.show_pc("desktop")
+	await _frames(5)
+	_check(Tutorial.step_id() == "yukiko", "a new user starts the tutorial")
+	await _key("ui_cancel")
+	_check(Tutorial.is_asking(), "Esc while Yukiko writes asks to skip")
+	await _click_control(Tutorial._ask_skip)
+	_check(not Tutorial.is_asking() and Tutorial.step_id() == "abby" and Meta.tutorial == "abby", "Skip jumps to Abby's part (%s)" % Tutorial.step_id())
+	await get_tree().create_timer(0.6).timeout
+	_check(store.messages("dm_yukiko").size() < 5, "Yukiko's skipped messages stop (%d)" % store.messages("dm_yukiko").size())
+	_check(await _wait_step("abby_toast"), "Abby's part plays on")
+	var crystals := Meta.crystals
+	_check(crystals == 900, "Abby's gift arrived as usual (%d)" % crystals)
+	await _key("ui_cancel")
+	_check(Tutorial.is_asking() and "Abby" in Tutorial._ask_text.text, "the prompt names Abby's part")
+	Tutorial._ask_all.button_pressed = true
+	_check(Tutorial._ask_skip.text == Loc.t("Skip all"), "ticking all-off turns Skip into Skip all")
+	await _click_control(Tutorial._ask_skip)
+	_check(not Tutorial.is_active() and Meta.tutorial == "done" and Meta.tutorials_off, "Skip all ends it and turns tutorials off")
+	_check(Meta.crystals == crystals, "Abby's gift isn't paid twice (%d)" % Meta.crystals)
+	await get_tree().create_timer(2.0).timeout
+	_check(store.messages("dm_abby").size() == 3, "no wrap-up message after a skip (%d)" % store.messages("dm_abby").size())
+	var f := FileAccess.open(Meta.SETTINGS_PATH, FileAccess.READ)
+	_check(f != null and bool(JSON.parse_string(f.get_as_text()).get("tutorials_off", false)), "the setting is saved")
+	f = null
+	await _click_control(_icon("haven"), true)
+	_check(main.current.get_script() != main.PcScreen, "nothing blocks once it's off")
+	# A brand-new user with tutorials off: no tutorial, but Abby's crystals all the same.
+	main.show_pc("desktop")
+	await _frames(3)
+	SaveSlots.log_off()
+	SaveSlots.delete_user(2)
+	SaveSlots.log_in(2, "Newbie")
+	await _frames(3)
+	_check(not Tutorial.is_active() and Meta.tutorial == "done" and Meta.crystals == 900, "with tutorials off a new user skips it and still gets 900 crystals (%d)" % Meta.crystals)
+	# Settings: the checkbox shows the setting and turns tutorials back on.
+	_desktop().open_settings()
+	await _frames(3)
+	var win = _desktop().window
+	if win != null and "tutorials_check" in win:
+		_check(not win.tutorials_check.button_pressed, "Settings shows tutorials as off")
+		win.tutorials_check.button_pressed = true
+		_check(not Meta.tutorials_off, "Settings turns them back on")
+	else:
+		_check(false, "Settings window opens")
+	Meta.tutorials_off = false
+	SaveSlots.log_off()
+	SaveSlots.delete_user(2)
+	SaveSlots.log_in(2, "Fresh")
+	await _frames(3)
+	_check(Tutorial.is_active() and Tutorial.step_id() == "yukiko", "turned back on, a new user gets the tutorial")
+	# Skipping Abby's part moves on to Daisy's (no "cute haul" message); skipping Daisy's opens
+	# equipment and leaves the free armor in Daily Deals.
+	Meta.tutorial = "abby"
+	Tutorial._resume()
+	Tutorial.skip_part(false)
+	_check(Tutorial.step_id() == "eq_wait" and SaveSlots.has_flag("event:tutorial_done") and not Meta.equipment_unlocked(), "Skip in Abby's part moves on to Daisy's (%s)" % Tutorial.step_id())
+	Tutorial.skip_part(false)
+	_check(not Tutorial.is_active() and Meta.tutorial == "done" and Meta.equipment_unlocked() and Meta.free_armor_available(), "Skip in Daisy's part ends it: equipment opens, the free armor stays on offer")
+	await get_tree().create_timer(1.0).timeout
+	_check(store.messages("dm_abby").is_empty(), "no Abby messages after skipping (%d)" % store.messages("dm_abby").size())
+	Tutorial.skip()
+
+
+## Daisy's equipment part: after one more standard run (a Test Lab one doesn't count), Daisy
+## writes, the Parlor opens Equipment Banners, the free Body Armor is claimed in Daily Deals and
+## dragged onto its slot in the Equipment app.
+func _daisy_part(store) -> void:
+	main.show_test_lab()
+	await _frames(5)
+	await _click_control(main.current.start_button)
+	_check(main.current.get_script() == World and main.current.game_mode == "test", "a Test Lab run starts")
+	await _frames(5)
+	main.current.abandon_run()
+	await _frames(5)
+	_check(Tutorial.step_id() == "eq_wait", "a Test Lab run doesn't count (%s)" % Tutorial.step_id())
+	main.show_run_setup("pc")
+	await _frames(5)
+	await _click_control(main.current.start_button)
+	_check(main.current.get_script() == World and not Tutorial._overlay.visible, "the next run starts, nothing blocks")
+	await _frames(10)
+	main.current.abandon_run()
+	_check(await _wait_step("eq_exit"), "the run's end: Daisy wants you on the PC")
+	var leave: Control = Tutorial._target
+	_check(leave is Button and leave.text == "Exit to Desktop", "the results screen's Exit to Desktop is highlighted")
+	await _click_control(leave)
+	await _frames(5)
+	_check(_desktop() != null, "Exit to Desktop goes straight to the desktop")
+	_check(await _wait_step("daisy_toast"), "Daisy's messages, then her notification (%s)" % Tutorial.step_id())
+	_check(store.messages("dm_daisy").size() == 3, "Daisy sent 3 messages (%d)" % store.messages("dm_daisy").size())
+	await _click_control(_desktop().toast)
+	_check(await _wait_step("daisy_read"), "the notification opens Daisy's DM")
+	await get_tree().create_timer(0.4).timeout
+	_check(not Tutorial._bubble_ok.disabled and store.messages("dm_daisy").size() == 4, "Daisy's last message is in, Got it ready")
+	_check(not Meta.equipment_unlocked(), "still locked while reading")
+	await _key("ui_accept")
+	_check(await _wait_step("daisy_close"), "then close Parley")
+	await _click_control(Tutorial._target)
+	_check(await _wait_step("eq_parlor"), "step: open The Royal Parlor")
+	_check(Meta.equipment_unlocked() and Meta.can_pull("equip_common", 1) == (Meta.crystals >= 100), "Equipment Banners open now")
+	await _click_control(_icon("parlor"), true)
+	var parlor = _desktop().window
+	_check(parlor != null and parlor.get_script() == ParlorWindow, "Royal Parlor opens")
+	_check(await _wait_step("eq_banner"), "step: Equipment Summons tab")
+	await _click_control(parlor.nav_buttons["shop"])
+	_check(parlor.tab != "shop", "other tabs are blocked")
+	await _click_control(parlor.nav_buttons["equipment"])
+	_check(await _wait_step("eq_banner_info"), "step: about Equipment Banners")
+	_check(Tutorial._target != null and Tutorial._target.get_meta("tutorial_id") == "parlor_banner_detail", "the highlight is on the banner")
+	await _key("ui_accept")
+	_check(await _wait_step("eq_shop"), "Got it, then the Shop tab")
+	await _click_control(parlor.nav_buttons["shop"])
+	_check(await _wait_step("eq_deal"), "step: claim the free armor")
+	var gear_before := Meta.gear.size()
+	await _click_control(Tutorial._target)
+	_check(Meta.free_armor_claimed() and Meta.gear.size() == gear_before + 1, "Claim adds the free armor")
+	var gift := Meta.find_item(Meta.free_armor_uid())
+	_check(not gift.is_empty() and gift["slot"] == "body" and int(gift["rarity"]) == 0, "it's an R body armor")
+	_check(not Meta.free_armor_available(), "the deal is one-time")
+	_check(await _wait_step("eq_close"), "then close the Parlor")
+	await _click_control(Tutorial._target)
+	_check(await _wait_step("eq_app"), "step: open Equipment")
+	await _click_control(_icon("equipment"), true)
+	_check(await _wait_step("eq_drag"), "step: drag the armor onto its slot")
+	var w = _desktop().window
+	_check(Tutorial._target != null and Tutorial._target == w.rows.get(str(int(gift["uid"]))), "the highlight is on the free armor")
+	var release := InputEventMouseButton.new()
+	release.button_index = MOUSE_BUTTON_LEFT
+	release.pressed = false
+	release.position = w.sockets["body"].get_global_rect().get_center()
+	var press := release.duplicate()
+	press.pressed = true
+	_check(Tutorial.lets_click(release) and not Tutorial.lets_click(press), "the drop can land on the slot (a release passes, a press away from the armor doesn't)")
+	var data := {"equip_uid": int(gift["uid"]), "slot": "body"}
+	if w.sockets["body"]._can_drop_data(Vector2.ZERO, data):
+		w.sockets["body"]._drop_data(Vector2.ZERO, data)
+	_check(await _wait_step("eq_done"), "dropping it wears it: the last step")
+	_check(Meta.is_equipped(int(gift["uid"])), "the free armor is worn")
+	await _key("ui_accept")
+	await _frames(3)
+
+
 func _desktop():
 	return get_tree().get_first_node_in_group("pc_desktop")
 
@@ -129,7 +278,13 @@ func _run() -> void:
 	await get_tree().create_timer(5.0).timeout  # longer than a normal notification lasts
 	_check(toast.visible and toast.modulate.a > 0.9, "the notification stays up during the tutorial")
 	await _key("ui_cancel")
-	_check(not _desktop().start_menu.visible, "Esc is swallowed (no Start menu)")
+	_check(not _desktop().start_menu.visible and Tutorial.is_asking(), "Esc asks to skip the tutorial (no Start menu)")
+	_check("Yukiko" in Tutorial._ask_text.text and not Tutorial._ask_all.button_pressed, "the prompt names Yukiko's part, all-off unticked")
+	_check(Tutorial._ask_keep.has_focus(), "Keep going has the focus")
+	await _click_control(_icon("haven"), true)
+	_check(main.current.page == _desktop() and _desktop().window == null, "clicks behind the prompt are blocked")
+	await _key("ui_cancel")
+	_check(not Tutorial.is_asking() and Tutorial.step_id() == "yukiko_toast" and not _desktop().start_menu.visible, "Esc again keeps going, same step")
 	_check(not Tutorial._bubble.get_global_rect().intersects(toast.get_global_rect()), "the hint bubble doesn't cover the notification")
 	await _click_control(toast)
 	_check(_desktop().window != null and _desktop().window.get_script() == ParleyWindow and _desktop().window.thread == "dm_yukiko",
@@ -151,7 +306,9 @@ func _run() -> void:
 	await _key("ui_accept")
 	_check(await _wait_step("yukiko_close"), "Got it moves on to closing Parley")
 	await _key("ui_cancel")
-	_check(_desktop().window != null, "Esc can't close Parley here")
+	_check(_desktop().window != null and Tutorial.is_asking(), "Esc can't close Parley here: it asks to skip")
+	await _click_control(Tutorial._ask_keep)
+	_check(not Tutorial.is_asking() and Tutorial.step_id() == "yukiko_close", "Keep going closes the prompt")
 	var x: Control = Tutorial._target
 	_check(x != null and x.get_meta("tutorial_id") == "window_close", "the highlight is on the window's X")
 	await _click_control(x)
@@ -166,7 +323,9 @@ func _run() -> void:
 
 	_check(await _wait_step("start_run"), "step: Start Run")
 	await _key("ui_cancel")
-	_check(main.current.get_script() == RunSetup, "Esc (Exit Program) is swallowed")
+	_check(main.current.get_script() == RunSetup and Tutorial.is_asking(), "Esc (Exit Program) is swallowed: it asks to skip")
+	await _key("ui_cancel")
+	_check(not Tutorial.is_asking(), "...and Esc again keeps going")
 	await _click_control(main.current.start_button)
 	_check(main.current.get_script() == World, "Start Run starts the run")
 	_check(await _wait_step("first_run"), "step: the first run (no overlay)")
@@ -175,7 +334,9 @@ func _run() -> void:
 	var before := Meta.crystals
 	main.current.abandon_run()
 	_check(await _wait_step("exit_program"), "the run's end moves on to Exit Program")
-	main.show_run_setup()  # the results panel's Back to Start Run
+	var leave: Control = Tutorial._target
+	_check(leave is Button and leave.text == "Exit to Desktop" and main.current.get_script() == World, "the results screen highlights its Exit to Desktop button")
+	main.show_run_setup()  # (or the results panel's Back to Start Run)
 	await _frames(5)
 	_check(main.current.get_script() == RunSetup and Tutorial._target == main.current.exit_button, "Start Run highlights Exit Program")
 	await _click_control(main.current.start_button)
@@ -212,9 +373,22 @@ func _run() -> void:
 	_check(await _wait_step("box_done"), "step: Done")
 	await _click_control(Tutorial._target)
 	await _frames(3)
-	_check(not Tutorial.is_active() and Meta.tutorial == "done", "tutorial finished")
+	_check(Tutorial.step_id() == "eq_wait" and Meta.tutorial == "eq_wait", "the toys part is done: Daisy's part waits for one more run (%s)" % Tutorial.step_id())
 	await get_tree().create_timer(0.3).timeout
 	_check(store.messages("dm_abby").size() == 5, "Abby's closing message arrived (%d)" % store.messages("dm_abby").size())
+	_check(not Meta.equipment_unlocked() and not Meta.can_pull("equip_common", 1) and not Meta.free_armor_available(), "Equipment Banners and the free armor are locked until Daisy's part")
+	_desktop().window.show_tab("equipment")
+	await _frames(2)
+	var locked_note: bool = _desktop().window.find_children("*", "Label", true, false).any(func(l): return l.text.begins_with("Locked: Daisy"))
+	_check(locked_note, "the Equipment Summons tab says the banners are locked")
+	_desktop().window.close()
+	await _frames(3)
+	await _click_control(_icon("haven"), true)
+	_check(main.current.get_script() != main.PcScreen, "while Daisy's part waits, nothing blocks")
+	await _daisy_part(store)
+	_check(not Tutorial.is_active() and Meta.tutorial == "done", "tutorial finished")
+	main.show_pc("desktop")
+	await _frames(3)
 	await _click_control(_icon("haven"), true)
 	_check(main.current.get_script() != main.PcScreen, "after the tutorial the desktop is free again")
 
@@ -240,6 +414,7 @@ func _run() -> void:
 	_check(Tutorial.step_id() == "parlor", "resumes from a saved checkpoint")
 	Tutorial.skip()
 	_check(not Tutorial.is_active(), "skip ends it")
+	await _skip_prompt()
 
 	StoryDirector.time_scale = 1.0
 	StoryDirector.reset()
