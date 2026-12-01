@@ -7,6 +7,13 @@ extends RefCounted
 ## and a messages array. Unread = messages beyond the active user's read count, kept per save
 ## slot by save_slot_manager.gd.
 ##
+## Patch notes: the "patch_notes" channel of the MRL Fanclub server is filled from
+## data/patch_notes.json, one message per version (oldest first) by MRL Fanclub Bot, so each new
+## build's notes arrive as an unread message.
+##
+## Mods: profiles with "mod": true are listed under Mod and always shown in pink (MOD_COLOR);
+## any other profile that would come out pink is shifted off pink.
+##
 ## Live messages: post(thread_id, {"author": id, "time": "...", "text": ...}) adds a message
 ## for one user (story events do this); message_posted lets an open Parley window redraw and
 ## the desktop show a notification. They are kept per save slot (in memory until slots save).
@@ -16,6 +23,10 @@ signal message_posted(thread_id: String)
 const SaveSlots = preload("res://scripts/ui/pc/save_slot_manager.gd")
 const PROFILES_PATH := "res://data/parley/profiles.json"
 const CONVERSATIONS_PATH := "res://data/parley/conversations.json"
+const PATCH_NOTES_PATH := "res://data/patch_notes.json"
+const PATCH_NOTES_THREAD := "haven_hall/patch_notes"  # (the server's id predates its MRL Fanclub name)
+const PATCH_BOT := "fanclub_bot"
+const MOD_COLOR := Color("ff6fb5")  # = parley_theme.gd MOD_COLOR
 const PLAYER := "player"
 
 static var _store = null
@@ -53,6 +64,31 @@ func load_data() -> void:
 				threads[thread_id(s, ch)] = {"messages": ch.get("messages", []), "name": ch.get("name", ""), "server": s.get("id", ""), "with": ""}
 	for dm in dms:
 		threads[String(dm.get("id", ""))] = {"messages": dm.get("messages", []), "name": "", "server": "", "with": dm.get("with", "")}
+	if threads.has(PATCH_NOTES_THREAD):
+		threads[PATCH_NOTES_THREAD]["messages"] = patch_note_messages()
+
+
+## data/patch_notes.json as channel messages, oldest version first: "v0.1.6" then a line per note.
+func patch_note_messages() -> Array:
+	var data := _read_json(PATCH_NOTES_PATH)
+	var out: Array = []
+	var versions: Array = data.get("versions", [])
+	for i in range(versions.size() - 1, -1, -1):
+		var v: Dictionary = versions[i]
+		var text := {}
+		var notes = v.get("notes", {})
+		for lang in (notes.keys() if notes is Dictionary else []):
+			var lines: PackedStringArray = ["v%s" % v.get("version", "?")]
+			for n in notes[lang]:
+				lines.append("• " + String(n))
+			text[lang] = "\n".join(lines)
+		out.append({"author": PATCH_BOT, "time": "%sT12:00" % v.get("date", "2026-01-01"), "text": text})
+	return out
+
+
+## Pink-ish hues are kept for mods.
+static func is_pink(c: Color) -> bool:
+	return c.s > 0.2 and (c.h >= 0.83 or c.h < 0.005)
 
 
 func _read_json(path: String) -> Dictionary:
@@ -86,15 +122,20 @@ static func text(v) -> String:
 func profile(id: String) -> Dictionary:
 	if id == PLAYER:
 		return {"id": id, "name": SaveSlots.display_name(), "color": Color("8fb6ff"),
-			"status": "online", "avatar": "", "hero": ""}
+			"status": "online", "avatar": "", "hero": "", "mod": false}
 	var p: Dictionary = profiles.get(id, {})
 	var avatar := String(p.get("avatar", ""))
 	var hero := avatar.substr(5) if avatar.begins_with("hero:") else ""
 	var hd: Dictionary = GameData.HEROES.get(hero, {})
 	var shown := text(p["name"]) if p.has("name") else String(hd.get("name", id.capitalize()))
 	var color: Color = Color(String(p["color"])) if p.has("color") else hd.get("color", Color("b5bac1"))
+	var mod := bool(p.get("mod", false))
+	if mod:
+		color = MOD_COLOR
+	elif is_pink(color):
+		color = Color.from_hsv(0.04, color.s, color.v)  # (give it a color of its own in profiles.json)
 	return {"id": id, "name": shown, "color": color, "status": String(p.get("status", "offline")),
-		"avatar": avatar, "hero": hero}
+		"avatar": avatar, "hero": hero, "mod": mod}
 
 
 ## A thread's messages: the data file's, then the ones that arrived during play for the

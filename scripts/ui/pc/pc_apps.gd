@@ -20,7 +20,7 @@ const APPS := [
 		"screen": "run_setup"},
 	{"id": "haven", "name": "Haven", "icon": "", "glyph": "house", "color": Color("c0733a"),
 		"screen": "town"},
-	{"id": "parlor", "name": "Royal Parlor", "icon": "", "color": Color("a77bf0"),
+	{"id": "parlor", "name": "Royal Parlor", "icon": "", "glyph": "shop", "color": Color("a77bf0"),
 		"window": "res://scripts/ui/pc/parlor/parlor_window.gd"},
 	{"id": "collection", "name": "Collection", "icon": "", "glyph": "case", "color": Color("8a5a34"),
 		"window": "res://scripts/ui/pc/collection/collection_window.gd"},
@@ -28,6 +28,8 @@ const APPS := [
 		"window": "res://scripts/ui/pc/parley/parley_window.gd"},
 	{"id": "equipment", "name": "Equipment", "icon": "", "glyph": "armor", "color": Color("4a5f86"),
 		"window": "res://scripts/ui/pc/equipment/equipment_window.gd"},
+	{"id": "quests", "name": "Quests", "icon": "", "glyph": "scroll", "color": Color("8a6a2a"),
+		"window": "res://scripts/ui/pc/quests/quests_window.gd"},
 	{"id": "test_lab", "name": "Test Lab", "icon": "", "glyph": "flask", "color": Color("2f8f6a"),
 		"screen": "test_lab"},
 ]

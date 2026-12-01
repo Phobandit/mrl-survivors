@@ -97,6 +97,8 @@ var camp_traits_taken: Array = []   # camp trait ids claimed this run (Test Lab)
 var charges := {}
 var consumables_used := {}       # id -> times used this run
 var offer: Array = []            # the level-up cards on screen now
+var trait_queue: Array = []      # Weapon Trait picks waiting among the level-ups: "level" (a milestone) or "chest" (a Trait Chest)
+var trait_chests_opened := 0
 
 
 func _ready() -> void:
@@ -416,12 +418,18 @@ func _on_boss_defeated(b) -> void:
 	hud.show_banner(Loc.t("%s is vanquished!") % boss_def["name"], "explosion")
 	for i in 4:
 		spawn_effect("ring", b.position, Color("ffd36b"), 120.0 + i * 90.0, 0.5 + i * 0.25)
-	for i in 12:
-		spawn_pickup("crystal", b.position + Vector2.from_angle(TAU * i / 12.0) * 40.0, 3)
+	for i in GameData.BOSS_CRYSTALS:
+		spawn_pickup("crystal", b.position + Vector2.from_angle(TAU * i / float(GameData.BOSS_CRYSTALS)) * 40.0, 1)
+	# Higher-tier currency is a chance, not a given: each unit rolls VICTORY_TOKEN_CHANCE.
 	var prizes: Dictionary = stage["victory_tokens"]
 	for k in prizes:
 		if GameData.drops_currency(k):
-			_add_token(k, prizes[k])
+			var n := 0
+			for i in int(prizes[k]):
+				if randf() < GameData.VICTORY_TOKEN_CHANCE:
+					n += 1
+			if n > 0:
+				_add_token(k, n)
 	# The night ends: every remaining enemy crumbles.
 	for e in enemies:
 		if not e.dead and not e.is_prop:
@@ -771,15 +779,16 @@ func on_enemy_killed(e) -> void:
 	if e.xp <= 0:
 		return  # split-off minis drop nothing
 	if e.elite:
-		spawn_pickup("chest", e.position, 1)
+		if e.camp == null:  # (a Camp's elite guard doesn't: Camps give a Trait Chest instead)
+			spawn_pickup("chest", e.position, 1)
 		if randf() < GameData.ELITE_TOKEN_CHANCE:
 			spawn_token(e.position + Vector2(24, 8), GameData.ELITE_TOKENS.filter(GameData.drops_currency).pick_random())  # Sigil, Key or Ingot, evenly (no Keys while relics are off)
 	else:
 		spawn_pickup("xp", e.position, e.xp)
 	var roll := randf()
-	if roll < 0.012:
-		spawn_pickup("crystal", e.position + Vector2(8, 0), randi_range(2, 5))
-	elif roll < 0.018:
+	if roll < GameData.KILL_CRYSTAL_CHANCE:
+		spawn_pickup("crystal", e.position + Vector2(8, 0), randi_range(int(GameData.KILL_CRYSTALS[0]), int(GameData.KILL_CRYSTALS[1])))
+	elif roll < GameData.KILL_CRYSTAL_CHANCE + 0.006:
 		spawn_pickup("heal", e.position + Vector2(-8, 0), 1)
 
 
@@ -1037,22 +1046,25 @@ func _collect(p) -> void:
 			_add_token(p.pid, p.value)
 		"chest":
 			Sfx.play("chest")
-			crystals_found += 20
-			spawn_effect("text", player.position + Vector2(0, -30), Color("ffd36b"), 0.0, 1.0, "Treasure! +20 crystals", 16)
+			crystals_found += GameData.ELITE_CHEST_CRYSTALS
+			spawn_effect("text", player.position + Vector2(0, -30), Color("ffd36b"), 0.0, 1.0, Loc.t("Treasure! +%d crystals") % GameData.ELITE_CHEST_CRYSTALS, 16)
 			request_level_up()
 		"event_chest":
 			open_event_chest()
 		"camp_chest":
 			open_camp_chest()
-		"cache":  # an Outpost's Supply Cache
+		"trait_chest":
+			open_trait_chest()
+		"cache":  # an Outpost's Supply Cache: crystals, XP, maybe a heal, and a free level-up
 			Sfx.play("chest")
-			var n := randi_range(int(GameData.CAMP_CACHE_CRYSTALS[0]), int(GameData.CAMP_CACHE_CRYSTALS[1]))
+			var n := randi_range(int(GameData.CAMP_CACHE_CRYSTALS[0]), int(GameData.CAMP_CACHE_CRYSTALS[1])) + GameData.CAMP_CACHE_BONUS
 			crystals_found += n
 			world_scatter_xp(player.position, GameData.CAMP_CACHE_XP)
 			if randf() < GameData.CAMP_CACHE_HEAL:
 				spawn_pickup("heal", player.position + Vector2(18, 0), 1)
 			spawn_effect("ring", player.position, GameData.CAMPS["small"]["color"], 70.0, 0.4)
 			spawn_effect("text", player.position + Vector2(0, -32), GameData.CAMPS["small"]["color"], 0.0, 1.2, Loc.t("Supply Cache: +%d crystals") % n, 16)
+			request_level_up()
 
 
 # --- Event Chests ------------------------------------------------------------------------
@@ -1065,13 +1077,33 @@ func open_event_chest() -> void:
 	spawn_effect("ring", player.position, GameData.EVENT_TRAIT_COLOR, 90.0, 0.45)
 	var pool := event_trait_pool()
 	if pool.is_empty():
-		crystals_found += 60
+		crystals_found += GameData.CHEST_FALLBACK_CRYSTALS
 		player.heal(player.max_hp * 0.3)
-		spawn_effect("text", player.position + Vector2(0, -34), GameData.EVENT_TRAIT_COLOR, 0.0, 1.4, "Event Chest: +60 crystals, +30% HP", 17)
+		spawn_effect("text", player.position + Vector2(0, -34), GameData.EVENT_TRAIT_COLOR, 0.0, 1.4, Loc.t("Event Chest: +%d crystals, +30%% HP") % GameData.CHEST_FALLBACK_CRYSTALS, 17)
 		return
 	pending_rewards.append(pool.pick_random())
 	if pending_levelups == 0 and not reward_open:
 		_show_reward()
+
+
+## A Trait Chest (a cleared Camp, Test Lab): a Weapon Trait pick, like a milestone level-up's.
+## With every held weapon's traits all taken, it pays out crystals and healing instead.
+func open_trait_chest() -> void:
+	Sfx.play("chest")
+	trait_chests_opened += 1
+	spawn_effect("ring", player.position, GameData.TRAIT_CHEST_COLOR, 90.0, 0.45)
+	if player.get_trait_options().is_empty():
+		crystals_found += GameData.CHEST_FALLBACK_CRYSTALS
+		player.heal(player.max_hp * 0.3)
+		spawn_effect("text", player.position + Vector2(0, -34), GameData.TRAIT_CHEST_COLOR, 0.0, 1.4, Loc.t("Trait Chest: +%d crystals, +30%% HP") % GameData.CHEST_FALLBACK_CRYSTALS, 17)
+		return
+	queue_trait_pick("chest")
+	request_level_up()
+
+
+## The next level-up (one already waiting, or the one about to be requested) is a Weapon Trait pick.
+func queue_trait_pick(source: String) -> void:
+	trait_queue.append(source)
 
 
 ## A Camp Chest (Test Lab): the same, from the camp trait pool (GameData.CAMP_TRAITS).
@@ -1080,9 +1112,9 @@ func open_camp_chest() -> void:
 	spawn_effect("ring", player.position, GameData.CAMP_TRAIT_COLOR, 90.0, 0.45)
 	var pool := camp_trait_pool()
 	if pool.is_empty():
-		crystals_found += 60
+		crystals_found += GameData.CHEST_FALLBACK_CRYSTALS
 		player.heal(player.max_hp * 0.3)
-		spawn_effect("text", player.position + Vector2(0, -34), GameData.CAMP_TRAIT_COLOR, 0.0, 1.4, "Camp Chest: +60 crystals, +30% HP", 17)
+		spawn_effect("text", player.position + Vector2(0, -34), GameData.CAMP_TRAIT_COLOR, 0.0, 1.4, Loc.t("Camp Chest: +%d crystals, +30%% HP") % GameData.CHEST_FALLBACK_CRYSTALS, 17)
 		return
 	pending_rewards.append(pool.pick_random())
 	if pending_levelups == 0 and not reward_open:
@@ -1213,8 +1245,27 @@ func request_level_up() -> void:
 
 func _show_level_up() -> void:
 	get_tree().paused = true
+	while not trait_queue.is_empty():  # a Weapon Trait pick (milestone level or Trait Chest)
+		offer = player.get_trait_options()
+		if not offer.is_empty():
+			hud.show_level_up(offer, false, String(trait_queue[0]))
+			return
+		# Every weapon's traits are taken: a milestone becomes a normal level-up; a chest pays out
+		if trait_queue.pop_front() == "chest":
+			crystals_found += GameData.CHEST_FALLBACK_CRYSTALS
+			player.heal(player.max_hp * 0.3)
+			pending_levelups -= 1
+			if pending_levelups <= 0:
+				pending_levelups = 0
+				_next_modal()
+				return
 	offer = player.get_upgrade_options(4 if player.stats["u_fourth_card"] else 3)  # Fourth Card (necklace unique)
 	hud.show_level_up(offer)
+
+
+## True while the offer on screen is a Weapon Trait pick.
+func is_trait_offer() -> bool:
+	return not offer.is_empty() and offer.all(func(o): return o["kind"] == "trait")
 
 
 ## echo = the Echo Charm was used on this card: it is applied twice.
@@ -1223,6 +1274,8 @@ func choose_upgrade(o: Dictionary, echo: bool = false) -> void:
 		player.apply_upgrade(o)
 		spawn_effect("text", player.position + Vector2(0, -34), GameData.CONSUMABLES["echo"]["color"], 0.0, 1.2, "Echo!", 18)
 	player.apply_upgrade(o)
+	if o["kind"] == "add_trait" and not trait_queue.is_empty():
+		trait_queue.pop_front()
 	pending_levelups -= 1
 	offer = []
 	_next_modal()
@@ -1249,6 +1302,8 @@ func _use_consumable(id: String) -> bool:
 func reroll_check() -> Array:
 	if consumable_left("reroll") <= 0:
 		return [false, Loc.t("No Reroll charges left this run.")]
+	if is_trait_offer():
+		return [false, Loc.t("A Weapon Trait pick can't be rerolled: choose the weapon, then its trait.")]
 	if not player.has_any_option():
 		return [false, Loc.t("Nothing else can be offered.")]
 	return [true, Loc.t("Replace every card with a new roll.")]
@@ -1381,7 +1436,7 @@ func _end_run(victory: bool) -> void:
 
 
 func compute_reward(victory: bool) -> int:
-	var base := kills * 0.08 + time / 60.0 * 12.0 + crystals_found
+	var base := kills * GameData.RUN_CRYSTALS_PER_KILL + time / 60.0 * GameData.RUN_CRYSTALS_PER_MIN + crystals_found
 	if victory:
 		base += GameData.VICTORY_BONUS
 	return roundi(base * float(player.stats["crystal"]) * float(stage["reward_mult"]))

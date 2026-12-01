@@ -3,7 +3,21 @@ extends Node
 ## Everything here is plain data so balance can be tweaked in one place.
 
 const RUN_LENGTH := 600.0  # seconds until the boss appears; defeating it wins the run
-const VICTORY_BONUS := 200  # crystals for defeating the boss
+# --- Crystal economy (feedback 2026-12-01: much less income) -----------------------------------
+# Target: a good push into a run (dying around 5-6 min) earns about 1 summon (100 crystals); a
+# full run (the boss defeated) 2 to 3 (200-300), with only a chance at higher-tier currency.
+# Run reward = (minutes x RUN_CRYSTALS_PER_MIN + kills x RUN_CRYSTALS_PER_KILL + crystals picked
+# up + VICTORY_BONUS on a win) x crystal gain x the stage's reward_mult.
+const VICTORY_BONUS := 75              # crystals for defeating the boss (was 200)
+const RUN_CRYSTALS_PER_MIN := 7.0      # was 12
+const RUN_CRYSTALS_PER_KILL := 0.015   # was 0.08
+const KILL_CRYSTAL_CHANCE := 0.012     # a normal kill drops a small crystal pickup...
+const KILL_CRYSTALS := [1, 2]          # ...worth this much (was 2-5)
+const ELITE_CHEST_CRYSTALS := 5        # an elite's chest, beside its level-up (was 20)
+const BOSS_CRYSTALS := 12              # crystals in the boss's burst (12 pickups of 1; was 36)
+const CHEST_FALLBACK_CRYSTALS := 20    # an Event / Camp / Trait Chest with nothing left to give (was 60)
+const CRYSTAL_CARD := 5                # the "Crystal Cache" level-up card (was 15)
+const VICTORY_TOKEN_CHANCE := 0.35     # each gold currency in a stage's victory_tokens drops with this chance (was certain)
 
 # Spawn ramp: enemy spawning starts at SPAWN_RAMP_START of full rate and rises linearly to
 # full rate at SPAWN_RAMP_TIME seconds. Applies to the steady spawns and swarm sizes.
@@ -50,20 +64,24 @@ const CURRENCY_ORDER := ["crystals", "silver_sigil", "gold_sigil", "silver_key",
 const MATERIALS := "materials"
 var MATERIALS_NAME := "Materials"  # var: translated (Loc)
 const TOWN_CURRENCIES := [MATERIALS]  # shown in Haven's wallet, not in the banner wallets
+# Scrap: what salvaging equipment gives (EQUIP_SALVAGE). A placeholder: nothing spends it yet.
+# Rename it here (the id stays). Shown in the Equipment app, not in the banner wallets.
+const SALVAGE_CURRENCY := "scrap"
 const STARTER_TOKENS := {"silver_sigil": 3, "gold_sigil": 1, "silver_key": 3, "gold_key": 1, "silver_ingot": 3, "gold_ingot": 1}
 var CURRENCIES := {
 	"crystals": {"name": "Crystals", "plural": "Crystals", "color": Color("ff8ee6"), "source": "Earned from every run"},
 	"silver_sigil": {"name": "Silver Sigil", "plural": "Silver Sigils", "color": Color("c9d3e3"), "source": "Elite chests and crystal clusters"},
-	"gold_sigil": {"name": "Gold Sigil", "plural": "Gold Sigils", "color": Color("ffc94d"), "source": "Defeating the boss"},
+	"gold_sigil": {"name": "Gold Sigil", "plural": "Gold Sigils", "color": Color("ffc94d"), "source": "Sometimes from defeating the boss"},
 	"silver_key": {"name": "Silver Key", "plural": "Silver Keys", "color": Color("c9d3e3"), "source": "Elite chests and crystal clusters"},
-	"gold_key": {"name": "Gold Key", "plural": "Gold Keys", "color": Color("ffc94d"), "source": "Defeating the boss"},
+	"gold_key": {"name": "Gold Key", "plural": "Gold Keys", "color": Color("ffc94d"), "source": "Sometimes from defeating the boss"},
 	"silver_ingot": {"name": "Silver Ingot", "plural": "Silver Ingots", "color": Color("c9d3e3"), "source": "Elite chests"},
-	"gold_ingot": {"name": "Gold Ingot", "plural": "Gold Ingots", "color": Color("ffc94d"), "source": "Defeating a boss"},
+	"gold_ingot": {"name": "Gold Ingot", "plural": "Gold Ingots", "color": Color("ffc94d"), "source": "Sometimes from defeating a boss"},
 	MATERIALS: {"name": MATERIALS_NAME, "plural": MATERIALS_NAME, "color": Color("d9a066"), "source": "Made by the Workshop from crystals; pays for building upgrades in Haven"},
+	SALVAGE_CURRENCY: {"name": "Scrap", "plural": "Scrap", "color": Color("9fb8cc"), "source": "Salvaging equipment (what it buys comes later)"},
 }
 
 # How runs pay out the higher currencies.
-const ELITE_TOKEN_CHANCE := 0.35  # an elite's chest also drops a Silver Sigil, Key or Ingot (evenly)
+const ELITE_TOKEN_CHANCE := 0.2  # an elite's chest also drops a Silver Sigil, Key or Ingot (evenly); was 0.35
 const ELITE_TOKENS := ["silver_sigil", "silver_key", "silver_ingot"]
 const VICTORY_TOKENS := {"gold_sigil": 1, "gold_key": 1, "gold_ingot": 1}
 
@@ -181,6 +199,7 @@ var MOD_LABELS := {
 	"dodge_cd_pct": ["Dodge Cooldown", true],
 	"dodge_dist_pct": ["Dodge Distance", true],
 	"damage_reduction": ["Damage Reduction", true],  # after armor; capped (DAMAGE_REDUCTION_CAP)
+	"block_chance": ["Block Chance", true],  # enemy shots blocked outright; capped (BLOCK_CHANCE_CAP)
 	"stun_pct": ["Stun Duration", true],
 	"powerup_pct": ["Power-up Duration", true],
 	"proj_pierce": ["Pierce (projectile weapons)", false],
@@ -276,9 +295,23 @@ var EQUIP_SLOT_NOUNS := {"helmet": "Helm", "necklace": "Necklace", "body": "Armo
 const EQUIP_AFFIX_COUNT := [2, 3, 4]        # affixes per item, by rarity (R, SR, SSR)
 const EQUIP_UNIQUE_SLOTS := ["ring", "necklace"]  # an SSR in these slots also gets a unique effect
 const EQUIP_INVENTORY_CAP := 200            # summoning is blocked when the inventory is full
-const EQUIP_SALVAGE := [10, 30, 100]        # crystals for salvaging an item, by rarity
+const EQUIP_SALVAGE := [10, 30, 100]        # Scrap (SALVAGE_CURRENCY) for salvaging an item, by rarity
 const EQUIP_DODGE_MIN := 1.0                # the dodge cooldown never drops below this (seconds)
 const DAMAGE_REDUCTION_CAP := 0.5           # total damage reduction (applied after armor)
+# Blocking enemy shots is always a chance (feedback 2026-12-01). Block Chance ("block_chance") is a
+# player stat: any enemy shot that would hit you is blocked with that chance. Nothing grants it
+# yet (design note: equipment, toys or blocking weapon traits could). The Riot Shield blocks
+# shots in its arc (every side with Riot Wall) with its own chance, rolled once per shot.
+const BLOCK_CHANCE_CAP := 0.75
+const SHIELD_BLOCK_CHANCE := 0.5
+
+
+## The build's version (project.godot application/config/version), shown as "v0.1.6".
+func version_text() -> String:
+	var v := String(ProjectSettings.get_setting("application/config/version", ""))
+	return "v" + v if v != "" else ""
+
+
 const CHAIN_DAMAGE := 0.7                   # a chaining projectile's damage after it redirects
 const CHAIN_RANGE := 260.0                  # how far a chain can jump (px)
 const FORK_DAMAGE := 0.5                    # each of the two forks, x the original's damage
@@ -548,12 +581,14 @@ var RELICS := {
 }
 
 # --- Weapons (in-run) ---------------------------------------------------------
-# Weapons level 1..WEAPON_MAX_LEVEL. Every TRAIT_EVERY-th level (3, 6, 9, 12, 15) is a
-# trait level: the player picks one of three traits from that tier, changing how the weapon
-# works. Every other level applies the next entry of "steps" to "base" (additive, except
-# "interval", which multiplies). There are 9 steps, one per non-trait level 2..15.
-const WEAPON_MAX_LEVEL := 15
-const TRAIT_EVERY := 3
+# Weapons level 1..WEAPON_MAX_LEVEL, and every level is stats: level n applies "steps"[n - 2] to
+# "base" (additive, except "interval", which multiplies); 9 steps for levels 2..10.
+# Traits (5 tiers of 3, taken in tier order) are separate from levels (feedback 2026-12-01, the
+# weapon trait redesign): a Weapon Trait pick replaces the level-up at each TRAIT_MILESTONES
+# player level, and a Camp's Trait Chest gives one more. The player picks a weapon, then one of
+# the three traits of its next tier.
+const WEAPON_MAX_LEVEL := 10
+const TRAIT_MILESTONES := [6, 12, 18]  # player levels whose level-up is a Weapon Trait pick
 
 var WEAPONS := {
 	"pistol": {
@@ -582,8 +617,8 @@ var WEAPONS := {
 		],
 	},
 	"shotgun": {
-		"name": "Breacher Shotgun", "projectile": true, "desc": "Blasts a short-range spread of pellets with heavy knockback.", "unit": "pellet",
-		"base": {"damage": 5.0, "count": 5, "interval": 1.2, "pierce": 1},
+		"name": "Breacher Shotgun", "projectile": true, "desc": "Blasts a short-range spread of pellets with heavy knockback. Each pellet pierces one enemy.", "unit": "pellet",
+		"base": {"damage": 5.0, "count": 5, "interval": 1.2, "pierce": 2},  # pierce = enemies a pellet hits: 2 = passes through 1 (feedback 2026-12-01)
 		"steps": [
 			{"count": 1}, {"damage": 3.0}, {"interval": 0.88}, {"count": 1}, {"damage": 4.0},
 			{"pierce": 1}, {"interval": 0.88}, {"count": 2}, {"damage": 5.0},
@@ -682,7 +717,7 @@ var WEAPONS := {
 		],
 	},
 	"riot_shield": {
-		"name": "Riot Shield", "desc": "Blocks enemy shots from the front and bashes nearby enemies, knocking them back and stunning them. +2 armor.", "unit": "bash", "melee": true,
+		"name": "Riot Shield", "desc": "Has a 50% chance to block each enemy shot from the front, and bashes nearby enemies, knocking them back and stunning them. +2 armor.", "unit": "bash", "melee": true,
 		"base": {"damage": 14.0, "interval": 2.2, "radius": 95.0, "stun": 0.5},
 		"steps": [
 			{"damage": 8.0}, {"radius": 12.0}, {"stun": 0.2}, {"interval": 0.88}, {"damage": 10.0},
@@ -690,7 +725,7 @@ var WEAPONS := {
 		],
 		"traits": [
 			[{"id": "charge", "name": "Shield Charge", "priority": true, "desc": "The shield turns toward elites and bosses first. Bashes surge 90 px further, deal +50% damage, and double damage to elites and bosses."},
-			 {"id": "wall", "name": "Riot Wall", "desc": "Bashes hit all around you, and the shield blocks shots from every side."},
+			 {"id": "wall", "name": "Riot Wall", "desc": "Bashes hit all around you, and the shield's 50% block chance covers every side."},
 			 {"id": "tower", "name": "Tower Shield", "desc": "Bashes reach 30% farther in a wider cone and the shield blocks a wider arc, but -13% attack speed."}],
 			[{"id": "spikes", "name": "Spiked Shield", "desc": "Enemies touching you take 60% bash damage every 0.5s and are shoved away."},
 			 {"id": "reinforced", "name": "Reinforced", "desc": "+4 armor and +15% max HP."},
@@ -1035,8 +1070,8 @@ const PROP_RESPAWN_EVERY := 2.5
 
 var PROPS := {
 	"crate": {"name": "Crate", "hp": 18, "radius": 15.0, "weight": 5, "xp": [3, 6], "crystals": [0, 0], "heal": 0.20},
-	"urn": {"name": "Urn", "hp": 10, "radius": 12.0, "weight": 4, "xp": [0, 2], "crystals": [2, 6], "heal": 0.05},
-	"cluster": {"name": "Crystal Cluster", "hp": 60, "radius": 20.0, "weight": 1, "xp": [6, 12], "crystals": [8, 16], "heal": 0.0, "token": 0.10},
+	"urn": {"name": "Urn", "hp": 10, "radius": 12.0, "weight": 4, "xp": [0, 2], "crystals": [1, 3], "heal": 0.05},
+	"cluster": {"name": "Crystal Cluster", "hp": 60, "radius": 20.0, "weight": 1, "xp": [6, 12], "crystals": [4, 8], "heal": 0.0, "token": 0.10},
 }
 
 # --- Power-ups ---------------------------------------------------------------------------
@@ -1081,12 +1116,14 @@ const SHRINE_LINGER := 3.0
 # World.mode); for now both play exactly the same, and Test Lab runs pay real rewards and
 # progress like any run. "title" heads the pre-run screen.
 var GAME_MODES := {
-	"standard": {"name": "MRL-Survivors", "title": "PREPARE FOR THE RUN", "color": Color("ffd36b")},
+	# Enemy camps and the Tab map / corner minimap were tried in the Test Lab first and are in the
+	# main game since 1 Dec 2026 (feedback): both modes have them.
+	"standard": {"name": "MRL-Survivors", "title": "PREPARE FOR THE RUN", "color": Color("ffd36b"), "camps": true, "minimap": true},
 	"test": {"name": "Test Lab", "title": "TEST LAB", "color": Color("5fe08a"),
-		"desc": "A sandbox for trying out new game modes. Now testing: enemy camps.", "camps": true, "minimap": true},
+		"desc": "A sandbox for trying out new game modes. Enemy camps and the map have moved into MRL-Survivors; nothing new is being tested right now.", "camps": true, "minimap": true},
 }
 
-# --- Enemy camps (Test Lab: GAME_MODES "camps") -----------------------------------------------
+# --- Enemy camps (GAME_MODES "camps": both modes) --------------------------------------------
 # Walled camps placed once at run start around the spawn point. Guards wait inside until you come
 # close; clearing a camp pays its reward. Layout templates live in scripts/run/camps/camp_layout.gd.
 const CAMP_TILE := 84.0                # layout grid step (px); camps were 2.3x smaller at 36 (feedback 2026-12-01)
@@ -1107,15 +1144,19 @@ const CAMP_LEASH_TIME := 3.0           # ...for this long
 # "count": small = [per medium camp, loose]; others = how many. "guards" = [min, max].
 var CAMPS := {
 	"small": {"name": "Outpost", "count": [[1, 2], 2], "guards": [6, 8], "entrances": [2, 2], "color": Color("9fc27a"), "cache": true},
-	"medium": {"name": "Camp", "count": 3, "guards": [14, 18], "entrances": [3, 4], "color": Color("ffd36b"), "elite": true},
+	"medium": {"name": "Camp", "count": 3, "guards": [14, 18], "entrances": [3, 4], "color": Color("ffd36b"), "elite": true, "trait_chest": true},
 	"large": {"name": "Stronghold", "count": 2, "guards": [24, 30], "entrances": [3, 4], "color": Color("ff5a4a"), "chief": true},
 }
 const CAMP_ORDER := ["small", "medium", "large"]
-# Outpost reward: a Supply Cache in the middle of the cleared camp.
-const CAMP_CACHE_CRYSTALS := [6, 10]
+# Outpost reward: a Supply Cache in the middle of the cleared camp: crystals, XP, maybe a heal,
+# and a free level-up (what a Camp's elite chest gave before the trait redesign).
+# Camp reward: a Trait Chest (a Weapon Trait pick). Stronghold: the Warchief's Camp Chest.
+const CAMP_CACHE_BONUS := 5           # crystals on top of CAMP_CACHE_CRYSTALS (the elite chest's, ELITE_CHEST_CRYSTALS)
+var TRAIT_CHEST_COLOR := Color("ffc94d")
+const CAMP_CACHE_CRYSTALS := [3, 6]   # (was 6-10; crystal economy)
 const CAMP_CACHE_XP := 25
 const CAMP_CACHE_HEAL := 0.3          # chance of a healing orb too
-const CAMP_CHIEF_CRYSTALS := 10       # the Warchief bursts into this many 3-crystal pickups
+const CAMP_CHIEF_CRYSTALS := 10       # the Warchief bursts into this many 1-crystal pickups (were 3 each)
 var CAMP_TRAIT_COLOR := Color("e0a04a")
 # The Stronghold's Warchief (scripts/run/camps/mini_boss.gd): one per stage, drawn as that stage's
 # brute scaled up with a war helm. HP = an elite of the strongest current type x hp_k (at least
@@ -1290,14 +1331,13 @@ func is_projectile(weapon_id: String) -> bool:
 	return bool(WEAPONS.get(weapon_id, {}).get("projectile", false))
 
 
-func is_trait_level(level: int) -> bool:
-	return level % TRAIT_EVERY == 0
+## The three trait options of a weapon's trait tier (0 = the first).
+func tier_choices(weapon_id: String, tier: int) -> Array:
+	return WEAPONS[weapon_id]["traits"][tier]
 
 
-## The three trait options offered when a weapon reaches the given trait level.
-func trait_choices(weapon_id: String, level: int) -> Array:
-	@warning_ignore("integer_division")
-	return WEAPONS[weapon_id]["traits"][level / TRAIT_EVERY - 1]
+func trait_tiers(weapon_id: String) -> int:
+	return WEAPONS[weapon_id]["traits"].size()
 
 
 func find_trait(weapon_id: String, trait_id: String) -> Dictionary:
@@ -1308,25 +1348,17 @@ func find_trait(weapon_id: String, trait_id: String) -> Dictionary:
 	return {}
 
 
-## Stat step applied when reaching a (non-trait) level.
+## Stat step applied when reaching a level (2..WEAPON_MAX_LEVEL).
 func step_for_level(weapon_id: String, level: int) -> Dictionary:
-	var k := 0
-	for lv in range(2, level):
-		if not is_trait_level(lv):
-			k += 1
-	return WEAPONS[weapon_id]["steps"][k]
+	return WEAPONS[weapon_id]["steps"][clampi(level - 2, 0, WEAPONS[weapon_id]["steps"].size() - 1)]
 
 
 ## Full stats of a weapon at a level (traits not included).
 func weapon_stats(weapon_id: String, level: int) -> Dictionary:
 	var w: Dictionary = WEAPONS[weapon_id]
 	var stats: Dictionary = w["base"].duplicate()
-	var k := 0
-	for lv in range(2, level + 1):
-		if is_trait_level(lv):
-			continue
-		var step: Dictionary = w["steps"][k]
-		k += 1
+	for lv in range(2, mini(level, WEAPON_MAX_LEVEL) + 1):
+		var step: Dictionary = w["steps"][lv - 2]
 		for key in step:
 			if key == "interval":
 				stats[key] = float(stats[key]) * float(step[key])

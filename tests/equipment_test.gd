@@ -112,10 +112,11 @@ func _run() -> void:
 	await _frames(1)
 	_check(bool(Meta.find_item(body_r)["locked"]) and w.salvage_button.disabled and w.salvage_selected() == 0, "a locked item can't be salvaged")
 	w.toggle_lock()
-	var before := Meta.crystals
+	var before := Meta.currency(GameData.SALVAGE_CURRENCY)
+	var crystals_before := Meta.crystals
 	var got: int = w.salvage_selected()
 	await _frames(2)
-	_check(got == GameData.EQUIP_SALVAGE[0] and Meta.crystals == before + got and Meta.find_item(body_r).is_empty(), "Salvage breaks it down for crystals")
+	_check(got == GameData.EQUIP_SALVAGE[0] and Meta.currency(GameData.SALVAGE_CURRENCY) == before + got and Meta.crystals == crystals_before and Meta.find_item(body_r).is_empty(), "Salvage breaks it down for Scrap (not crystals)")
 	_check(w.rows.size() == 3, "the list drops the salvaged item")
 
 	# Salvage all unlocked R: spare R items go, locked and worn ones stay
@@ -126,12 +127,13 @@ func _run() -> void:
 	Meta.equip_item(ring)
 	w.refresh()
 	await _frames(1)
-	var c0 := Meta.crystals
-	var res: Array = w.salvage_all_r()
+	var c0 := Meta.currency(GameData.SALVAGE_CURRENCY)
+	w.set_salvage_rarity(0)
+	var res: Array = w.salvage_all()
 	await _frames(2)
-	_check(res == [2, 2 * GameData.EQUIP_SALVAGE[0]] and Meta.crystals == c0 + res[1] and Meta.find_item(r1).is_empty() and Meta.find_item(r2).is_empty()
-		and not Meta.find_item(r_locked).is_empty() and not Meta.find_item(ring).is_empty(), "Salvage all unlocked R skips locked and worn items (%s)" % str(res))
-	_check(w.salvage_r_button.disabled, "...and greys out once there's nothing left to salvage")
+	_check(res == [2, 2 * GameData.EQUIP_SALVAGE[0]] and Meta.currency(GameData.SALVAGE_CURRENCY) == c0 + res[1] and Meta.find_item(r1).is_empty() and Meta.find_item(r2).is_empty()
+		and not Meta.find_item(r_locked).is_empty() and not Meta.find_item(ring).is_empty(), "Salvage all (Up to R) skips locked and worn items (%s)" % str(res))
+	_check(w.salvage_all_button.disabled, "...and greys out once there's nothing left to salvage")
 	Meta.unequip_slot("ring")
 	Meta.set_item_locked(r_locked, false)
 	Meta.salvage_item(r_locked)
@@ -144,13 +146,69 @@ func _run() -> void:
 	w.set_filter("")
 	await _frames(2)
 
+	# Salvage all's rarity filter: that rarity and below, never locked or worn items
+	Meta.set_item_locked(helm, true)  # (kept for the checks below)
+	var sr_spare := _item("boots", 1)
+	var ssr_spare := _item("gloves", 2)
+	w.set_salvage_rarity(1)
+	await _frames(1)
+	_check(w.salvage_filter.selected == 1 and w.salvage_all_button.text.contains("+40 "), "Up to SR: the button counts the R ring and the spare SR boots (%s)" % w.salvage_all_button.text)
+	var s0 := Meta.currency(GameData.SALVAGE_CURRENCY)
+	var res2: Array = w.salvage_all()
+	await _frames(2)
+	_check(res2 == [2, 40] and Meta.currency(GameData.SALVAGE_CURRENCY) == s0 + 40 and Meta.find_item(ring).is_empty() and Meta.find_item(sr_spare).is_empty()
+		and not Meta.find_item(ssr_spare).is_empty() and not Meta.find_item(body_ssr).is_empty() and not Meta.find_item(helm).is_empty(), "Salvage all (Up to SR) takes R and SR, keeps SSR and the locked SR helmet (%s)" % str(res2))
+	w.set_salvage_rarity(2)
+	await _frames(1)
+	_check(w.salvage_all_button.text.contains("2") and w.salvage_all_button.text.contains("+200 "), "Up to SSR: both SSR items would go (%s)" % w.salvage_all_button.text)
+	Meta.set_item_locked(helm, false)
+	w.refresh()
+	await _frames(1)
+
 	# Saved, and the bonuses line follows what is worn
 	w.sockets["helmet"]._drop_data(Vector2.ZERO, {"equip_uid": helm, "slot": "helmet"})
 	await _frames(2)
 	Meta.use_slot(0)  # reload from the file
 	_check(int(Meta.equipped.get("helmet", 0)) == helm, "what you wear is saved")
+	_check(Meta.salvage_rarity == 2 and Meta.currency(GameData.SALVAGE_CURRENCY) > 0, "the salvage filter and the Scrap are saved")
 	_check(w.bonus_label.text.begins_with(Loc.t("Equipment bonuses:  %s").split("%")[0]) and not w.bonus_label.text.ends_with(Loc.t("none")), "the bonuses line lists what the worn items give")
+	await _minimize()
 	_finish()
+
+
+## Minimize (feedback 30): a window hides to a taskbar button and comes back as it was; opening
+## another app minimizes the one on screen; the taskbar button toggles; X closes it for good.
+func _minimize() -> void:
+	main.show_pc("desktop")
+	await _frames(3)
+	var desk = main.current.page
+	var eq_app: Dictionary = Apps.APPS.filter(func(a): return a["id"] == "equipment")[0]
+	var q_app: Dictionary = Apps.APPS.filter(func(a): return a["id"] == "quests")[0]
+	main.current.open_app(eq_app)
+	await _frames(3)
+	var w = desk.window
+	w.set_filter("ring")
+	await _frames(1)
+	w.minimize_button.pressed.emit()
+	await _frames(2)
+	_check(desk.window == null and not w.visible and is_instance_valid(w) and desk.open_windows == [w] and desk.task_row.get_child_count() == 1,
+		"the minimize button hides the window to a taskbar button (still open)")
+	main.current.open_app(q_app)
+	await _frames(3)
+	var q = desk.window
+	_check(q != null and q != w and desk.open_windows.size() == 2 and desk.task_row.get_child_count() == 2, "another app opens beside it, both on the taskbar")
+	desk.task_row.get_child(0).pressed.emit()  # the Equipment button
+	await _frames(2)
+	_check(desk.window == w and w.visible and not q.visible and w.slot_filter == "ring", "its taskbar button brings it back as it was (and minimizes the other)")
+	desk.task_row.get_child(0).pressed.emit()  # the shown one's button minimizes it
+	await _frames(2)
+	_check(desk.window == null and not w.visible, "clicking the shown window's taskbar button minimizes it")
+	main.current.open_app(eq_app)  # its icon brings back the open one too (no second copy)
+	await _frames(2)
+	_check(desk.window == w and w.visible and desk.open_windows.size() == 2, "its desktop icon restores the open window instead of opening another")
+	w.close()
+	await _frames(2)
+	_check(desk.open_windows == [q] and desk.task_row.get_child_count() == 1 and desk.window == null, "X closes it and its taskbar button goes")
 
 
 func _finish() -> void:

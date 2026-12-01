@@ -315,11 +315,9 @@ func _drive_traits(w) -> void:
 			p.add_weapon(wid)
 		var wp = p.weapons[wid]
 		while wp.level < wp.max_level():
-			var next: int = wp.level + 1
-			var o := {"kind": "weapon", "id": wid}
-			if GameData.is_trait_level(next):
-				o["trait"] = GameData.trait_choices(wid, next)[trait_pick]["id"]
-			p.apply_upgrade(o)
+			p.apply_upgrade({"kind": "weapon", "id": wid})
+		for tier in GameData.trait_tiers(wid):  # every trait tier (Weapon Trait picks), option trait_pick
+			p.apply_upgrade({"kind": "add_trait", "id": wid, "trait": GameData.tier_choices(wid, tier)[trait_pick]["id"]})
 		if "--events" in OS.get_cmdline_user_args():  # every event trait too
 			for t in GameData.EVENT_TRAITS.get(wid, []):
 				wp.add_event_trait(t["id"])
@@ -567,10 +565,11 @@ func _check_equipment_menus() -> void:
 	var got_ssr: int = arm.salvage_selected()
 	arm.select(str(sr_gloves["uid"]))
 	var got_sr: int = arm.salvage_selected()
-	var refunds_ok: bool = got_ssr == 100 and got_sr == 30 and Meta.crystals == 130
+	var refunds_ok: bool = got_ssr == 100 and got_sr == 30 and Meta.currency(GameData.SALVAGE_CURRENCY) == 130 and Meta.crystals == 0  # Scrap, not crystals
 	# Salvage all unlocked R: 6 R items minus the locked ring and the worn boots = 4 x 10
-	var res: Array = arm.salvage_all_r()
-	var all_r_ok: bool = res == [4, 40] and Meta.crystals == 170 and not Meta.find_item(int(r_ring["uid"])).is_empty() and not Meta.find_item(int(r_boots["uid"])).is_empty()
+	Meta.salvage_rarity = 0  # (Up to R)
+	var res: Array = arm.salvage_all()
+	var all_r_ok: bool = res == [4, 40] and Meta.currency(GameData.SALVAGE_CURRENCY) == 170 and not Meta.find_item(int(r_ring["uid"])).is_empty() and not Meta.find_item(int(r_boots["uid"])).is_empty()
 	if not (locked_refused and worn_refused and refunds_ok and all_r_ok):
 		bad.append("salvage locked %s worn %s refunds %d/%d all R %s" % [locked_refused, worn_refused, got_ssr, got_sr, str(res)])
 	# Unequip
@@ -691,6 +690,7 @@ func _drive_gear(w) -> void:
 				# Checked on a probe too, since high-pierce traits can keep real ones from ever
 				# running out within the test window.
 				var cp = wpn.spawn_projectile(e.position + Vector2(40, 0), Vector2.RIGHT, 1.0, 1, 0.01, 1.0, Color.WHITE, 0)
+				w._rebuild_grid()  # (the enemy grid is rebuilt once a frame: make sure it has e where it is now)
 				wpn.try_chain(cp)
 				cp.queue_free()
 			if e != null:
@@ -945,11 +945,12 @@ func _check_workshop() -> void:
 	var banish_ok: bool = w.player.banished.has(banned_key) and w.offer.size() == size_before and reappeared == 0 \
 		and not banned_key in w.offer.map(func(o): return w.player.option_key(o)) and w.consumable_left("banish") == 2 and Meta.tool_charges("banish") == 3
 	# Banish refuses what the game requires, and Echo refuses what can't be applied twice.
-	var refuse_ok: bool = not w.player.banish_check({"kind": "trait", "id": w.player.weapons.keys()[0], "level": 3})[0] \
+	var refuse_ok: bool = not w.player.banish_check({"kind": "trait", "id": w.player.weapons.keys()[0], "tier": 0})[0] \
 		and not w.player.banish_check({"kind": "weapon", "id": w.player.weapons.keys()[0], "level": 2})[0] \
-		and not w.player.echo_check({"kind": "trait", "id": w.player.weapons.keys()[0], "level": 3})[0] \
+		and not w.player.echo_check({"kind": "trait", "id": w.player.weapons.keys()[0], "tier": 0})[0] \
 		and not w.player.echo_check({"kind": "weapon", "id": "rapier", "level": 1})[0] \
-		and not w.player.echo_check({"kind": "weapon", "id": w.player.weapons.keys()[0], "level": 2})[0]  # level 3 is a fork
+		and not w.player.echo_check({"kind": "weapon", "id": w.player.weapons.keys()[0], "level": GameData.WEAPON_MAX_LEVEL})[0] \
+		and w.player.echo_check({"kind": "weapon", "id": w.player.weapons.keys()[0], "level": 2})[0]  # (levels are all stats now: 2 -> 3 is fine; the cap isn't)
 	# Echo (Ctrl+N) on a generic trait: applied twice.
 	var gid: String = "insight" if banned_key != "generic:insight" else "focus"
 	w.offer[0] = {"kind": "generic", "id": gid, "tier": 1}
@@ -1700,6 +1701,28 @@ func _check_parley(desk, bad: PackedStringArray) -> void:
 		bad.append("Parley server view: thread %s, %d messages, %d rows, members %s" % [pw.thread, general_msgs, rendered, pw.members.visible])
 	if store.unread("haven_hall/general") != 0 or store.unread("haven_hall/announcements") == 0:
 		bad.append("Parley channel unread: general %d, announcements %d" % [store.unread("haven_hall/general"), store.unread("haven_hall/announcements")])
+	# MRL Fanclub: the bot posts data/patch_notes.json in #patch-notes (newest version last, led by
+	# its number, which is this build's); mods are pink and listed first; nobody else is pink.
+	var server_name := ParleyStore.text(store.servers[0]["name"])
+	var notes: Array = store.messages("haven_hall/patch_notes")
+	var version := String(ProjectSettings.get_setting("application/config/version", ""))
+	var last_text := ParleyStore.text(notes.back()["text"]) if not notes.is_empty() else ""
+	if server_name != Loc.t("MRL Fanclub") and server_name != "MRL Fanclub" or notes.is_empty() or notes.back()["author"] != "fanclub_bot" \
+			or version == "" or not last_text.begins_with("v" + version) or store.unread("haven_hall/patch_notes") != notes.size():
+		bad.append("patch notes: server %s, %d posts, version %s, last %s" % [server_name, notes.size(), version, last_text.substr(0, 20)])
+	var pink_bad: PackedStringArray = []
+	for id in store.profiles:
+		var pr: Dictionary = store.profile(id)
+		if pr["mod"] != (pr["color"] == ParleyStore.MOD_COLOR) or (not pr["mod"] and ParleyStore.is_pink(pr["color"])):
+			pink_bad.append(id)
+	var mods_listed: Array = []
+	var group_titles: Array = []
+	for c in pw.members.list.get_children():
+		if c is Label:
+			group_titles.append(c.text)
+	if not pink_bad.is_empty() or not String(group_titles[0] if not group_titles.is_empty() else "").begins_with(Loc.t("Mod — %d").split(" ")[0].to_upper()) \
+			or not ["fanclub_bot", "abby", "daisy", "yukiko"].all(func(m): return store.profile(m)["mod"]):
+		bad.append("mods: pink mismatch %s, groups %s" % [pink_bad, group_titles])
 	pw.show_dms()
 	await get_tree().process_frame
 	var opened: String = pw.thread
@@ -1777,6 +1800,21 @@ func _check_story_daisy(desk, bad: PackedStringArray) -> void:
 func _check_equipment_banners(g) -> void:
 	var bad: PackedStringArray = []
 	var rows: PackedStringArray = []
+	# Locked until Daisy's equipment tutorial is done (or skipped): nothing can be summoned.
+	Meta.add_currency("crystals", 1000)
+	Meta.no_tutorial = false
+	var tut_before := Meta.tutorial
+	Meta.tutorial = "eq_parlor"
+	var closed: bool = not Meta.equipment_summons_open() and not Meta.can_pull("equip_common", 1) and Meta.pull("equip_common", 1).is_empty()
+	g._select_category("equipment")
+	g._select_banner("equip_common")
+	closed = closed and g.pull1.disabled and g.hint.visible and g.hint.text.begins_with("Locked:")
+	Meta.tutorial = "done"
+	closed = closed and Meta.equipment_summons_open() and Meta.can_pull("equip_common", 1)
+	if not closed:
+		bad.append("Equipment Banners should be locked until the equipment tutorial is done")
+	Meta.tutorial = tut_before
+	Meta.no_tutorial = true
 	for bid in GameData.BANNER_ORDER["equipment"]:
 		var b: Dictionary = GameData.BANNERS[bid]
 		var rar := [0, 0, 0]
@@ -1839,4 +1877,4 @@ func _check_equipment_banners(g) -> void:
 	var gift_once := Meta.currency("silver_ingot") == 3 and Meta.currency("gold_ingot") == 1 and "ingots" in Meta.grants
 	if not (drops_ok and gift1 and gift_once):
 		bad.append("drops %s, gift %s, once %s" % [drops_ok, gift1, gift_once])
-	_report("EQUIP BANNERS", bad.is_empty(), "%s; cap blocks at %d (x1 at 195 %s, x10 refused %s, screen hint %s); drops %s; old-save Ingot gift %s, once %s%s" % ["; ".join(rows), GameData.EQUIP_INVENTORY_CAP, x1_ok, x10_blocked, ui_blocked, drops_ok, gift1, gift_once, (", bad: " + ", ".join(bad.slice(0, 6))) if not bad.is_empty() else ""])
+	_report("EQUIP BANNERS", bad.is_empty(), "locked until the tutorial " + str(closed) + "; %s; cap blocks at %d (x1 at 195 %s, x10 refused %s, screen hint %s); drops %s; old-save Ingot gift %s, once %s%s" % ["; ".join(rows), GameData.EQUIP_INVENTORY_CAP, x1_ok, x10_blocked, ui_blocked, drops_ok, gift1, gift_once, (", bad: " + ", ".join(bad.slice(0, 6))) if not bad.is_empty() else ""])

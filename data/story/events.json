@@ -93,8 +93,8 @@
 					"en": "Hey, it's Daisy again! Nice run out there.",
 					"zh_CN": "嘿，又是我黛西！刚才那局打得不错。"}}},
 				{"delay": 2.2, "message": {"thread": "dm_daisy", "author": "daisy", "text": {
-					"en": "Good news: the Equipment Banners just opened at The Royal Parlor. Equipment comes with rolled stats, and every hero can wear it.",
-					"zh_CN": "好消息：皇家会客厅的装备卡池刚刚开放了。装备的属性是随机的，而且每个英雄都能穿。"}}},
+					"en": "Good news: equipment is coming to The Royal Parlor! Equipment Banners open once I've shown you around. Equipment comes with rolled stats, and every hero can wear it.",
+					"zh_CN": "好消息：装备要来皇家会客厅啦！等我带你逛一圈，装备卡池就会开放。装备的属性是随机的，而且每个英雄都能穿。"}}},
 				{"delay": 2.2, "message": {"thread": "dm_daisy", "author": "daisy", "text": {
 					"en": "And there's a free body armor waiting for you in the Daily Deals. My treat!",
 					"zh_CN": "还有，每日特惠里有一件免费的身甲在等你。我请客！"}}},

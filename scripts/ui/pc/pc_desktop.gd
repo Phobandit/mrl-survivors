@@ -30,7 +30,9 @@ var icons: Array = []
 var start_button: Button
 var start_menu: PanelContainer
 var start_menu_first: Button  # focused when the Start menu opens
-var window: PanelContainer = null  # the open desktop window (pc_window.gd), if any
+var window: PanelContainer = null  # the desktop window on screen (pc_window.gd), if any
+var open_windows: Array = []       # every open window, shown or minimized (a taskbar button each)
+var task_row: HBoxContainer        # the taskbar buttons of the open windows
 var toast  # pc_toast.gd: chat notifications, bottom right
 var clock_label: Label
 var _clock_text := ""
@@ -140,6 +142,9 @@ func _build_taskbar() -> void:
 	user.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED  # the player's name
 	user.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(user)
+	task_row = UI.hbox(6)  # a button per open window: click to show it, or minimize the shown one
+	task_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(task_row)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -201,25 +206,79 @@ func open_settings() -> void:
 	StoryDirector.trigger("pc_settings_opened")
 
 
-## Opens a desktop window (a pc_window.gd script). One window at a time: opening another
-## closes the current one; opening the one already open keeps it.
+## Opens a desktop window (a pc_window.gd script). One window shows at a time: opening another
+## minimizes the one on screen to the taskbar; opening one that is already open (shown or
+## minimized) brings it back as it was.
 func open_window(script: Script) -> void:
 	start_menu.visible = false
-	if window != null:
-		if window.get_script() == script:
+	for ow in open_windows:
+		if ow.get_script() == script:
+			restore_window(ow)
 			return
-		window.close()
+	if window != null:
+		minimize_window(window)
 	var w = script.new()
 	window = w
+	open_windows.append(w)
 	w.closed.connect(func():
+		open_windows.erase(w)
 		if window == w:
 			window = null
 			start_button.grab_focus()
+		_refresh_tasks()
 		Tutorial.notify("window_closed"))
+	w.minimize_requested.connect(func(): minimize_window(w))
 	if w.has_signal("language_changed"):
 		w.language_changed.connect(func(): language_changed.emit())
 	add_child(w)
 	move_child(toast, -1)  # notifications stay on top
+	_refresh_tasks()
+
+
+## Hides a window to its taskbar button (its state is kept).
+func minimize_window(w) -> void:
+	if not is_instance_valid(w) or not w in open_windows:
+		return
+	w.visible = false
+	if window == w:
+		window = null
+		start_button.grab_focus()
+	_refresh_tasks()
+	Tutorial.notify("window_minimized")
+
+
+## Shows a minimized window again (the one on screen, if another, is minimized).
+func restore_window(w) -> void:
+	if not is_instance_valid(w) or not w in open_windows:
+		return
+	if window != null and window != w:
+		minimize_window(window)
+	w.visible = true
+	window = w
+	move_child(w, -1)
+	move_child(toast, -1)
+	_refresh_tasks()
+
+
+func _refresh_tasks() -> void:
+	if task_row == null:
+		return
+	for c in task_row.get_children():
+		task_row.remove_child(c)
+		c.queue_free()
+	for w in open_windows:
+		var on: bool = w == window
+		var b := UI.button(String(w.title), 13, ACCENT if on else Color("3a3f58"))
+		b.custom_minimum_size = Vector2(120, 32)
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_stylebox_override("normal", UI.style(ACCENT.darkened(0.35) if on else Color(1, 1, 1, 0.06), ACCENT if on else Color(1, 1, 1, 0.12), 6, 1 if on else 1, 4.0))
+		b.tooltip_text = Loc.t("Minimize") if on else Loc.t("Show")
+		b.pressed.connect(func():
+			if window == w:
+				minimize_window(w)
+			else:
+				restore_window(w))
+		task_row.add_child(b)
 
 
 func close_start_menu() -> void:

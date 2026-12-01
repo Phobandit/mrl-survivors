@@ -28,10 +28,12 @@ func _ready() -> void:
 	add_theme_constant_override("separation", 10)
 	add_child(PS.header(Loc.t("Daily Deals"), Loc.t("New offers every day (coming soon)")))
 	var deals := GridContainer.new()
-	deals.columns = DEALS.size() + 1
+	var gift := Meta.free_armor_shown()  # only once Daisy's equipment tutorial brings the player here
+	deals.columns = DEALS.size() + (1 if gift else 0)
 	deals.add_theme_constant_override("h_separation", 12)
 	add_child(deals)
-	deals.add_child(_free_armor())
+	if gift:
+		deals.add_child(_free_armor())
 	for d in DEALS:
 		deals.add_child(_deal(d))
 
@@ -43,8 +45,8 @@ func _ready() -> void:
 		add_child(_trade(x))
 
 
-## The one real offer so far: a one-time free R body armor (Meta.claim_free_armor). The equipment
-## tutorial walks the player here to claim it; until equipment is unlocked it shows as locked.
+## The one real offer so far: a one-time free R body armor (Meta.claim_free_armor). It appears
+## when the equipment tutorial walks the player here to claim it, and stays (as Claimed) after.
 func _free_armor() -> PanelContainer:
 	var green := Color("3fbf7f")
 	var claimed := Meta.free_armor_claimed()
@@ -70,10 +72,6 @@ func _free_armor() -> PanelContainer:
 	if claimed:
 		b.text = "Claimed"
 		b.disabled = true
-	elif not Meta.equipment_unlocked():
-		b.text = "Locked"
-		b.disabled = true
-		b.tooltip_text = Loc.t("Opens with Daisy's equipment tutorial.")
 	elif Meta.inventory_full():
 		b.text = "Inventory full"
 		b.disabled = true

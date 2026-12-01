@@ -270,8 +270,10 @@ func banner_detail(banner_id: String, pool: String) -> VBoxContainer:
 	buttons.add_child(p10)
 	if b["pool"] == "equipment":
 		Tutorial.tag(v, "parlor_banner_detail")  # the equipment tutorial points at it
-	if b["pool"] == "equipment" and not Meta.equipment_unlocked():
-		v.add_child(UI.label("Locked: Daisy will show you Equipment Banners after one more run.", 12, Color("ffb86b")))
+	if b["pool"] == "equipment" and not Meta.equipment_summons_open():
+		var lock := UI.wrap_label("Locked: Equipment Banners open once Daisy's equipment tutorial is done (or skipped).", 15, Color("ffb86b"))
+		lock.custom_minimum_size.x = 420
+		v.add_child(lock)
 	elif Meta.pull_blocked(banner_id, 1) or Meta.pull_blocked(banner_id, 10):
 		v.add_child(UI.label("Inventory full: salvage items in the Equipment app to make room.", 12, Color("ff8a8a")))
 	elif p1.disabled:

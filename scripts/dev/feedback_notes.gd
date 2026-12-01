@@ -10,6 +10,10 @@ extends CanvasLayer
 ##
 ## Keys while the box is open: Ctrl+Enter saves, Esc cancels (the draft is kept for next time),
 ## F5 closes it too (keeping the draft).
+##
+## The side panel lists this session's notes (feedback 2026-12-01): click one to edit its text
+## (its time, screen and screenshot stay), then Save changes, or Delete it; New note goes back
+## to the note being written, whose draft is kept meanwhile.
 
 const UI = preload("res://scripts/ui/ui.gd")
 const PENDING_PATH := "user://feedback_pending.json"
@@ -24,6 +28,13 @@ var _box: Control
 var _text: TextEdit
 var _screen_label: Label
 var _count_label: Label
+var _title: Label
+var _list: VBoxContainer   # the side panel: this session's notes
+var _save_button: Button
+var _delete_button: Button
+var _new_button: Button
+var editing := -1          # index in notes being edited, -1 = writing a new note
+var _draft := ""           # the new note's text, kept while an old one is edited
 var _shot: Image = null  # the screen as it was when F5 was pressed
 var _screen := ""
 var _was_paused := false
@@ -70,19 +81,43 @@ func _build() -> void:
 	panel.anchor_right = 0.5
 	panel.anchor_top = 0.5
 	panel.anchor_bottom = 0.5
-	panel.offset_left = -330
-	panel.offset_right = 330
-	panel.offset_top = -190
-	panel.offset_bottom = 190
+	panel.offset_left = -540
+	panel.offset_right = 540
+	panel.offset_top = -210
+	panel.offset_bottom = 210
 	_box.add_child(panel)
+	var cols := UI.hbox(14)
+	panel.add_child(cols)
+	# Side panel: this session's notes, newest first
+	var side := UI.vbox(6)
+	side.custom_minimum_size.x = 330
+	cols.add_child(side)
+	var side_title := UI.label("This session", 16, Color("9fc2ff"))
+	side_title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	side.add_child(side_title)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	side.add_child(scroll)
+	_list = UI.vbox(4)
+	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_list)
+	_new_button = UI.button("+ New note", 14, Color("2f6f8f"))
+	_new_button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_new_button.custom_minimum_size.y = 34
+	_new_button.focus_mode = Control.FOCUS_NONE
+	_new_button.pressed.connect(new_note)
+	side.add_child(_new_button)
+	cols.add_child(VSeparator.new())
 	var v := UI.vbox(8)
-	panel.add_child(v)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.add_child(v)
 	var head := UI.hbox(10)
 	v.add_child(head)
-	var title := UI.label("Feedback note", 22, Color("5fe08a"))
-	title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED  # a dev tool: English only
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(title)
+	_title = UI.label("Feedback note", 22, Color("5fe08a"))
+	_title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED  # a dev tool: English only
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_title)
 	_count_label = UI.label("", 13, UI.MUTED)
 	_count_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	head.add_child(_count_label)
@@ -91,7 +126,7 @@ func _build() -> void:
 	_screen_label.custom_minimum_size.x = 620
 	v.add_child(_screen_label)
 	_text = TextEdit.new()
-	_text.custom_minimum_size = Vector2(620, 220)
+	_text.custom_minimum_size = Vector2(620, 250)
 	_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_text.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	_text.placeholder_text = "What should change here? (Ctrl+Enter saves, Esc cancels)"
@@ -101,18 +136,27 @@ func _build() -> void:
 	var row := UI.hbox(10)
 	row.alignment = BoxContainer.ALIGNMENT_END
 	v.add_child(row)
+	_delete_button = UI.button("Delete note", 15, Color("8a3b3b"))
+	_delete_button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_delete_button.custom_minimum_size = Vector2(130, 38)
+	_delete_button.focus_mode = Control.FOCUS_NONE
+	_delete_button.pressed.connect(delete_note)
+	row.add_child(_delete_button)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
 	var cancel := UI.button("Cancel", 15, Color("6b3d3d"))
 	cancel.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	cancel.custom_minimum_size = Vector2(120, 38)
 	cancel.focus_mode = Control.FOCUS_NONE
 	cancel.pressed.connect(close)
 	row.add_child(cancel)
-	var save := UI.button("Save note  (Ctrl+Enter)", 15, Color("2f8f6a"))
-	save.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	save.custom_minimum_size = Vector2(220, 38)
-	save.focus_mode = Control.FOCUS_NONE
-	save.pressed.connect(save_note)
-	row.add_child(save)
+	_save_button = UI.button("Save note  (Ctrl+Enter)", 15, Color("2f8f6a"))
+	_save_button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_save_button.custom_minimum_size = Vector2(240, 38)
+	_save_button.focus_mode = Control.FOCUS_NONE
+	_save_button.pressed.connect(save_note)
+	row.add_child(_save_button)
 
 
 ## F5: grabs the screen as it is, then shows the box with the screen's description.
@@ -124,8 +168,8 @@ func open() -> void:
 		var tex := get_viewport().get_texture()
 		_shot = tex.get_image() if tex != null else null
 	_screen = describe_screen()
-	_screen_label.text = "Screen: " + _screen
-	_count_label.text = "%d this session" % total
+	editing = -1
+	_show_mode()
 	_was_paused = get_tree().paused
 	get_tree().paused = true
 	_box.visible = true
@@ -140,6 +184,9 @@ func close() -> void:
 	if not is_open():
 		return
 	_box.visible = false
+	if editing >= 0:  # back to the new note's draft next time
+		editing = -1
+		_text.text = _draft
 	remove_from_group("dev_overlay")
 	_text.release_focus()
 	get_tree().paused = _was_paused
@@ -148,6 +195,13 @@ func close() -> void:
 
 func save_note() -> void:
 	var body := _text.text.strip_edges()
+	if editing >= 0:  # an earlier note: its text changes, the box stays open on the new note
+		if body != "":
+			notes[editing]["text"] = body
+			_save_pending()
+			Sfx.play("click")
+		new_note()
+		return
 	if body == "":
 		close()
 		return
@@ -163,8 +217,79 @@ func save_note() -> void:
 	total += 1
 	_save_pending()
 	_text.text = ""
+	_draft = ""
 	close()
 	Sfx.play("click")
+
+
+## Side panel: loads note i into the editor (the new note's draft is kept meanwhile).
+func edit_note(i: int) -> void:
+	if i < 0 or i >= notes.size():
+		return
+	if editing < 0:
+		_draft = _text.text
+	editing = i
+	_text.text = String(notes[i]["text"])
+	_show_mode()
+
+
+## Back to writing a new note (its draft as it was).
+func new_note() -> void:
+	if editing >= 0:
+		editing = -1
+		_text.text = _draft
+	_show_mode()
+
+
+## Deletes the note being edited (and its screenshot).
+func delete_note() -> void:
+	if editing < 0 or editing >= notes.size():
+		return
+	var shot := String(notes[editing].get("shot", ""))
+	if shot != "" and FileAccess.file_exists(_dir().path_join(shot)):
+		DirAccess.remove_absolute(_dir().path_join(shot))
+	notes.remove_at(editing)
+	_save_pending()
+	editing = -1
+	_text.text = _draft
+	Sfx.play("click")
+	_show_mode()
+
+
+## Title, screen line, buttons and the side list for the current mode (new note or editing).
+func _show_mode() -> void:
+	var n: Dictionary = notes[editing] if editing >= 0 else {}
+	_title.text = "Editing note from %s" % String(n["time"]).substr(11) if editing >= 0 else "Feedback note"
+	_screen_label.text = "Screen: " + (String(n["screen"]) if editing >= 0 else _screen)
+	_count_label.text = "%d this session" % notes.size()
+	_save_button.text = "Save changes  (Ctrl+Enter)" if editing >= 0 else "Save note  (Ctrl+Enter)"
+	_delete_button.visible = editing >= 0
+	_new_button.visible = editing >= 0
+	for c in _list.get_children():
+		_list.remove_child(c)
+		c.queue_free()
+	if notes.is_empty():
+		var none := UI.wrap_label("No notes yet this session.", 13, UI.MUTED)
+		none.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		_list.add_child(none)
+	for i in range(notes.size() - 1, -1, -1):  # newest first
+		var note: Dictionary = notes[i]
+		var b := Button.new()
+		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.clip_text = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(316, 46)
+		var first := String(note["text"]).split("\n")[0]
+		b.text = "%s   %s\n%s" % [String(note["time"]).substr(11, 5), first, String(note["screen"]).split(" - ")[0]]
+		b.add_theme_font_size_override("font_size", 12)
+		var on := i == editing
+		b.add_theme_stylebox_override("normal", UI.style(Color("1d3a2c") if on else Color(0.1, 0.11, 0.17), Color("5fe08a") if on else Color(1, 1, 1, 0.08), 6, 1, 6.0))
+		b.add_theme_stylebox_override("hover", UI.style(Color(0.14, 0.16, 0.24), Color("5fe08a"), 6, 1, 6.0))
+		b.tooltip_text = String(note["text"])
+		b.pressed.connect(edit_note.bind(i))
+		_list.add_child(b)
+	_text.grab_focus()
 
 
 # --- What's on screen -------------------------------------------------------------------------

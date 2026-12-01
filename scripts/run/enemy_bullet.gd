@@ -38,6 +38,10 @@ func _physics_process(delta: float) -> void:
 		return
 	var p = world.player
 	if position.distance_to(p.position) < radius + p.radius and not p.is_dodging():  # dodging: shots pass through
+		if p.invuln <= 0.0 and p.roll_block():  # Block Chance (player stat)
+			p.show_block(position)
+			destroy()
+			return
 		p.take_damage(damage)
 		if chill.x > 0.0:
 			p.apply_chill(chill.x, chill.y)

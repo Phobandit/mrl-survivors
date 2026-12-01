@@ -16,9 +16,10 @@ extends CanvasLayer
 ## saves from before the tutorial, tests and sims (Meta.no_tutorial) skip it.
 ##
 ## Esc while a step is guiding the player asks whether to skip the current part (Yukiko's PC and
-## first run, or Abby's Royal Parlor), with a checkbox that turns every tutorial off for good
-## (Meta.tutorials_off, a device setting; Settings can turn them back on for new users). A skip
-## still pays the crystals the skipped part would have given.
+## first run, Abby's Royal Parlor, or Daisy's equipment), with a checkbox that turns every
+## tutorial off for this user (Meta.tutorials_off, saved in their own save and reset with it;
+## Settings can turn them back on). A skip still pays what the skipped part would have given
+## (Abby's crystals, Daisy's free Body Armor).
 
 const UI = preload("res://scripts/ui/ui.gd")
 const StoryDirector = preload("res://scripts/story/story_director.gd")
@@ -90,11 +91,11 @@ const STEPS := [
 	{"id": "eq_parlor", "target": "app:parlor", "who": "daisy", "until": "parlor_opened", "checkpoint": "eq_parlor", "unlock_equipment": true,
 		"hint": "Double-click Royal Parlor to open the store."},
 	{"id": "eq_banner", "target": "parlor_tab:equipment", "who": "daisy", "until": "parlor_tab:equipment", "checkpoint": "eq_parlor",
-		"hint": "Open the Equipment Summons tab. Equipment Banners are open now!"},
+		"hint": "Open the Equipment Summons tab."},
 	{"id": "eq_banner_info", "target": "parlor_banner_detail", "who": "daisy", "ok": true, "checkpoint": "eq_parlor",
-		"hint": "Equipment Banners give gear with rolled stats. Every hero can wear it, and you can summon here any time."},
-	{"id": "eq_shop", "target": "parlor_tab:shop", "who": "daisy", "until": "parlor_tab:shop", "checkpoint": "eq_parlor",
-		"hint": "Your first piece is on me. Open the Shop tab."},
+		"hint": "Equipment Banners open when this tutorial is done. They give gear with rolled stats that every hero can wear."},
+	{"id": "eq_shop", "target": "parlor_tab:shop", "who": "daisy", "until": "parlor_tab:shop", "checkpoint": "eq_parlor", "offer_armor": true,
+		"hint": "Until then, your first piece is on me. Open the Shop tab."},
 	{"id": "eq_deal", "target": "deal:free_armor", "who": "daisy", "until": "deal_claimed:free_armor", "checkpoint": "eq_parlor", "skip_if": "deal_claimed",
 		"hint": "Claim the free Body Armor in Daily Deals."},
 	{"id": "eq_close", "target": "window_close", "who": "daisy", "until": "window_closed", "checkpoint": "eq_app",
@@ -104,15 +105,16 @@ const STEPS := [
 	{"id": "eq_drag", "target": "equip_free_armor", "who": "daisy", "until": "item_equipped", "checkpoint": "eq_app", "drag": true, "drop": "equip_slot:body", "skip_if": "armor_worn",
 		"hint": "Drag your new armor onto the Body Armor slot (or double-click it)."},
 	{"id": "eq_done", "target": "equip_slot:body", "who": "daisy", "ok": true, "checkpoint": "done",
-		"hint": "Now you're wearing it! Equipment works for every hero. Get more from the Equipment Banners."},
+		"hint": "Now you're wearing it! Equipment works for every hero, and the Equipment Banners are open now."},
 ]
 
 ## The tutorial's parts, for the Esc prompt: each runs from its "first" step to the next part's.
-## "gifts" = story events whose currency a skip still pays (StoryDirector.give_now).
+## "gifts" = story events whose currency a skip still pays (StoryDirector.give_now); "armor": a
+## skip still gives Daisy's free Body Armor (Meta.claim_free_armor).
 const PARTS := [
 	{"first": "yukiko", "text": "Skip Yukiko's tutorial about the PC and your first run?", "gifts": []},
 	{"first": "abby", "text": "Skip Abby's tutorial about The Royal Parlor? You still get her 900 crystals.", "gifts": ["tutorial_abby"]},
-	{"first": "eq_wait", "text": "Skip Daisy's tutorial about equipment? The free Body Armor stays in Daily Deals.", "gifts": []},
+	{"first": "eq_wait", "text": "Skip Daisy's tutorial about equipment? You still get her free Body Armor.", "gifts": [], "armor": true},
 ]
 
 signal step_changed(id: String)  # "" when the tutorial is over
@@ -155,11 +157,10 @@ func _ready() -> void:
 func _resume() -> void:
 	close_ask()
 	if Meta.tutorials_off and not Meta.no_tutorial and _find(Meta.tutorial) >= 0 and SaveSlots.active_slot >= 0:
-		# Tutorials are off on this PC: a user who hasn't finished it never sees it (and still
-		# gets what it would have given).
-		for part in PARTS:
-			for ev in part["gifts"]:
-				StoryDirector.give_now(ev)
+		# This user turned tutorials off: the rest never shows (and still gives what it would
+		# have given).
+		for i in range(part_index_of(_find(Meta.tutorial)), PARTS.size()):
+			_pay_part(i)
 		index = 0
 		_finish(true)
 		return
@@ -189,9 +190,8 @@ func restart() -> void:
 ## Locks Equipment Banners and the free armor deal again and turns tutorials on.
 func replay_equipment() -> void:
 	Meta.tutorials_off = false
-	Meta.save_settings()
 	for g in Meta.grants.duplicate():
-		if g == "equipment_unlocked" or g == Meta.FREE_ARMOR_GRANT or String(g).begins_with("free_armor_uid:"):
+		if g in ["equipment_unlocked", Meta.FREE_ARMOR_GRANT, Meta.FREE_ARMOR_OFFER] or String(g).begins_with("free_armor_uid:"):
 			Meta.grants.erase(g)
 	Meta.tutorial = "daisy"
 	Meta.save_game()
@@ -212,6 +212,23 @@ func part_index() -> int:
 	return p
 
 
+## The PARTS index step `step_index` belongs to.
+func part_index_of(step_index: int) -> int:
+	var p := 0
+	for i in PARTS.size():
+		if step_index >= _find(PARTS[i]["first"]):
+			p = i
+	return p
+
+
+## What a skipped part still gives: its story gifts (once per save) and Daisy's armor.
+func _pay_part(i: int) -> void:
+	for ev in PARTS[i]["gifts"]:
+		StoryDirector.give_now(ev)
+	if bool(PARTS[i].get("armor", false)):
+		Meta.claim_free_armor(true)
+
+
 ## The PARTS index that starts at step `first`.
 func part_of(first: String) -> int:
 	for i in PARTS.size():
@@ -228,14 +245,12 @@ func skip_part(all_off: bool = false) -> void:
 		return
 	close_ask()
 	if all_off:
-		Meta.tutorials_off = true
-		Meta.save_settings()
+		Meta.tutorials_off = true  # (this user's; saved with their save below)
 	StoryDirector.reset()
 	var p := part_index()
 	var last := PARTS.size() - 1 if all_off else p
 	for i in range(p, last + 1):
-		for ev in PARTS[i]["gifts"]:
-			StoryDirector.give_now(ev)
+		_pay_part(i)
 	if all_off or p >= PARTS.size() - 1:
 		_finish(true)
 		return
@@ -323,6 +338,8 @@ func _enter_step() -> void:
 		return
 	if bool(STEPS[index].get("unlock_equipment", false)):
 		Meta.unlock_equipment()
+	if bool(STEPS[index].get("offer_armor", false)):
+		Meta.offer_free_armor()  # the Daily Deals card appears now
 
 
 func _skippable(step: Dictionary) -> bool:

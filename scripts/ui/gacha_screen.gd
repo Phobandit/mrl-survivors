@@ -320,7 +320,10 @@ func _refresh() -> void:
 	pull10.text = Loc.t("Summon x10   -   %s") % GameData.currency_text(cur, b["cost10"])
 	pull1.disabled = not Meta.can_pull(banner_id, 1)
 	pull10.disabled = not Meta.can_pull(banner_id, 10)
-	if Meta.pull_blocked(banner_id, 1) or Meta.pull_blocked(banner_id, 10):
+	if b["pool"] == "equipment" and not Meta.equipment_summons_open():
+		hint.visible = true
+		hint.text = "Locked: Equipment Banners open once Daisy's equipment tutorial is done (or skipped)."
+	elif Meta.pull_blocked(banner_id, 1) or Meta.pull_blocked(banner_id, 10):
 		hint.visible = true
 		hint.text = Loc.t("Your inventory is full (%d / %d). Salvage items in the Equipment app to make room.") % [Meta.gear.size(), GameData.EQUIP_INVENTORY_CAP] if Meta.pull_blocked(banner_id, 1) else "Not enough room for 10 items: salvage some in the Equipment app."
 

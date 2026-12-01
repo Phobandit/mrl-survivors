@@ -77,6 +77,9 @@ func _run() -> void:
 	await _shots()
 	await _standard()
 	await _trait_no_move()
+	await _block_chance()
+	await _hud_layout()
+	await _trait_milestones()
 	print("CAMP TEST RESULT: %s" % ("PASS" if failures.is_empty() else "FAIL (%d)" % failures.size()))
 	for f in failures:
 		print("  - " + f)
@@ -275,6 +278,131 @@ func _trait_no_move() -> void:
 		_check(moved < 0.5, "...without moving the hero (moved %.1f px)" % moved)
 
 
+## The weapon trait redesign (feedback 19): weapons cap at level 10 and level-ups only give
+## stats; the level-ups at player levels 6, 12 and 18 are Weapon Trait picks (one card per held
+## weapon with a tier left), and the ones between are normal.
+func _trait_milestones() -> void:
+	var w = await _start("standard", 24)
+	var p = w.player
+	_check(GameData.WEAPON_MAX_LEVEL == 10 and p.weapons.values()[0].max_level() == 10, "weapons cap at level 10")
+	var any_trait := false
+	for i in 200:
+		for o in p.get_upgrade_options(3):
+			any_trait = any_trait or o["kind"] == "trait"
+	_check(not any_trait, "normal level-ups never offer weapon traits")
+	p.xp_next = 5.0
+	var trait_levels: Array = []
+	var picked := 0
+	for lv in range(2, 14):
+		p.add_xp(p.xp_next)
+		await _frames(1)
+		if w.hud.mode != "level":
+			break
+		if w.is_trait_offer():
+			trait_levels.append(p.level)
+			var ok: bool = w.hud.level_source == "level" and w.offer.size() == p.weapons.size()
+			var wp = p.weapons[w.offer[0]["id"]]
+			var lv0: int = wp.level
+			var t0: int = wp.traits.size()
+			w.hud.option_actions[0].call()
+			await _frames(1)
+			w.hud.option_actions[0].call()
+			await _frames(1)
+			if ok and wp.traits.size() == t0 + 1 and wp.level == lv0:
+				picked += 1
+		else:
+			w.hud.option_actions[0].call()
+			await _frames(1)
+	_check(trait_levels == [6, 12] and picked == 2 and w.trait_queue.is_empty(), "levels 6 and 12 are Weapon Trait picks, taken without a weapon level (%s)" % str(trait_levels))
+	var wp0 = p.weapons.values()[0]
+	wp0.level = 10
+	var none_for_maxed := true
+	for i in 100:
+		for o in p.get_upgrade_options(3):
+			if o["kind"] == "weapon" and o["id"] == wp0.id:
+				none_for_maxed = false
+	_check(none_for_maxed, "a level-10 weapon is never offered another level")
+	get_tree().paused = false
+
+
+## HUD layout (feedback 24): the XP bar along the bottom edge with the level just above it; the
+## version and the map's name top right, above the corner minimap (Test Lab) or the kills.
+func _hud_layout() -> void:
+	for mode in ["test", "standard"]:
+		var w = await _start(mode, 23)
+		await _frames(3)
+		var h = w.hud
+		var vp: Vector2 = h.root.size
+		var bar: Rect2 = h.xp_bar.get_global_rect()
+		var lv: Rect2 = h.level_label.get_global_rect()
+		w.player.xp = w.player.xp_next * 0.5 if w.player.xp_next < 1e8 else 0.0
+		await _frames(2)
+		_check(absf(bar.end.y - vp.y) < 1.0 and bar.size.x >= vp.x - 1.0 and lv.end.y <= bar.position.y + 1.0 and lv.position.y > vp.y - 80.0,
+			"%s: XP bar along the bottom (%s), the level just above it (%s)" % [mode, bar, lv])
+		var info_ok: bool = h.version_label.text == GameData.version_text() and h.version_label.text.begins_with("v") and h.map_label.text == String(w.stage["name"])
+		var info_bottom: float = h.map_label.get_global_rect().end.y
+		var below: Rect2 = h.minimap_corner.get_global_rect() if h.minimap_corner != null else h.kills_label.get_global_rect()
+		_check(info_ok and info_bottom <= below.position.y + 1.0, "%s: version %s and map %s top right, above the %s" % [mode, h.version_label.text, h.map_label.text, "minimap" if h.minimap_corner != null else "kills"])
+		var near_bottom: bool = h.health_globe.get_global_rect().end.y <= bar.position.y + 1.0 and h.weapon_row.get_global_rect().end.y <= bar.position.y + 1.0
+		_check(near_bottom, "%s: the health globe and weapons sit above the bar" % mode)
+
+
+## Blocking is a chance (feedback 21): the Riot Shield blocks shots in its arc with
+## SHIELD_BLOCK_CHANCE, rolled once per shot; Riot Wall covers every side at that same chance;
+## the player's own Block Chance stat blocks any shot that would hit.
+func _block_chance() -> void:
+	var w = await _quiet_run(22)
+	var p = w.player
+	for id in p.weapons.keys():
+		p.remove_child(p.weapons[id])
+		p.weapons[id].queue_free()
+	p.weapons.clear()
+	p.add_weapon("riot_shield")
+	var wp = p.weapons["riot_shield"]
+	var Shot = load("res://scripts/run/enemy_bullet.gd")
+	var fire := func(from_dir: Vector2) -> void:  # one shot at the hero; waits until it is gone
+		p.invuln = 0.0
+		p.hp = p.max_hp
+		var b = Shot.new()
+		b.setup(w, p.position + from_dir * 160.0, -from_dir * 700.0, 5.0)
+		w.add_projectile(b)
+		for k in 30:
+			await get_tree().physics_frame
+			if not is_instance_valid(b) or not w.enemy_bullets.has(b):
+				break
+	# Without Riot Wall, shots from behind the shield are never blocked by it
+	wp.aim = Vector2.RIGHT
+	var before: int = wp.blocked
+	for i in 20:
+		wp.aim = Vector2.RIGHT
+		await fire.call(Vector2.LEFT)
+	_check(wp.blocked == before, "the plain shield doesn't block shots from behind (%d)" % (wp.blocked - before))
+	# Riot Wall: every side, but only about half the time (one roll per shot)
+	wp.traits.append("wall")
+	before = wp.blocked
+	var n := 120
+	for i in n:
+		await fire.call(Vector2.from_angle(randf() * TAU))
+	var rate := float(wp.blocked - before) / n
+	_check(absf(rate - GameData.SHIELD_BLOCK_CHANCE) < 0.15, "Riot Wall blocks from every side at about %d%% (%d of %d)" % [roundi(GameData.SHIELD_BLOCK_CHANCE * 100.0), wp.blocked - before, n])
+	# The player's Block Chance stat: shots that get through are blocked on its own roll
+	p.remove_child(wp)
+	wp.queue_free()
+	p.weapons.clear()
+	p.stats["block_chance"] = 1.0
+	var hp0: float = p.max_hp
+	var hurt := false
+	for i in 10:
+		await fire.call(Vector2.from_angle(randf() * TAU))
+		hurt = hurt or p.hp < hp0
+	_check(not hurt, "with 100% Block Chance no shot does damage")
+	p.stats["block_chance"] = 0.0
+	await fire.call(Vector2.UP)
+	_check(p.hp < hp0, "with none, a shot hits")
+	p._recalc()
+	_check(float(p.stats["block_chance"]) == 0.0 and GameData.MOD_LABELS.has("block_chance"), "Block Chance is a player stat (0 by default, listed with the other stats)")
+
+
 ## Guards: wake on approach, patrol inside, aggro, leash home, pack away, come back, and clear.
 func _guards() -> void:
 	var w = await _quiet_run(10)
@@ -355,7 +483,8 @@ func _awake_camp(w, sid: String):
 	return c
 
 
-## Outpost -> Supply Cache, Camp -> the elite's chest, Stronghold -> Warchief -> Camp Chest.
+## Outpost -> Supply Cache (with a free level-up), Camp -> Trait Chest (its elite drops no chest),
+## Stronghold -> Warchief -> Camp Chest.
 func _rewards() -> void:
 	var w = await _quiet_run(11)
 	w.time = 300.0
@@ -373,16 +502,45 @@ func _rewards() -> void:
 		w.player.position = caches[0].position
 		await _frames(3)
 		var got: int = w.crystals_found - before
-		_check(got >= int(GameData.CAMP_CACHE_CRYSTALS[0]) and got <= int(GameData.CAMP_CACHE_CRYSTALS[1]) + 3, "the Supply Cache pays %d crystals" % got)
-	# Camp: the elite drops the normal chest
+		var lo: int = int(GameData.CAMP_CACHE_CRYSTALS[0]) + GameData.CAMP_CACHE_BONUS
+		_check(got >= lo and got <= int(GameData.CAMP_CACHE_CRYSTALS[1]) + GameData.CAMP_CACHE_BONUS + 3, "the Supply Cache pays %d crystals" % got)
+		_check(w.hud.mode == "level" and w.hud.level_source == "" and w.pending_levelups == 1, "...and a free level-up")
+		if w.hud.mode == "level":
+			w.hud.option_actions[0].call()
+			await _frames(2)
+	# Camp: its elite drops no chest; clearing it leaves a Trait Chest
 	c = await _awake_camp(w, "medium")
 	var elite = c.guards.filter(func(e): return e.elite)[0]
 	elite.take_damage(elite.hp + 10.0, Vector2.ZERO, false)
 	await _frames(2)
-	_check(_pickups(w, "chest").size() == 1 and w.elite_kills >= 1, "the Camp's elite drops the elite chest")
-	for p in _pickups(w, "chest"):  # not now: it would open a level-up
-		w.pickups.erase(p)
-		p.queue_free()
+	_check(_pickups(w, "chest").is_empty() and w.elite_kills >= 1, "the Camp's elite drops no elite chest")
+	for k in 300:
+		for e in c.guards.duplicate():
+			if is_instance_valid(e) and not e.dead:
+				e.take_damage(e.hp + 10.0, Vector2.ZERO, false)
+		await _frames(1)
+		if c.is_cleared():
+			break
+	await _frames(2)
+	var tchests := _pickups(w, "trait_chest")
+	_check(c.is_cleared() and tchests.size() == 1, "a cleared Camp leaves a Trait Chest")
+	if tchests.size() == 1:
+		var wp = w.player.weapons.values()[0]
+		var traits_before: int = wp.traits.size()
+		var lv_before: int = wp.level
+		w.player.position = tchests[0].position
+		await _frames(3)
+		_check(w.hud.mode == "level" and w.hud.level_source == "chest" and w.is_trait_offer(), "the Trait Chest opens a Weapon Trait pick")
+		if w.hud.mode == "level":
+			var card := 0
+			for i in w.offer.size():
+				if w.offer[i]["id"] == wp.id:
+					card = i
+			w.hud.option_actions[card].call()  # the weapon...
+			await _frames(1)
+			w.hud.option_actions[0].call()  # ...then its trait
+			await _frames(2)
+		_check(wp.traits.size() == traits_before + 1 and wp.level == lv_before and w.trait_queue.is_empty() and not get_tree().paused, "...giving that weapon its next trait (no level)")
 	# Stronghold: the Warchief
 	c = await _awake_camp(w, "large")
 	var chiefs: Array = c.guards.filter(func(e): return "warchief" in e)
@@ -434,7 +592,7 @@ func _chest() -> void:
 	var before: int = w.crystals_found
 	w.open_camp_chest()
 	await _frames(2)
-	_check(w.crystals_found == before + 60 and w.pending_rewards.is_empty(), "with every camp trait owned, the chest pays 60 crystals")
+	_check(w.crystals_found == before + GameData.CHEST_FALLBACK_CRYSTALS and w.pending_rewards.is_empty(), "with every camp trait owned, the chest pays %d crystals" % GameData.CHEST_FALLBACK_CRYSTALS)
 	# Banish on a two-gun pool
 	w.player.add_weapon("shotgun")
 	w.player.add_weapon("smg")
@@ -718,17 +876,15 @@ func _shots() -> void:
 
 
 func _standard() -> void:
-	var w = await _start("standard", 9)
-	_check(w.camps == null and w.obstacles == null, "standard runs have no camps")
-	_check(w.hud.minimap == null and w.hud.minimap_corner == null, "...and no map or corner minimap")
-	await _sim(w, 2.0)
-	_check(w.guard_count == 0 and w.pickups.all(func(p): return p.kind != "camp_chest" and p.kind != "cache"), "...and nothing from them appears")
+	var w = await _start("standard", 9)  # (feedback 29: camps and the map moved into MRL-Survivors)
+	_check(w.camps != null and w.obstacles != null and w.camps.camps.size() > 0, "MRL-Survivors runs have enemy camps (%d)" % (w.camps.camps.size() if w.camps != null else 0))
+	_check(w.hud.minimap != null and w.hud.minimap_corner != null and w.hud.minimap_corner.visible, "...and the Tab map and corner minimap")
 	w.abandon_run()
 	await _frames(3)
 	var text := ""
 	for l in w.hud.find_children("*", "Label", true, false):
 		if l.is_visible_in_tree():
 			text += l.text + " | "
-	_check(not "Camps cleared" in text, "standard results have no camps line")
+	_check("Camps cleared" in text, "MRL-Survivors results have the camps line")
 	get_tree().paused = false
 	w.running = false

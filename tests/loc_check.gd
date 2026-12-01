@@ -129,6 +129,16 @@ func _walk() -> void:
 	ew.close()
 	Meta.gear = gear_before
 	Meta.equipped = worn_before
+	# Quests: each tab (a "Coming Soon!" placeholder for now)
+	for app in preload("res://scripts/ui/pc/pc_apps.gd").APPS:
+		if app["id"] == "quests":
+			main.current.open_app(app)
+	await _frames(3)
+	var qw = main.current.page.window
+	for t in ["daily", "weekly", "challenges"]:
+		qw.show_tab(t)
+		await _scan("quests (%s)" % t)
+	qw.close()
 	main.show_run_setup()
 	await _scan("run setup")
 	main.show_barracks()
@@ -175,7 +185,7 @@ func _walk() -> void:
 	await _frames()
 	var wid: String = w.player.weapons.keys()[0]
 	w.player.weapons[wid].level = 2
-	w.offer = [{"kind": "trait", "id": wid, "level": 3}]
+	w.offer = [{"kind": "trait", "id": wid, "tier": 0}]
 	w.hud.show_level_up(w.offer, true)
 	await _frames()
 	if w.hud.option_actions.size() > 0:

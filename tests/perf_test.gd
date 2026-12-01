@@ -60,10 +60,8 @@ func _ready() -> void:
 			w.player.add_weapon(wid)
 	for wn in w.player.weapons.values():
 		wn.level = GameData.WEAPON_MAX_LEVEL
-		for lv in range(3, GameData.WEAPON_MAX_LEVEL + 1, 3):
-			var ch: Array = GameData.trait_choices(wn.id, lv)
-			if not ch.is_empty():
-				wn.add_trait(ch[0]["id"])
+		for tier in GameData.trait_tiers(wn.id):
+			wn.add_trait(GameData.tier_choices(wn.id, tier)[0]["id"])
 		if idle:
 			wn.process_mode = Node.PROCESS_MODE_DISABLED
 	w.player._recalc()

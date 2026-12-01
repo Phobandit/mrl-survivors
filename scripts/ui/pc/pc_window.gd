@@ -1,9 +1,11 @@
 extends PanelContainer
-## A window on the PC desktop: a title bar (drag it to move the window) with a close button,
-## and a `content` box below for the window's own controls. Subclasses fill content in
-## _build(). Opens centered; Esc closes it (the desktop routes Esc here first).
+## A window on the PC desktop: a title bar (drag it to move the window) with minimize and close
+## buttons, and a `content` box below for the window's own controls. Subclasses fill content in
+## _build(). Opens centered; Esc closes it (the desktop routes Esc here first). Minimize hides it
+## to a taskbar button (pc_desktop.gd), keeping everything as it was.
 
 signal closed
+signal minimize_requested
 
 const UI = preload("res://scripts/ui/ui.gd")
 const ACCENT := Color("8f74e8")
@@ -12,6 +14,7 @@ var title := "Window"
 var content_margin := 20  # space around content (apps that fill the window set 0)
 var content: VBoxContainer
 var _dragging := false
+var minimize_button: Button
 
 
 func _ready() -> void:
@@ -34,6 +37,15 @@ func _ready() -> void:
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(t)
+	var mini := UI.button("—", 14, Color("4a4f6a"))
+	mini.custom_minimum_size = Vector2(32, 28)
+	mini.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	mini.tooltip_text = Loc.t("Minimize")
+	mini.focus_mode = Control.FOCUS_NONE
+	mini.pressed.connect(func(): minimize_requested.emit())
+	Tutorial.tag(mini, "window_minimize")
+	row.add_child(mini)
+	minimize_button = mini
 	var x := UI.button("X", 14, Color("8a3b3b"))
 	x.custom_minimum_size = Vector2(32, 28)
 	x.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED

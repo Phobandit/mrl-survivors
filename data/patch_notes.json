@@ -1,0 +1,47 @@
+{
+	"_help": "Patch notes, newest version first. Each build's version is project.godot's application/config/version; tools/export.ps1 refuses to export a version with no entry here, writes the entry as 'MRL-Survivors v<version> patch notes.txt' next to the exe, and names the exe 'MRL-Survivors v<version>.exe'. In the game, MRL Fanclub Bot posts every entry in Parley's MRL Fanclub > patch-notes channel (parley_store.gd). notes: short lines, {\"en\": [...], \"zh_CN\": [...]} (a missing language falls back to en).",
+	"versions": [
+		{
+			"version": "0.1.6",
+			"date": "2026-12-01",
+			"notes": {
+				"en": [
+					"The shotgun's pellets now pierce one enemy.",
+					"Enemy camps, the Tab map and the corner minimap move from the Test Lab into MRL-Survivors.",
+					"Crystal income is much lower: about 1 summon for a good push, 2 to 3 for a full run. Gold currency from the boss is now a chance.",
+					"App windows can be minimized to the taskbar.",
+					"The Royal Parlor has a shop icon.",
+					"Weapon traits reworked: weapons now level to 10 (stats only), and you pick traits at player levels 6, 12 and 18. Camps leave a Trait Chest with one more pick, and Outposts give a free level-up.",
+					"New HUD layout: the XP bar and your level are at the bottom; the version and map name sit top right.",
+					"New Quests app on the PC: Daily, Weekly and Challenges (coming soon).",
+					"Equipment Banners open after Daisy's equipment tutorial (or once you skip it).",
+					"Daisy's equipment tutorial now gives the free Body Armor; it only appears in Daily Deals when she brings you there.",
+					"Salvaging equipment now gives Scrap, a new currency, and Salvage all has a rarity filter (Up to R, SR or SSR).",
+					"Blocking is now a chance: the Riot Shield blocks 50% of shots, and Riot Wall spreads that to every side. New stat: Block Chance.",
+					"Tutorials can be turned off per user, and a new or reset user gets them again.",
+					"Shrines no longer have edge arrows: find them on the minimap.",
+					"Parley: Haven Hall is now MRL Fanclub, with a patch-notes channel and mods.",
+					"The game's version is in the exe's name."
+				],
+				"zh_CN": [
+					"霰弹枪的弹丸现在可穿透一个敌人。",
+					"敌人营地、Tab 地图和角落小地图从测试实验室搬进了 MRL-Survivors。",
+					"水晶收入大幅降低：打得不错约够一次召唤，完整通关约 2 到 3 次。首领掉落的金色货币改为几率获得。",
+					"应用窗口可以最小化到任务栏。",
+					"皇家会客厅有了商店图标。",
+					"武器特性重做：武器最高 10 级（只加属性），在玩家等级 6、12、18 时选择特性。营地会留下特性宝箱再给一次选择，前哨站会送一次免费升级。",
+					"新的界面布局：经验条和等级移到底部；版本号和地图名在右上角。",
+					"电脑上新增任务应用：每日、每周和挑战（即将推出）。",
+					"装备卡池在黛西的装备教程结束（或跳过）后开放。",
+					"黛西的装备教程现在会送出免费身甲；只有她带你去时，它才会出现在每日特惠里。",
+					"分解装备现在获得新货币废料，一键分解可按稀有度筛选（最高 R、SR 或 SSR）。",
+					"格挡现在是几率：防暴盾有 50% 几率挡下子弹，防暴墙让这个几率覆盖各个方向。新增属性：格挡几率。",
+					"教程可以按用户关闭，新用户或重置后的用户会重新看到教程。",
+					"神龛不再有屏幕边缘箭头：在小地图上找它们。",
+					"Parley：避风港大厅改名为 MRL 粉丝团，新增更新日志频道和管理员。",
+					"游戏版本号现在写在 exe 的文件名里。"
+				]
+			}
+		}
+	]
+}

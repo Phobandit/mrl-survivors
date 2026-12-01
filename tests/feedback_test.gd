@@ -93,11 +93,37 @@ func _run() -> void:
 	await _key(KEY_F5)
 	await _key(KEY_ENTER, true)
 	_check(fb.notes.size() == 2 and not fb.is_open(), "an empty note isn't saved")
+	# The side panel: this session's notes, newest first. Click one to edit it (its time and
+	# screen stay; the new note's draft is kept), Delete removes one.
+	var time0: String = fb.notes[0]["time"]
+	var screen0: String = fb.notes[0]["screen"]
+	await _key(KEY_F5)
+	fb._text.text = "Draft in progress"
+	_check(fb._list.get_child_count() == 2 and fb._list.get_child(0).text.contains("Bats") and fb._list.get_child(1).text.contains("Boot"), "the side panel lists this session's notes, newest first")
+	fb._list.get_child(1).pressed.emit()  # the first note
+	_check(fb.editing == 0 and fb._text.text == "Boot screen feels slow." and "Editing note" in fb._title.text and fb._delete_button.visible and "PC" in fb._screen_label.text,
+		"clicking one loads it for editing, with its own screen (%s)" % fb._screen_label.text)
+	fb._text.text = "Boot screen feels slow: cut it to 1 s."
+	await _key(KEY_ENTER, true)
+	_check(fb.is_open() and fb.editing == -1 and fb.notes[0]["text"] == "Boot screen feels slow: cut it to 1 s." and fb._text.text == "Draft in progress", "Save changes updates it and goes back to the draft")
+	_check(fb.notes[0]["time"] == time0 and fb.notes[0]["screen"] == screen0, "...keeping its time and screen")
+	_check(FileAccess.get_file_as_string(pending).contains("cut it to 1 s"), "the edit is in the pending file at once")
+	await _key(KEY_ENTER, true)  # the draft becomes a third note
+	_check(fb.notes.size() == 3 and not fb.is_open(), "the draft saves as a new note")
+	await _key(KEY_F5)
+	fb._list.get_child(0).pressed.emit()  # the newest: the draft
+	fb._delete_button.pressed.emit()
+	_check(fb.notes.size() == 2 and fb.is_open() and fb.editing == -1 and fb._list.get_child_count() == 2 and not fb._delete_button.visible, "Delete removes the note")
+	fb._list.get_child(0).pressed.emit()
+	await _key(KEY_ESCAPE)
+	await _key(KEY_F5)
+	_check(fb.editing == -1 and fb._text.text == "" and fb._title.text == "Feedback note", "after Esc mid-edit, F5 opens on a new note again")
+	await _key(KEY_ESCAPE)
 	# Closing the game writes them to the inbox.
 	fb.flush()
 	var text := _inbox()
 	print(text)
-	_check("Boot screen feels slow." in text and "Bats are too fast" in text, "closing writes every note to inbox.md")
+	_check("Boot screen feels slow: cut it to 1 s." in text and "Bats are too fast" in text and not "Draft in progress" in text, "closing writes every note to inbox.md, as edited (the deleted one isn't there)")
 	_check(text.count("Screen: ") == 2 and "Run - MRL-Survivors" in text, "each with its screen")
 	_check(not FileAccess.file_exists(pending), "the pending file is cleared")
 	# A crash: notes left in the pending file reach the inbox on the next launch.

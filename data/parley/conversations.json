@@ -3,10 +3,10 @@
 	"servers": [
 		{
 			"id": "haven_hall",
-			"name": {"en": "Haven Hall", "zh_CN": "避风港大厅"},
+			"name": {"en": "MRL Fanclub", "zh_CN": "MRL 粉丝团"},
 			"icon": "",
 			"color": "#c0733a",
-			"members": ["solenne", "brakka", "wren", "mirela", "player", "nyx", "kairo", "grimm", "pip"],
+			"members": ["fanclub_bot", "abby", "daisy", "yukiko", "solenne", "brakka", "wren", "mirela", "player", "nyx", "kairo", "grimm", "pip"],
 			"categories": [
 				{
 					"name": {"en": "Information", "zh_CN": "信息"},
@@ -17,7 +17,8 @@
 							"messages": [
 								{"author": "solenne", "time": "2026-11-27T10:00", "text": {"en": "The Workshop now builds tools for the road. Every one comes back fully charged after a run. Ask at the forge.", "zh_CN": "工坊现在可以打造出征用的工具了。每次出征归来，工具都会重新充满。详情请到熔炉询问。"}}
 							]
-						}
+						},
+						{"id": "patch_notes", "name": {"en": "patch-notes", "zh_CN": "更新日志"}, "messages": []}
 					]
 				},
 				{

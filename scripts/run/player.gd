@@ -105,6 +105,7 @@ func _recalc(initial: bool = false) -> void:
 		"dodge_cd": maxf(GameData.EQUIP_DODGE_MIN, GameData.DODGE_COOLDOWN * (1.0 + float(m.get("dodge_cd_pct", 0.0)))),
 		"dodge_dist": GameData.DODGE_DISTANCE * maxf(0.3, 1.0 + float(m.get("dodge_dist_pct", 0.0))),
 		"damage_reduction": clampf(float(m.get("damage_reduction", 0.0)), 0.0, GameData.DAMAGE_REDUCTION_CAP),
+		"block_chance": clampf(float(m.get("block_chance", 0.0)), 0.0, GameData.BLOCK_CHANCE_CAP),
 		"stun": maxf(0.0, 1.0 + float(m.get("stun_pct", 0.0))),          # x every stun you cause
 		"powerup": maxf(0.1, 1.0 + float(m.get("powerup_pct", 0.0))),     # x timed power-up duration
 		# Ring stats: only weapons that fire projectiles use these (Weapon.is_projectile)
@@ -248,6 +249,18 @@ func chill_mult() -> float:
 	return 1.0 - chill_amount if chill_t > 0.0 else 1.0
 
 
+## Block Chance: an enemy shot about to hit is blocked (no damage) on a successful roll.
+func roll_block() -> bool:
+	return float(stats.get("block_chance", 0.0)) > 0.0 and randf() < float(stats["block_chance"])
+
+
+## The "Blocked" pop over the hero.
+func show_block(at: Vector2) -> void:
+	Sfx.play("block")
+	world.spawn_effect("ring", at, Color("8fb0d8"), 12.0, 0.18)
+	world.spawn_effect("text", position + Vector2(0, -30), Color("cfe0ff"), 0.0, 0.5, "Blocked", 14)
+
+
 func take_damage(amount: float) -> void:
 	if dead or invuln > 0.0 or dodge_t > 0.0 or world.boss_defeated:
 		return
@@ -292,6 +305,8 @@ func add_xp(amount: float) -> void:
 		xp -= xp_next
 		level += 1
 		xp_next = 5.0 + (level - 1) * 9.0 + maxi(0, level - 20) * 6.0
+		if level in GameData.TRAIT_MILESTONES:
+			world.queue_trait_pick("level")  # this level-up is a Weapon Trait pick
 		world.request_level_up()
 
 
@@ -350,12 +365,21 @@ func _candidate_options() -> Array:
 	for wid in weapons:
 		var w = weapons[wid]
 		if w.level < w.max_level():
-			var next: int = w.level + 1
-			# Every 3rd level is a trait level: offered as a "Weapon Trait" that opens a choice.
-			opts.append({"kind": "trait" if GameData.is_trait_level(next) else "weapon", "id": wid, "level": next})
+			opts.append({"kind": "weapon", "id": wid, "level": w.level + 1})  # (levels are all stats)
 	for wid in GameData.WEAPONS:
 		if not weapons.has(wid) and has_slot_for(wid) and not banished.has("weapon:" + wid):
 			opts.append({"kind": "weapon", "id": wid, "level": 1})
+	return opts
+
+
+## A Weapon Trait pick (a TRAIT_MILESTONES level-up or a Trait Chest): one card per held weapon
+## with a trait tier left, for its next tier ({"kind": "trait", "id", "tier"}). [] if none has.
+func get_trait_options() -> Array:
+	var opts: Array = []
+	for wid in weapons:
+		var tier: int = weapons[wid].traits.size()
+		if tier < GameData.trait_tiers(wid):
+			opts.append({"kind": "trait", "id": wid, "tier": tier})
 	return opts
 
 
@@ -439,8 +463,6 @@ func echo_check(o: Dictionary) -> Array:
 			var after := int(o["level"]) + 1
 			if after > GameData.WEAPON_MAX_LEVEL:
 				return [false, Loc.t("This weapon reaches its level cap (%d) with this pick.") % GameData.WEAPON_MAX_LEVEL]
-			if GameData.is_trait_level(after):
-				return [false, Loc.t("The level after this one is a trait fork, which needs its own choice.")]
 			return [true, Loc.t("Echo: %s gains two levels (to %d).") % [GameData.WEAPONS[o["id"]]["name"], after]]
 		"generic":
 			return [true, Loc.t("Echo: take %s twice.") % GameData.GENERIC_TRAITS[o["id"]]["name"]]
@@ -454,9 +476,11 @@ func apply_upgrade(o: Dictionary) -> void:
 				weapons[o["id"]].level_up()
 			else:
 				add_weapon(o["id"])
-			if o.has("trait"):
-				weapons[o["id"]].add_trait(o["trait"])
 			_recalc()  # some weapons grant stats (Riot Shield armor)
+		"add_trait":  # a Weapon Trait pick: the trait only, no level
+			if weapons.has(o["id"]):
+				weapons[o["id"]].add_trait(o["trait"])
+				_recalc()
 		"generic":
 			GameData.add_mods(generic_mods, GameData.GENERIC_TRAITS[o["id"]]["tiers"][o["tier"]])
 			generic_taken[o["id"]] = int(generic_taken.get(o["id"], 0)) + 1
@@ -467,7 +491,7 @@ func apply_upgrade(o: Dictionary) -> void:
 		"heal":
 			heal(max_hp * 0.3)
 		"crystals":
-			world.crystals_found += 15
+			world.crystals_found += GameData.CRYSTAL_CARD
 
 
 # --- Drawing ---------------------------------------------------------------------

@@ -49,3 +49,85 @@ Notes written in-game with F5 (scripts/dev/feedback_notes.gd), newest session la
 - [02:37:18] The defeated menu should have an exit to desktop button below back to start run.
   Screen: Run - Test Lab, Moonlit Meadow, 02:19, level 9 - results screen - language en
   Screenshot: shots/2026-12-01_023718.png
+
+## Session 2026-12-01 05:18:47
+
+- [04:08:05] The equipment summons tab in the royal parlor app shouldn't let players buy any banners and have a "Coming Soon!" type of notice.
+  
+  I also noticed that I started with 900 crystals on a fresh save. It should be zero crystals.
+  Screen: PC - desktop - window: Royal Parlor - language en
+  Screenshot: shots/2026-12-01_040805.png
+- [04:09:53] The free body armor on the Daily Deals tab of the Royal Parlor app shouldn't show up until the player is brought to this tab through the equipment tutorial.
+  Screen: PC - desktop - window: Royal Parlor - language en
+  Screenshot: shots/2026-12-01_040953.png
+- [04:12:47] On the feedback menu, I want a side panel that shows feedback notes from this session so that I can make edits to previous notes.
+  Screen: PC - desktop - language en
+  Screenshot: shots/2026-12-01_041247.png
+- [04:15:52] I need a Quests app to generate quests for the player to work towards for rewards. It should be a gacha style quest menu with Daily, Weekly, and Challenges. It will be a feature for the future, so don't generate any quests for the time being and just leave the quest lists as a "Coming Soon!" message.
+  Screen: PC - desktop - language en
+  Screenshot: shots/2026-12-01_041552.png
+- [04:19:47] I think the player encounters too many weapon traits while leveling up and think a redesign needs to occur where weapon traits are gated by the player's level during a run. With a change like this, it's possible that the player runs into way less weapon traits throughout a run so it may be best to offload some of the weapon leveling to side content such as enemy camps, medium camp reward going to small camps and medium camps getting weapon trait chests. We also may need to bring down the max weapon level to level 10 rather than 15.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 00:19, level 3 - level-up menu open - language en
+  Screenshot: shots/2026-12-01_041947.png
+- [04:48:29] I want to create a text file that gets generated before exporting the exe that very briefly summarizes changes since the last export of the exe. Export should also append a version number to the name of the exe file, example being "MRL-Survivors v0.1.6" (the last build that I uploaded to github was v0.1.5, which would make the next build after this note v.0.1.6). This summary should be listed in a new channel called "patch-notes" of the Haven Hall server in the chat app, lead by the current version number and posted by a an npc named "MRL Fanclub Bot". The server should also be renamed to "MRL Fanclub".
+  
+  I also need to tag specific npcs as "Mod" for the chat app. Npcs that are tagged as a mod should appear in the user list in a category called "Mod", above the "Online" category, which is above "Offline". The color pink should be given to any npc that has the mod tag and not used as a color for npcs without the mod tag.
+  Screen: PC - desktop - window: Parley - language en
+  Screenshot: shots/2026-12-01_044829.png
+- [04:58:14] The Riot Wall trait on the shield is too powerful. Having the ability to block projectiles from every direction is the main issue with block being guaranteed rather than being a chance, which blocking should be a chance anyways. Add a block chance stat to the player and make a note that we need to figure out where we can grant the player access to more block chance, like equipment or toys or even weapon traits that include some form of blocking.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 03:52, level 18 - weapon trait choice open - language en
+  Screenshot: shots/2026-12-01_045814.png
+- [05:11:56] On teh equipment menu, there should be a filter button to the left of the salvage all button that allows us to change the rarity of equipment that salvage all will recycle. Setting the salvage filter should salvage unlocked equipment of that rarity and below. Instead of having equipment salvage into crystals, create a new placeholder currency for it which we will figure out how to spend later.
+  Screen: PC - desktop - window: Equipment - language en
+  Screenshot: shots/2026-12-01_051156.png
+- [05:13:25] Remove the directional markers for shrines but leave them on the minimap and overlay map.
+  Screen: Run - Test Lab, Moonlit Meadow, 00:19, level 3 - level-up menu open - language en
+  Screenshot: shots/2026-12-01_051325.png
+- [05:15:51] Move the experience bar to the bottom of the screen along with the player level. Above the minimap, display the version number of the current build and the name of the map beneath it.
+  Screen: Run - Test Lab, Moonlit Meadow, 00:55, level 5 - language en
+  Screenshot: shots/2026-12-01_051551.png
+- [05:18:33] I fgured out the bug from one of the earlier entries of this session in regards to tutorials. When resetting your save data, if skip all tutorials was enabled, it stays enabled. This should also reset and be a per user toggle.
+  Screen: PC - desktop - language en
+  Screenshot: shots/2026-12-01_051833.png
+
+## Session 2026-12-01 08:58:21
+
+- [08:29:46] We've implemented the changes to how weapons level up incorrectly. Remind me to elaborate further so I can take the time to properly write out the system in mind.
+  Screen: Run - Test Lab, Moonlit Meadow, 00:05, level 3 - level-up menu open - tutorial step eq_wait - language en
+  Screenshot: shots/2026-12-01_082946.png
+- [08:30:59] The shotgun should inherently have 1 pierce as a baseline.
+  Screen: Run - Test Lab, Moonlit Meadow, 00:39, level 5 - at a Outpost (cleared) - tutorial step eq_wait - language en
+  Screenshot: shots/2026-12-01_083059.png
+- [08:34:44] Give the royal parlor app a shop icon.
+  Screen: PC - desktop - window: Royal Parlor - tutorial step eq_wait - language en
+  Screenshot: shots/2026-12-01_083444.png
+- [08:35:39] Push the changes from test lab into mrl-survivors.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 00:10, level 2 - tutorial step eq_wait - language en
+  Screenshot: shots/2026-12-01_083539.png
+- [08:42:26] Apps that don't have gameplay modes should have a minimize button similar to a windows pc application.
+  Screen: PC - desktop - window: Royal Parlor - language en
+  Screenshot: shots/2026-12-01_084226.png
+- [08:51:24] The equipment banners should unlock after the player finishes/skips the initial equipment tutorial.
+  Screen: PC - desktop - window: Royal Parlor - language en
+  Screenshot: shots/2026-12-01_085124.png
+- [08:56:09] The crystal economy feels very incorrect and I believe the income of crystals should be reduced substantially. A good push into a run should only net potentially 1 pull while a full run should net 2 to 3 pulls with a chance at getting a currency to pull a higher tier banner.
+  Screen: PC - desktop - window: Royal Parlor - language en
+  Screenshot: shots/2026-12-01_085609.png
+
+## Session 2026-12-01 09:24:06
+
+- [09:20:04] The minimized app display on the taskbar should be the app icon rather than the app name.
+  Screen: PC - desktop - language en
+  Screenshot: shots/2026-12-01_092004.png
+- [09:21:55] The quests app doesn't need to display your currency.
+  Screen: PC - desktop - window: Quests - language en
+  Screenshot: shots/2026-12-01_092155.png
+- [09:23:40] I want to delete the old Haven stuff but we need to check the old Haven menu to see if there's any systems we need to bring into the new desktop theme format.
+  Screen: PC - desktop - language en
+  Screenshot: shots/2026-12-01_092340.png
+
+## Session 2026-12-01 13:03:36
+
+- [12:52:24] Medium sized camps feel too easy, even for a low level player.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 00:47, level 4 - tutorial step eq_wait - language en
+  Screenshot: shots/2026-12-01_125224.png

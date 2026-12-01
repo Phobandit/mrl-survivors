@@ -4,15 +4,56 @@ Changes requested through in-game feedback notes (F5 in a debug build: `scripts/
 The game appends raw notes to `inbox.md` when it closes, with the screen each was written on and a screenshot in `shots/`.
 Claude reads the inbox, turns each note into an item here and marks it done once it is built.
 
-Inbox processed up to: session 2026-12-01 02:37:24.
+Inbox processed up to: session 2026-12-01 08:58:21.
 Numbers are stable ids: an item keeps its number when it moves to Done.
 
 ## Open
 
-(nothing open)
+26. **Weapon levelling: the redesign isn't what you had in mind (reminder)** (2026-12-01 08:29, `shots/2026-12-01_082946.png`)
+   You'll write out the intended system properly; until then item 19's build stands. **Remind the user to elaborate** before touching weapon levels or traits again.
 
 ## Done
 
+32. **Crystal economy: much less income** (2026-12-01 08:56, `shots/2026-12-01_085609.png`). Done 2026-12-01 (first pass; needs a sim to confirm).
+   Every source is cut and gathered in one block at the top of `game_data.gd`: run reward = minutes x 7 (was 12) + kills x 0.015 (was 0.08) + pickups + 75 on a win (was 200); elite chest 5 (was 20); kill drops 1-2; urns 1-3; Clusters 4-8; Supply Cache 8-11; Warchief 10 (was 30); boss 12 (was 36); empty chests 20 (was 60); the Crystal Cache card 5. Higher-tier currency is a chance now: each gold currency on a win drops 35% of the time (was certain), elite chests drop a silver one 20% (was 35%). Measured: a bot death at 3:16 with 1,435 kills pays 71 crystals (was ~150-180). A full-run number needs a balance-sim pass (not run, per your rule).
+29. **Bring the Test Lab changes into MRL-Survivors** (2026-12-01 08:35, `shots/2026-12-01_083539.png`). Done 2026-12-01.
+   MRL-Survivors runs now have everything the Test Lab was trying: enemy camps (Outposts, Camps, Strongholds, their rewards, Trait Chests, camp traits), the Tab map and corner minimap with fog, no shrine edge arrows, and the Camps cleared results line. Both modes have `"camps"` and `"minimap"` on; the Test Lab's description says nothing new is being tested. The F12 camp tools work in both. Checked in `tests/camp_test.gd`; smoke, event and tutorial tests pass.
+30. **Minimize button for PC apps without a gameplay mode** (2026-12-01 08:42, `shots/2026-12-01_084226.png`). Done 2026-12-01.
+   Every app window (Royal Parlor, Parley, Collection, Equipment, Quests, Settings) has a minimize button beside X. A minimized window hides to a taskbar button and keeps its state. Opening another app now minimizes the one on screen instead of closing it; a taskbar button shows its window (or minimizes the shown one); an app's icon brings back its open window. Code: `pc_window.gd`, `pc_desktop.gd`; checked in `tests/equipment_test.tscn`; screenshot `pc parlor_shop tasks`.
+31. **Equipment Banners unlock once the equipment tutorial is finished or skipped** (2026-12-01 08:51, `shots/2026-12-01_085124.png`). Done 2026-12-01.
+   Replaces item 15's "Coming Soon!": summons open when Daisy's part is done or skipped (tutorials off counts too; `Meta.equipment_summons_open`). Before that the tab says why they're locked. Daisy's message and hints now say the banners open when she's done; the last tutorial hint says they're open.
+28. **Royal Parlor desktop app: a shop icon** (2026-12-01 08:34, `shots/2026-12-01_083444.png`). Done 2026-12-01.
+   A drawn storefront: striped pink awning, lit shop window, door and a gold crown sign, on the purple tile (`pc_icon.gd` "shop" glyph).
+27. **Shotgun: 1 pierce as a baseline** (2026-12-01 08:30, `shots/2026-12-01_083059.png`). Done 2026-12-01.
+   Each pellet now passes through one enemy from level 1 (its pierce step later adds a second). The Armory now shows pierce as enemies passed through, so the shotgun reads "1 pierce" and guns whose shots stop at the first enemy show none; the description says so too.
+19. **Weapon trait redesign** (2026-12-01 04:19, `shots/2026-12-01_041947.png`). Done 2026-12-01.
+   - Weapons cap at level 10 and every level is stats (the same 9 steps, so level 10 = the old 15). Level-up cards never offer traits.
+   - Weapon Trait picks: the level-ups at player levels 6, 12 and 18 (`GameData.TRAIT_MILESTONES`) show "WEAPON TRAIT!" with a card per weapon ("TRAIT TIER n / 5"); pick the weapon, then one of its next tier's three traits. A trait adds no level. Tiers stay 5 per weapon, taken in order.
+   - Camps (Test Lab): an Outpost's Supply Cache now also gives +20 crystals and a free level-up (the old Camp elite chest). A Camp's elite drops no chest; a cleared Camp leaves a **Trait Chest** (one more Weapon Trait pick). Strongholds unchanged.
+   - Same rules in both modes (your "build it as proposed"); since item 29 both modes have camps and Trait Chests. Generic trait chance unchanged at 35%. No balance sims run.
+   - Checked in `tests/camp_test.gd` (milestones, Trait Chest, Supply Cache level-up, no elite chest), smoke (all tiers on every weapon in traits mode), event, tutorial and loc tests. Screenshot pages: `levelup milestone`, `trait`, `camp_loot`.
+24. **HUD layout: XP bar and level at the bottom; version and map name above the minimap** (2026-12-01 05:15, `shots/2026-12-01_051551.png`). Done 2026-12-01.
+   The XP bar now runs along the bottom edge (with a thin rim so it reads on dark ground), with the level just above its left end, beside the health globe; the globe, weapons and dodge meter moved up to clear it. Top right: the version ("v0.1.6", from project.godot) with the map's name under it, then the corner minimap (Test Lab) or the kills. Edge arrows keep below these labels. Checked in `tests/camp_test.gd` (both modes).
+20. **Versioned exports with patch notes; Parley changes** (2026-12-01 04:48, `shots/2026-12-01_044829.png`). Done 2026-12-01.
+   - The version lives in project.godot (`application/config/version`, now 0.1.6). Each version's changes go in `data/patch_notes.json` (English and Chinese). `tools/export.ps1` refuses to export without that entry, writes `MRL-Survivors v0.1.6 patch notes.txt` and exports `MRL-Survivors v0.1.6.exe` into build/windows/ (`-NotesOnly` writes just the notes). Not run for real yet: nothing was exported.
+   - Parley: Haven Hall is now MRL Fanclub, with a #patch-notes channel where MRL Fanclub Bot posts each version's notes (led by the version number).
+   - Mods (your pick): MRL Fanclub Bot, Abby, Daisy and Yukiko, listed under Mod above Online and always pink. Lumi and Kairo got non-pink colors in Parley. Checked in the smoke test (PC MENU line).
+21. **Riot Wall too strong; add a block chance stat** (2026-12-01 04:58, `shots/2026-12-01_045814.png`). Done 2026-12-01.
+   Blocking is now always a chance. The Riot Shield blocks each shot reaching its arc 50% of the time (`GameData.SHIELD_BLOCK_CHANCE`, rolled once per shot), and Riot Wall widens that arc to every side instead of making blocks certain. New player stat **Block Chance** (`block_chance`, capped at 75%): any enemy shot about to hit is blocked outright ("Blocked" pops up). Nothing grants it yet. **Design note** (also in the GDD's open questions): decide where it comes from: an equipment affix, toys, or blocking weapon traits. The Phalanx's orbiting shields still stop what they touch. Checked in `tests/camp_test.gd` (behind the plain shield 0 blocks; Riot Wall about 50% from all sides; 100% Block Chance takes no damage).
+17. **F5 feedback box: a side panel listing this session's notes, editable** (2026-12-01 04:12, `shots/2026-12-01_041247.png`). Done 2026-12-01.
+   The box is wider, with a "This session" list on the left (newest first: time, first line, screen). Click a note to edit it: its time, screen and screenshot stay, Save changes (Ctrl+Enter) updates it, Delete note removes it and its screenshot, and + New note goes back to the note you were writing (its draft is kept). Edits are in the crash-safe pending file at once and reach the inbox as edited. Code: `scripts/dev/feedback_notes.gd`; checked in `tests/feedback_test.tscn`; screenshot page `feedback panel [edit]`.
+18. **Quests app (placeholder)** (2026-12-01 04:15, `shots/2026-12-01_041552.png`). Done 2026-12-01.
+   A new Quests desktop app (parchment-scroll icon, after Equipment) styled like the Royal Parlor: Daily, Weekly and Challenges tabs on the left, each page with an Activity track at 0 with shut reward chests and a "Coming Soon!" card where the quest list will go. No quests are generated. Code: `scripts/ui/pc/quests/quests_window.gd` (fill its `TABS` when quests are designed); screenshot page `quests [weekly|challenges]`.
+22. **Equipment: salvage rarity filter and a new salvage currency** (2026-12-01 05:11, `shots/2026-12-01_051156.png`). Done 2026-12-01.
+   A filter left of Salvage all (Up to R / Up to SR / Up to SSR, saved per user) picks what it takes: every unlocked, unworn item of that rarity and below; the button shows how many items and how much it gives. Salvage now gives **Scrap**, a placeholder currency (10 / 30 / 100 by rarity, `GameData.SALVAGE_CURRENCY`; rename it there), shown with its own icon next to the item count. Nothing spends Scrap yet. Checked in `tests/equipment_test.tscn` and the smoke test.
+25. **"Tutorials off" is per user and resets with the save** (2026-12-01 05:18, `shots/2026-12-01_051833.png`). Done 2026-12-01.
+   Moved from settings.json into each user's save ("tutorials_off"), so a deleted or new user gets the tutorials again. The Esc prompt's "Turn off all tutorials" and the Settings checkbox now apply to the logged-in user only. Your old PC-wide value is no longer read.
+23. **Remove the shrines' edge arrows** (2026-12-01 05:13, `shots/2026-12-01_051325.png`). Done 2026-12-01.
+   Gone in modes with the minimap (Test Lab): shrines are found on the corner minimap and the Tab map. The standard mode has no map yet, so its shrine arrows stay for now.
+16. **Free Body Armor hidden until the equipment tutorial brings the player there** (2026-12-01 04:09, `shots/2026-12-01_040953.png`). Done 2026-12-01.
+   The card is absent from Daily Deals until Daisy's Shop step offers it (then it stays, as Claimed after). Skipping Daisy's part, or turning tutorials off, gives the armor straight into the inventory instead, like Abby's skipped crystals (it is offered in Daily Deals if the inventory is full).
+15. **Equipment Summons: no buying yet, "Coming Soon!" notice; fresh saves start with 0 crystals** (2026-12-01 04:08, `shots/2026-12-01_040805.png`). Done 2026-12-01.
+   Equipment Banners stay listed but can't be summoned on: the buttons are disabled with a "Coming Soon!" notice (also on Haven's summon screen). One switch reopens them: `GameData.equipment_summons_open`. Daisy's messages and hints now say the banners are coming soon. The 900 crystals came from the PC-wide tutorials-off setting (item 25): a reset user now starts with tutorials on and 0 crystals.
 14. **"Exit to desktop" on the run results screen** (2026-12-01 02:37, Test Lab results, `shots/2026-12-01_023718.png`). Done 2026-12-01.
    The results panel (victory, defeat or Abandon Run; both modes) has an "Exit to Desktop" button below Back to Start Run that closes MRL-Survivors straight to the PC desktop. The tutorial's "go back to the desktop" steps (Yukiko's and Daisy's) now highlight it on the results screen, and their hints no longer name Exit Program. Code: `hud.gd` show_end; checked in `tests/tutorial_test.tscn`.
 

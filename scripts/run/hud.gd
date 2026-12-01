@@ -18,6 +18,10 @@ var world
 var root: Control
 var xp_bar: ProgressBar
 var level_label: Label
+var version_label: Label   # top right: "v0.1.6"
+var map_label: Label       # ...and the map's name under it
+const XP_BAR_H := 14.0     # the XP bar along the bottom edge
+const INFO_H := 44.0       # the version and map name's height (top right)
 var time_label: Label
 var kills_label: Label
 var crystal_label: Label
@@ -68,18 +72,40 @@ func setup(w) -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 
+	# XP bar along the bottom edge with the level on it (feedback 2026-12-01: moved from the top)
 	xp_bar = ProgressBar.new()
 	xp_bar.show_percentage = false
-	xp_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	xp_bar.offset_bottom = 14
-	xp_bar.add_theme_stylebox_override("background", UI.style(Color(0, 0, 0, 0.65), Color(0, 0, 0, 0), 0, 0, 0.0))
+	xp_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	xp_bar.offset_top = -XP_BAR_H
+	var xp_bg := UI.style(Color(0.04, 0.05, 0.09, 0.9), Color(0.55, 0.7, 1.0, 0.55), 0, 0, 0.0)
+	xp_bg.border_width_top = 1  # a thin rim so the bar reads against dark ground
+	xp_bar.add_theme_stylebox_override("background", xp_bg)
 	xp_bar.add_theme_stylebox_override("fill", UI.style(Color("4fa8ff"), Color(0, 0, 0, 0), 0, 0, 0.0))
 	xp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(xp_bar)
 
-	level_label = UI.label("", 22, UI.GOLD, HORIZONTAL_ALIGNMENT_LEFT, 5)
-	level_label.position = Vector2(14, 20)
+	level_label = UI.label("", 20, UI.GOLD, HORIZONTAL_ALIGNMENT_LEFT, 5)  # just above the bar, right of the health globe
+	level_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	level_label.offset_left = 136
+	level_label.offset_right = 260
+	level_label.offset_top = -XP_BAR_H - 30.0
+	level_label.offset_bottom = -XP_BAR_H - 2.0
+	level_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	root.add_child(level_label)
+
+	# Top right: the build's version and the map's name (above the corner minimap in Test Lab)
+	var info := UI.vbox(0)
+	info.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	info.offset_left = -260
+	info.offset_right = -14
+	info.offset_top = 6
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(info)
+	version_label = UI.label(GameData.version_text(), 12, Color(0.75, 0.78, 0.9, 0.85), HORIZONTAL_ALIGNMENT_RIGHT, 4)
+	version_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	info.add_child(version_label)
+	map_label = UI.label(String(world.stage.get("name", "")), 16, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 5)
+	info.add_child(map_label)
 
 	time_label = UI.label("", 30, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 6)
 	time_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
@@ -93,7 +119,7 @@ func setup(w) -> void:
 	right.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	right.offset_left = -260
 	right.offset_right = -14
-	right.offset_top = 20
+	right.offset_top = INFO_H + 6.0  # under the version and map name
 	right.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(right)
 	kills_label = UI.label("", 18, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 5)
@@ -121,13 +147,13 @@ func setup(w) -> void:
 		minimap_corner.corner = true
 		minimap_corner.source = minimap
 		root.add_child(minimap_corner)
-		right.offset_top = Minimap.CORNER_MARGIN + 8.0 + Minimap.CORNER_SIZE + 8.0
+		right.offset_top = Minimap.CORNER_TOP + Minimap.CORNER_SIZE + 8.0
 
 	# Weapons, bottom-right: one icon per slot (empty slots dimmed), level in the corner
 	var wbox := UI.vbox(2)
 	wbox.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	wbox.offset_right = -12
-	wbox.offset_bottom = -12
+	wbox.offset_bottom = -12 - XP_BAR_H
 	wbox.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	wbox.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	wbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -142,7 +168,7 @@ func setup(w) -> void:
 	var hcol := UI.vbox(0)
 	hcol.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	hcol.offset_left = 10
-	hcol.offset_bottom = -8
+	hcol.offset_bottom = -8 - XP_BAR_H
 	hcol.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	hcol.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(hcol)
@@ -159,6 +185,8 @@ func setup(w) -> void:
 	trait_box = UI.vbox(6)
 	trait_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
 	trait_box.offset_left = 12
+	trait_box.offset_top = -30.0  # centred a little high: a long list stays clear of the health globe
+	trait_box.offset_bottom = -30.0
 	trait_box.grow_vertical = Control.GROW_DIRECTION_BOTH
 	trait_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(trait_box)
@@ -169,8 +197,8 @@ func setup(w) -> void:
 	dodge.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	dodge.offset_left = -38
 	dodge.offset_right = 38
-	dodge.offset_top = -102
-	dodge.offset_bottom = -10
+	dodge.offset_top = -102 - XP_BAR_H
+	dodge.offset_bottom = -10 - XP_BAR_H
 	root.add_child(dodge)
 
 	banner = UI.label("", 28, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 6)
@@ -305,8 +333,8 @@ func _build_event_panel(site) -> void:
 	event_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	event_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	if minimap_corner != null:  # the kills, crystals and buffs now sit lower, under the corner map
-		event_panel.offset_top += 90.0
-		event_panel.offset_bottom += 90.0
+		event_panel.offset_top += 120.0
+		event_panel.offset_bottom += 120.0
 	event_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	event_panel.set_meta("state", site.state)
 	root.add_child(event_panel)
@@ -402,12 +430,8 @@ func _weapon_tooltip(icon) -> Array:
 		for t in w.camp_traits:
 			cpn.append(GameData.find_camp_trait(wid, t)["name"])
 		rows.append(["Camp traits", ", ".join(cpn)])
-	var next_trait := 0
-	for lv in range(w.level + 1, w.max_level() + 1):
-		if GameData.is_trait_level(lv):
-			next_trait = lv
-			break
-	rows.append(["Next trait", Loc.t("At level %d") % next_trait if next_trait > 0 else Loc.t("All taken")])
+	var tiers := GameData.trait_tiers(wid)
+	rows.append(["Trait tiers", Loc.t("%d / %d taken") % [w.traits.size(), tiers] if w.traits.size() < tiers else Loc.t("All taken")])
 	rows.append(["This run", Loc.t("%d kills, %s damage") % [w.run_kills, _short_num(w.run_damage)]])
 	rows.append(["Best hit", _short_num(w.run_best_hit)])
 	var sub := Loc.t("%s weapon   -   Level %d / %d%s") % ["Melee" if GameData.is_melee(wid) else "Ranged", w.level, w.max_level(), Loc.t("  (max)") if w.level >= w.max_level() else ""]
@@ -675,13 +699,22 @@ func _close_modal() -> void:
 
 
 ## quiet = redrawn after a Reroll or Banish (no level-up sound, no confirm grace reset).
-func show_level_up(options: Array, quiet: bool = false) -> void:
+## trait_source = this is a Weapon Trait pick: "level" (a TRAIT_MILESTONES level) or "chest" (a
+## Trait Chest); "" for a normal level-up.
+func show_level_up(options: Array, quiet: bool = false, trait_source: String = "") -> void:
 	var from_trait := mode == "trait"  # coming back from the trait screen isn't a new level
+	if not from_trait:
+		level_source = trait_source
 	var v := _open_modal(0.5)
 	if not from_trait and not quiet:
 		Sfx.play("level_up")
 	mode = "level"
-	v.add_child(UI.label("LEVEL UP!", 40, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 4))
+	if level_source != "":
+		v.add_child(UI.label("WEAPON TRAIT!", 40, GameData.TRAIT_CHEST_COLOR, HORIZONTAL_ALIGNMENT_CENTER, 4))
+		var why := Loc.t("Level %d: pick a weapon to get its next trait.") % world.player.level if level_source == "level" else Loc.t("Trait Chest: pick a weapon to get its next trait.")
+		v.add_child(UI.label(why, 17, Color(0.9, 0.92, 0.98), HORIZONTAL_ALIGNMENT_CENTER))
+	else:
+		v.add_child(UI.label("LEVEL UP!", 40, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 4))
 	var hint := Loc.t("Choose an upgrade   (keys 1-%d)") % options.size()
 	if world.consumable_left("banish") > 0:
 		hint += Loc.t("      Shift+N: Banish")
@@ -715,6 +748,7 @@ func show_level_up(options: Array, quiet: bool = false) -> void:
 var card_banish: Array = []  # index -> Callable (or null when disabled), for Shift+N
 var card_echo: Array = []    # index -> Callable (or null), for Ctrl+N
 var reroll_action = null     # Callable, or null when Reroll can't be used
+var level_source := ""       # the level-up menu on screen is a Weapon Trait pick: "level" or "chest"
 
 
 func _consumable_button(id: String, text: String, ok_reason: Array, action: Callable, size: Vector2) -> Button:
@@ -841,11 +875,11 @@ func _describe_option(o: Dictionary) -> Array:
 			return [w["name"], Loc.t("LEVEL %d") % lv, GameData.describe_step(o["id"], GameData.step_for_level(o["id"], lv)), Color("3a6fd8")]
 		"trait":
 			var tw: Dictionary = GameData.WEAPONS[o["id"]]
-			var choices: Array = GameData.trait_choices(o["id"], o["level"])
+			var choices: Array = GameData.tier_choices(o["id"], o["tier"])
 			var names: PackedStringArray = []
 			for c in choices:
 				names.append(c["name"])
-			return [tw["name"], Loc.t("WEAPON TRAIT  -  LV %d") % o["level"], Loc.t("Choose:  %s") % ",  ".join(names), Color("c08a2b")]
+			return [tw["name"], Loc.t("TRAIT TIER %d / %d") % [int(o["tier"]) + 1, GameData.trait_tiers(o["id"])], Loc.t("Choose:  %s") % ",  ".join(names), Color("c08a2b")]
 		"generic":
 			var g: Dictionary = GameData.GENERIC_TRAITS[o["id"]]
 			var tier: int = o["tier"]
@@ -869,11 +903,11 @@ func show_trait_choice(o: Dictionary, all_options: Array) -> void:
 	var v := _open_modal(0.55)
 	mode = "trait"
 	var wid: String = o["id"]
-	var lv: int = o["level"]
+	var tier: int = o["tier"]
 	var w: Dictionary = GameData.WEAPONS[wid]
 	v.add_child(UI.label("WEAPON TRAIT", 40, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 4))
-	var choices: Array = GameData.trait_choices(wid, lv)
-	v.add_child(UI.label(Loc.t("%s reaches level %d.  Choose one  (keys 1-%d)  -  this choice is permanent.") % [w["name"], lv, choices.size()], 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	var choices: Array = GameData.tier_choices(wid, tier)
+	v.add_child(UI.label(Loc.t("%s: trait tier %d of %d.  Choose one  (keys 1-%d)  -  this choice is permanent.") % [w["name"], tier + 1, GameData.trait_tiers(wid), choices.size()], 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var weapon_node = world.player.weapons.get(wid)
 	if weapon_node != null and not weapon_node.traits.is_empty():
 		var owned: PackedStringArray = []
@@ -907,7 +941,7 @@ func show_trait_choice(o: Dictionary, all_options: Array) -> void:
 				return
 			_close_modal()
 			Sfx.play("trait")
-			world.choose_upgrade({"kind": "weapon", "id": wid, "trait": t["id"]})
+			world.choose_upgrade({"kind": "add_trait", "id": wid, "trait": t["id"]})
 		b.pressed.connect(action)
 		option_actions.append(action)
 		row.add_child(b)

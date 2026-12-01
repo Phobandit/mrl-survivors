@@ -5,7 +5,7 @@ extends Node2D
 const CurrencyIcon = preload("res://scripts/ui/currency_icon.gd")
 const CreatureArt = preload("res://scripts/run/creature_art.gd")
 
-var kind := "xp"  # "xp", "crystal", "heal", "chest", "token", "event_chest", "camp_chest", "cache"
+var kind := "xp"  # "xp", "crystal", "heal", "chest", "token", "event_chest", "camp_chest", "trait_chest", "cache"
 var value := 1
 var pid := ""  # banner currency id ("token")
 var attracted := false
@@ -19,7 +19,7 @@ func setup(k: String, v: int) -> void:
 
 
 func _ready() -> void:
-	set_process(kind in ["token", "event_chest", "camp_chest", "cache"])  # these animate (bob + pulse)
+	set_process(kind in ["token", "event_chest", "camp_chest", "trait_chest", "cache"])  # these animate (bob + pulse)
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS  # baked gems are drawn at half their baked size
 
 
@@ -38,6 +38,8 @@ func indicator_color() -> Color:
 		return GameData.EVENT_TRAIT_COLOR
 	if kind == "camp_chest":
 		return GameData.CAMP_TRAIT_COLOR
+	if kind == "trait_chest":
+		return GameData.TRAIT_CHEST_COLOR
 	if kind == "cache":
 		return GameData.CAMPS["small"]["color"]
 	return Color(0, 0, 0, 0)
@@ -105,6 +107,27 @@ func _draw() -> void:
 			draw_rect(Rect2(c + Vector2(-18, -4), Vector2(36, 3)), Color("ffd36b"))
 			draw_rect(Rect2(c + Vector2(-4, -8), Vector2(8, 10)), Color("ffd36b"))
 			draw_circle(c + Vector2(0, -3), 2.0, Color("3d2152"))
+		"trait_chest":  # a Camp's Trait Chest: a gilded strongbox with a glowing seal
+			var col: Color = GameData.TRAIT_CHEST_COLOR
+			var pulse := 0.5 + 0.5 * sin(t * 4.0)
+			var c := Vector2(0, -4.0 - 3.0 * sin(t * 2.5))
+			var ol := CreatureArt.OUTLINE
+			draw_set_transform(Vector2(0, 15), 0.0, Vector2(1.0, 0.35))
+			draw_circle(Vector2.ZERO, 20.0, Color(0, 0, 0, 0.3))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			draw_circle(c, 32.0 + 5.0 * pulse, Color(col, 0.12 + 0.1 * pulse))
+			for i in 6:  # light rays
+				var a := t * 0.7 + TAU * i / 6.0
+				draw_line(c + Vector2.from_angle(a) * 22.0, c + Vector2.from_angle(a) * (34.0 + 4.0 * pulse), Color(col.lightened(0.4), 0.5), 2.0)
+			var body := Rect2(c + Vector2(-18, -8), Vector2(36, 22))
+			draw_rect(body, Color("2c3550"))
+			var lid := PackedVector2Array([c + Vector2(-18, -8), c + Vector2(-15, -17), c + Vector2(15, -17), c + Vector2(18, -8)])
+			CreatureArt.shape(self, lid, Color("3c4a6e"), ol, 2.0)
+			draw_rect(Rect2(c + Vector2(-18, -2), Vector2(36, 3)), col)  # gilded band
+			draw_rect(body, ol, false, 2.5)
+			draw_circle(c + Vector2(0, -4), 5.5, col)  # the seal
+			draw_circle(c + Vector2(0, -4), 5.5, ol, false, 1.5)
+			draw_circle(c + Vector2(0, -4), 2.0, Color.WHITE)
 		"camp_chest":  # a raider's war chest: dark wood, iron bands, bronze glow
 			var col: Color = GameData.CAMP_TRAIT_COLOR
 			var pulse := 0.5 + 0.5 * sin(t * 4.0)

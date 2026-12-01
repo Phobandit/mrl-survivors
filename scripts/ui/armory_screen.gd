@@ -124,17 +124,17 @@ func _weapon_detail(id: String) -> void:
 
 	detail.add_child(HSeparator.new())
 	detail.add_child(UI.label("Upgrade path", 20, UI.GOLD))
-	detail.add_child(UI.wrap_label("Every 3rd level is a weapon trait: pick one of the three, for the rest of the run.", 13, UI.MUTED))
 	for lv in range(2, GameData.WEAPON_MAX_LEVEL + 1):
-		if GameData.is_trait_level(lv):
-			detail.add_child(_trait_fork(id, lv, col))
-		else:
-			var row := UI.hbox(12)
-			var lvl := UI.label(Loc.t("Lv %d") % lv, 14, UI.MUTED)
-			lvl.custom_minimum_size.x = 52
-			row.add_child(lvl)
-			row.add_child(UI.label(GameData.describe_step(id, GameData.step_for_level(id, lv)), 14, Color.WHITE))
-			detail.add_child(row)
+		var row := UI.hbox(12)
+		var lvl := UI.label(Loc.t("Lv %d") % lv, 14, UI.MUTED)
+		lvl.custom_minimum_size.x = 52
+		row.add_child(lvl)
+		row.add_child(UI.label(GameData.describe_step(id, GameData.step_for_level(id, lv)), 14, Color.WHITE))
+		detail.add_child(row)
+	detail.add_child(UI.label("Weapon traits", 20, UI.GOLD))
+	detail.add_child(UI.wrap_label(Loc.t("Traits come in tiers, taken in order: pick one of the three, for the rest of the run. A Weapon Trait pick replaces the level-up at player levels %s, and a cleared Camp leaves a Trait Chest with one more.") % ", ".join(GameData.TRAIT_MILESTONES.map(func(x): return str(x))), 13, UI.MUTED))
+	for tier in GameData.trait_tiers(id):
+		detail.add_child(_trait_fork(id, tier, col))
 
 	var evs: Array = GameData.EVENT_TRAITS.get(id, [])
 	if evs.is_empty():
@@ -246,14 +246,14 @@ func _duration(t: float) -> String:
 	return "%dm %02ds" % [m, s % 60]
 
 
-## One trait level: its options side by side.
-func _trait_fork(id: String, lv: int, col: Color) -> Control:
+## One trait tier: its options side by side.
+func _trait_fork(id: String, tier: int, col: Color) -> Control:
 	var row := UI.hbox(6)
-	var lvl := UI.label(Loc.t("Lv %d") % lv, 14, UI.GOLD)
-	lvl.custom_minimum_size.x = 44
+	var lvl := UI.label(Loc.t("Tier %d") % (tier + 1), 14, UI.GOLD)
+	lvl.custom_minimum_size.x = 52
 	lvl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(lvl)
-	var choices: Array = GameData.trait_choices(id, lv)
+	var choices: Array = GameData.tier_choices(id, tier)
 	for i in choices.size():
 		var t: Dictionary = choices[i]
 		var pnl := PanelContainer.new()
@@ -281,6 +281,9 @@ func _describe_stats(id: String, s: Dictionary) -> String:
 				parts.append(Loc.t("%.2fs between attacks") % v)
 			"duration", "stun":
 				parts.append(Loc.t("%.1fs " + key) % v)
+			"pierce":  # stored as enemies hit; shown as enemies passed through (none: not shown)
+				if int(v) > 1:
+					parts.append("%d %s" % [int(v) - 1, Loc.t("Pierce") if Loc.is_cjk() else "pierce"])
 			_:
 				parts.append("%s %s" % [GameData._num(float(v)), Loc.t(STAT_NAMES.get(key, key)) if Loc.is_cjk() else STAT_NAMES.get(key, key).to_lower()])
 	return ", ".join(parts)

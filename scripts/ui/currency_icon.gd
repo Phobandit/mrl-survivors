@@ -41,6 +41,20 @@ static func draw_icon(ci: CanvasItem, id: String, c: Vector2, r: float) -> void:
 			ci.draw_line(top[0], top[1], col.lightened(0.5), maxf(1.0, r * 0.12))
 			var a := c + Vector2(0, r * 0.02)  # anvil stamp
 			ci.draw_colored_polygon(PackedVector2Array([a + Vector2(-r * 0.42, -r * 0.16), a + Vector2(r * 0.42, -r * 0.16), a + Vector2(r * 0.2, r * 0.02), a + Vector2(r * 0.12, r * 0.22), a + Vector2(-r * 0.12, r * 0.22), a + Vector2(-r * 0.2, r * 0.02)]), col.darkened(0.55))
+		"scrap":  # GameData.SALVAGE_CURRENCY: a bent plate, a bolt and a nut
+			var plate := PackedVector2Array([c + Vector2(-r * 0.85, r * 0.1), c + Vector2(-r * 0.2, -r * 0.55), c + Vector2(r * 0.45, -r * 0.1), c + Vector2(r * 0.1, r * 0.35), c + Vector2(-r * 0.35, r * 0.6)])
+			ci.draw_colored_polygon(plate, col.darkened(0.25))
+			ci.draw_polyline(plate + PackedVector2Array([plate[0]]), col.lightened(0.3), maxf(1.0, r * 0.1))
+			ci.draw_circle(c + Vector2(-r * 0.3, r * 0.05), r * 0.09, col.darkened(0.6))  # rivet holes
+			ci.draw_circle(c + Vector2(r * 0.02, -r * 0.2), r * 0.09, col.darkened(0.6))
+			var w := maxf(1.5, r * 0.2)
+			ci.draw_line(c + Vector2(r * 0.25, r * 0.85), c + Vector2(r * 0.75, r * 0.2), col.lightened(0.15), w)  # bolt
+			ci.draw_line(c + Vector2(r * 0.6, r * 0.12), c + Vector2(r * 0.9, r * 0.36), col.lightened(0.15), w * 1.3)
+			var hexagon := PackedVector2Array()
+			for i in 6:
+				hexagon.append(c + Vector2(r * 0.55, -r * 0.62) + Vector2.from_angle(i * TAU / 6.0) * r * 0.3)
+			ci.draw_colored_polygon(hexagon, col)
+			ci.draw_circle(c + Vector2(r * 0.55, -r * 0.62), r * 0.12, col.darkened(0.6))
 		"materials":  # GameData.MATERIALS (match needs a literal)
 			# Two stacked bronze ingots with a small cog on top: town-building stock.
 			var ingot := func(y: float, sh: float):

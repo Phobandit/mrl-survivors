@@ -131,8 +131,16 @@ func _ready() -> void:
 				await get_tree().physics_frame
 			main.feedback.out_dir = ProjectSettings.globalize_path("user://screenshot_feedback")  # never the project's inbox
 			main.feedback.pending_path = "user://screenshot_feedback_pending.json"
+			if "panel" in args:  # feedback panel [edit]: earlier notes in the side panel (one being edited)
+				main.feedback.notes = [
+					{"time": "2026-12-01 04:08:05", "screen": "PC - desktop - window: Royal Parlor - language en", "text": "The equipment summons tab shouldn't let players buy banners yet.", "shot": ""},
+					{"time": "2026-12-01 04:12:47", "screen": "PC - desktop - language en", "text": "On the feedback menu, I want a side panel with this session's notes.", "shot": ""},
+					{"time": "2026-12-01 05:13:25", "screen": "Run - Test Lab, Moonlit Meadow, 00:19, level 3 - level-up menu open - language en", "text": "Remove the directional markers for shrines.", "shot": ""},
+				]
 			main.feedback.open()
 			main.feedback._text.text = "The level-up cards are hard to read on the bright stage.\nMaybe a darker card background?"
+			if "edit" in args:  # (the draft above is kept while the note is edited)
+				main.feedback.edit_note(1)
 			await get_tree().process_frame
 			if "save" in args:  # checks the note's screenshot is written (into user://, then removed)
 				main.feedback.save_note()
@@ -142,6 +150,18 @@ func _ready() -> void:
 				DirAccess.remove_absolute(full)
 				main.feedback.notes = []
 				main.feedback.flushed = true
+		"quests":  # quests [weekly|challenges]: the Quests app (a placeholder: "Coming Soon!")
+			load("res://scripts/ui/pc/save_slot_manager.gd").active_slot = 1
+			main.show_pc("desktop")
+			await get_tree().process_frame
+			main.current.page.open_window(load("res://scripts/ui/pc/quests/quests_window.gd"))
+			for k in 4:
+				await get_tree().process_frame
+			for t in ["weekly", "challenges"]:
+				if t in args:
+					main.current.page.window.show_tab(t)
+			await get_tree().process_frame
+			print("QUESTWIN size %s" % main.current.page.window.size)
 		"equipment":  # the Equipment app: a doll partly worn, a list of items (drag = a body armor being dragged)
 			load("res://scripts/ui/pc/save_slot_manager.gd").active_slot = 1
 			seed(7)
@@ -218,9 +238,9 @@ func _ready() -> void:
 				lp.name_edit.caret_column = 3
 				lp._update_name_box()
 			for a in args:
-				if a in ["boot", "login", "desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates", "parlor_results", "parlor_star", "parlor_relic", "parlor_toy_results", "collection", "collection_dolls", "collection_figures", "collection_merch", "collection_detail"]:
+				if a in ["boot", "login", "desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "parley_patch", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates", "parlor_results", "parlor_star", "parlor_relic", "parlor_toy_results", "collection", "collection_dolls", "collection_figures", "collection_merch", "collection_detail"]:
 					page = a
-			if page in ["desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates", "parlor_results", "parlor_star", "parlor_relic", "parlor_toy_results", "collection", "collection_dolls", "collection_figures", "collection_merch", "collection_detail"]:
+			if page in ["desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "parley_patch", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates", "parlor_results", "parlor_star", "parlor_relic", "parlor_toy_results", "collection", "collection_dolls", "collection_figures", "collection_merch", "collection_detail"]:
 				SaveSlots.active_slot = 0 if "named" in args else 1  # shown as logged in, keeping the loaded save
 				main.show_pc("desktop")
 			elif not "name_box" in args and not "delete_box" in args:
@@ -229,6 +249,12 @@ func _ready() -> void:
 				main.current.page.set_process(false)  # hold the boot screen
 				main.current.page._bar.value = 0.6
 			await get_tree().process_frame
+			if "tasks" in args:  # tasks: Quests and Parley open first, then minimized by the page's window (taskbar buttons)
+				for app in load("res://scripts/ui/pc/pc_apps.gd").APPS:
+					if app["id"] in ["quests", "parley"]:
+						main.current.open_app(app)
+				await get_tree().process_frame
+				main.current.page.minimize_window(main.current.page.window)
 			if page == "start":
 				main.current.page.open_start_menu()
 			if page == "settings":
@@ -274,6 +300,7 @@ func _ready() -> void:
 						if page == "parlor_rates":  # a couple of summons for the history list
 							Meta.crystals += 1800
 							pa.summon("hero_common", 10)
+							Meta.tutorial = "done"  # (Equipment Banners open after the equipment tutorial)
 							pa.summon("equip_common", 10)
 						pa.show_tab(page.substr(7))
 					"parlor_toy_results":  # a 10x Legendary Mystery Box
@@ -297,6 +324,8 @@ func _ready() -> void:
 					pw.show_dms()
 				elif page == "parley_empty":
 					pw.open_thread("haven_hall/off_topic")
+				elif page == "parley_patch":  # MRL Fanclub > #patch-notes (the bot's patch notes, the Mod group)
+					pw.open_thread("haven_hall/patch_notes")
 		"debug":  # the debug panel over the PC desktop (Start > Debug), after pressing a few of its buttons
 			load("res://scripts/ui/pc/save_slot_manager.gd").active_slot = 1  # shown as logged in, keeping the loaded save
 			main.show_pc("desktop")
@@ -318,11 +347,9 @@ func _ready() -> void:
 			var w = main.current
 			var wp = w.player.weapons["pistol"]
 			while wp.level < wp.max_level():
-				var nxt: int = wp.level + 1
-				var o := {"kind": "weapon", "id": "pistol"}
-				if GameData.is_trait_level(nxt):
-					o["trait"] = GameData.trait_choices("pistol", nxt)[1 if nxt == 9 else 0]["id"]
-				w.player.apply_upgrade(o)
+				w.player.apply_upgrade({"kind": "weapon", "id": "pistol"})
+			for tier in GameData.trait_tiers("pistol"):  # (the third tier's second option)
+				w.player.apply_upgrade({"kind": "add_trait", "id": "pistol", "trait": GameData.tier_choices("pistol", tier)[1 if tier == 2 else 0]["id"]})
 			w.time = 200.0
 			w.player.xp_next = 999999.0  # no level-up menu covering the shot
 			Input.action_press("move_left")
@@ -345,12 +372,9 @@ func _ready() -> void:
 					w.player.add_weapon(wid)
 				var wp = w.player.weapons[wid]
 				while wp.level < wp.max_level():
-					var nxt: int = wp.level + 1
-					var o := {"kind": "weapon", "id": wid}
-					if GameData.is_trait_level(nxt):
-						@warning_ignore("integer_division")
-						o["trait"] = GameData.trait_choices(wid, nxt)[picks[wid][nxt / 3 - 1]]["id"]
-					w.player.apply_upgrade(o)
+					w.player.apply_upgrade({"kind": "weapon", "id": wid})
+				for tier in picks[wid].size():
+					w.player.apply_upgrade({"kind": "add_trait", "id": wid, "trait": GameData.tier_choices(wid, tier)[picks[wid][tier]]["id"]})
 			w.time = 240.0
 			w.player.xp_next = 999999.0
 			for k in 40:
@@ -679,6 +703,7 @@ func _ready() -> void:
 			var pp: Vector2 = w.player.position
 			w.spawn_pickup("camp_chest", pp + Vector2(-90, -60), 1)
 			w.spawn_pickup("cache", pp + Vector2(90, -60), 1)
+			w.spawn_pickup("trait_chest", pp + Vector2(0, -120), 1)  # a Camp's Trait Chest
 			w.camera.zoom = Vector2(2.2, 2.2)
 			w.camera.offset = Vector2(0, -30)
 			w.camera.reset_smoothing()
@@ -886,17 +911,17 @@ func _ready() -> void:
 			var ids: Array = GameData.GENERIC_TRAITS.keys()
 			var counts := [[3, 1, 2, 4, 1, 2, 1, 5, 2, 1, 3, 1], [1, 2, 0, 1, 0, 1, 2, 0, 1, 0, 0, 1], [0, 1, 0, 0, 2, 0, 0, 1, 0, 0, 0, 0], [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]]
 			for tier in 4:
-				for i in ids.size():
+				for i in mini(ids.size(), counts[tier].size()):  # (traits added since the table was written are left out)
 					for n in counts[tier][i]:
 						w.player.apply_upgrade({"kind": "generic", "id": ids[i], "tier": tier})
-			# Full weapon slots (with a few traits)
-			for wid in ["rifle", "launcher"]:
-				if not w.player.weapons.has(wid) and w.player.weapons.size() < w.player.MAX_WEAPONS:
+			# Full weapon slots (2 ranged + 1 melee, with a few traits)
+			for wid in ["rifle", "launcher", "riot_shield"]:
+				if not w.player.weapons.has(wid) and w.player.has_slot_for(wid):
 					w.player.add_weapon(wid)
 			for wn in w.player.weapons.values():
 				wn.level = 6
-				wn.add_trait(GameData.trait_choices(wn.id, 3)[0]["id"])
-				wn.add_trait(GameData.trait_choices(wn.id, 6)[1]["id"])
+				wn.add_trait(GameData.tier_choices(wn.id, 0)[0]["id"])
+				wn.add_trait(GameData.tier_choices(wn.id, 1)[1]["id"])
 			w.player._recalc()
 			await get_tree().create_timer(0.6).timeout
 			# tip <legend|rare|weapon>: open that icon's hover tooltip
@@ -932,9 +957,12 @@ func _ready() -> void:
 			var demo := "rifle" if not w.player.weapons.has("rifle") else "shotgun"
 			w.player.add_weapon(demo)
 			w.player.weapons[demo].level = 2
-			w.player.weapons[demo].add_trait(GameData.trait_choices(demo, 3)[0]["id"])
+			w.player.weapons[demo].add_trait(GameData.tier_choices(demo, 0)[0]["id"])
 			w.player.weapons[demo].level = 5
-			var opts := [{"kind": "trait", "id": demo, "level": 6}, {"kind": "generic", "id": "crit_chance", "tier": 1}, {"kind": "generic", "id": "toughness", "tier": 3}]
+			var opts := [{"kind": "trait", "id": demo, "tier": 1}, {"kind": "generic", "id": "crit_chance", "tier": 1}, {"kind": "generic", "id": "toughness", "tier": 3}]
+			if "milestone" in args:  # a Weapon Trait pick (player level 6): one card per held weapon
+				w.player.level = 6
+				opts = w.player.get_trait_options()
 			if "commons" in args:
 				opts = [{"kind": "generic", "id": "might", "tier": 0}, {"kind": "generic", "id": "proj_speed", "tier": 2}, {"kind": "generic", "id": "insight", "tier": 1}]
 			if "dot" in args:  # the burn / poison / bleed boons (Virulence, Agony)
@@ -942,7 +970,7 @@ func _ready() -> void:
 			if "longdesc" in args:  # the longest descriptions: new guns, and Riot Shield's last trait fork
 				opts = [{"kind": "weapon", "id": "riot_shield", "level": 1}, {"kind": "weapon", "id": "launcher", "level": 1}, {"kind": "weapon", "id": "rifle", "level": 1}]
 				if screen == "trait":
-					opts[0] = {"kind": "trait", "id": "riot_shield", "level": 15}
+					opts[0] = {"kind": "trait", "id": "riot_shield", "tier": 4}
 			if "four" in args:  # Fourth Card (necklace unique): four real cards
 				opts = w.player.get_upgrade_options(4)
 			w.offer = opts
@@ -951,7 +979,7 @@ func _ready() -> void:
 			elif "chest" in args:  # an Event Chest instead
 				w.open_event_chest()
 			else:
-				w.hud.show_level_up(opts)
+				w.hud.show_level_up(opts, false, "level" if "milestone" in args else "")
 		"town":  # town [lv2|lv3|mixed] [focus <id>] [open <id>]: Haven, levels sandboxed
 			for a in args:
 				if a in ["lv1", "lv2", "lv3"]:

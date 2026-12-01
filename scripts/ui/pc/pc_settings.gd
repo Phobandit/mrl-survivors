@@ -23,19 +23,19 @@ func _build() -> void:
 	# The desktop rebuilds itself in the new language and reopens this window
 	content.add_child(UI.language_row(func(): language_changed.emit(), 150.0))
 	content.add_child(UI.label("Tutorials", 18, UI.MUTED))
-	# Shared by every user on this PC, like the volume. Turning them back on gives new users the
-	# tutorial; ones already skipped or finished stay that way.
+	# This user's own setting (saved in their save, so a new or reset user has tutorials on).
+	# Turning them back on shows tutorials still to come; ones skipped or finished stay that way.
 	var tut := CheckBox.new()
 	tut.text = "Show tutorials"
 	tut.add_theme_font_size_override("font_size", 16)
 	tut.button_pressed = not Meta.tutorials_off
-	tut.tooltip_text = "Turned off, no user on this PC sees the tutorial. Turned back on, new users get it from the start."
+	tut.tooltip_text = "Your own setting: other users on this PC keep theirs. Turned off, the rest of the tutorial is skipped (you still get its gifts)."
 	tut.toggled.connect(func(on: bool):
 		if not on and Tutorial.is_active():
 			Tutorial.skip_part(true)  # ends the one running now, and saves the setting
 		else:
 			Meta.tutorials_off = not on
-			Meta.save_settings())
+			Meta.save_game())
 	content.add_child(tut)
 	tutorials_check = tut
 

@@ -1,9 +1,11 @@
 extends Control
-## Arrows on the screen edge pointing at shrines, chests, tokens and the map event when out of view.
+## Arrows on the screen edge pointing at shrines (only in modes without the minimap), chests,
+## tokens and the map event when out of view.
 ## Each arrow is colored like its item and shows a small dot of that color plus the distance.
 
-const MARGIN := 34.0      # left / right / bottom inset
-const TOP_MARGIN := 78.0  # keeps arrows below the XP bar, timer and top labels
+const MARGIN := 34.0      # left / right inset
+const TOP_MARGIN := 112.0  # keeps arrows below the timer and the top-right labels (version, map, kills, crystals)
+const BOTTOM_MARGIN := 48.0  # ...and above the XP bar and level along the bottom
 
 var world
 
@@ -23,7 +25,7 @@ func _draw() -> void:
 	var to_screen := get_viewport().get_canvas_transform()
 	var view := Rect2(Vector2.ZERO, size)
 	# Arrows sit on an inset rectangle; its center is shifted down to clear the top HUD.
-	var inner := Rect2(Vector2(MARGIN, TOP_MARGIN), size - Vector2(MARGIN * 2.0, TOP_MARGIN + MARGIN))
+	var inner := Rect2(Vector2(MARGIN, TOP_MARGIN), size - Vector2(MARGIN * 2.0, TOP_MARGIN + BOTTOM_MARGIN))
 	var center := inner.get_center()
 	var half := inner.size / 2.0
 	var font := ThemeDB.fallback_font
@@ -56,7 +58,8 @@ func _draw() -> void:
 	var ppos: Vector2 = world.player.global_position
 	# (Camps get no edge arrows: the Test Lab's Tab map shows them, see minimap.gd.)
 	# The nearest unused shrines: a diamond marker, so they read apart from the round item markers.
-	var unused: Array = world.shrines.filter(func(s): return not s.used)
+	# Only where there is no map: with the minimap (Test Lab) shrines are found on it instead.
+	var unused: Array = world.shrines.filter(func(s): return not s.used) if not bool(world.mode.get("minimap", false)) else []
 	unused.sort_custom(func(a, b): return a.global_position.distance_squared_to(ppos) < b.global_position.distance_squared_to(ppos))
 	for s in unused.slice(0, GameData.SHRINE_ARROWS):
 		_item_arrow(s, to_screen, view, center, half, font, pulse, true)

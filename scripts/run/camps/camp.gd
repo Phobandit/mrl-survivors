@@ -236,7 +236,7 @@ func on_guard_killed(e) -> void:
 	if "warchief" in e:  # the Stronghold's prize: a Camp Chest and a burst of crystals
 		world.spawn_pickup("camp_chest", e.position, 1)
 		for i in GameData.CAMP_CHIEF_CRYSTALS:
-			world.spawn_pickup("crystal", e.position + Vector2.from_angle(TAU * i / GameData.CAMP_CHIEF_CRYSTALS) * 46.0, 3)
+			world.spawn_pickup("crystal", e.position + Vector2.from_angle(TAU * i / GameData.CAMP_CHIEF_CRYSTALS) * 46.0, 1)
 		for i in 3:
 			world.spawn_effect("ring", e.position, GameData.CAMP_TRAIT_COLOR, 60.0 + i * 50.0, 0.4 + i * 0.2)
 		world.hud.show_banner(Loc.t("%s is defeated!  A Camp Chest appeared.") % Loc.t(e.title_name), "trait")
@@ -265,6 +265,8 @@ func _clear() -> void:
 		world.spawn_effect("ring", position, color, 80.0 + i * 70.0, 0.4 + i * 0.2)
 	if def.get("cache", false):  # an Outpost leaves its supplies behind
 		world.spawn_pickup("cache", position + layout["fire"] + Vector2(0, 40), 1)
+	if def.get("trait_chest", false):  # a Camp leaves a Trait Chest (a Weapon Trait pick)
+		world.spawn_pickup("trait_chest", position + layout["fire"] + Vector2(0, 40), 1)
 	world.hud.show_banner(Loc.t("%s cleared!") % title(), "trait")
 	director.on_camp_cleared(self)
 

@@ -119,27 +119,35 @@ func _skip_prompt() -> void:
 	_check(Meta.crystals == crystals, "Abby's gift isn't paid twice (%d)" % Meta.crystals)
 	await get_tree().create_timer(2.0).timeout
 	_check(store.messages("dm_abby").size() == 3, "no wrap-up message after a skip (%d)" % store.messages("dm_abby").size())
-	var f := FileAccess.open(Meta.SETTINGS_PATH, FileAccess.READ)
-	_check(f != null and bool(JSON.parse_string(f.get_as_text()).get("tutorials_off", false)), "the setting is saved")
+	var f := FileAccess.open(Meta.save_path, FileAccess.READ)
+	_check(f != null and bool(JSON.parse_string(f.get_as_text()).get("tutorials_off", false)), "the setting is saved in this user's own save")
 	f = null
+	var sf := FileAccess.open(Meta.SETTINGS_PATH, FileAccess.READ)
+	_check(sf == null or not JSON.parse_string(sf.get_as_text()).has("tutorials_off"), "...not in the PC-wide settings")
+	sf = null
+	var gift := Meta.find_item(Meta.free_armor_uid())
+	_check(Meta.free_armor_claimed() and gift.get("slot", "") == "body", "Skip all still gives Daisy's free Body Armor")
 	await _click_control(_icon("haven"), true)
 	_check(main.current.get_script() != main.PcScreen, "nothing blocks once it's off")
-	# A brand-new user with tutorials off: no tutorial, but Abby's crystals all the same.
+	# A reset (deleted and re-created) user starts over: tutorials on, no currency.
 	main.show_pc("desktop")
 	await _frames(3)
 	SaveSlots.log_off()
 	SaveSlots.delete_user(2)
 	SaveSlots.log_in(2, "Newbie")
 	await _frames(3)
-	_check(not Tutorial.is_active() and Meta.tutorial == "done" and Meta.crystals == 900, "with tutorials off a new user skips it and still gets 900 crystals (%d)" % Meta.crystals)
-	# Settings: the checkbox shows the setting and turns tutorials back on.
+	_check(Tutorial.is_active() and Tutorial.step_id() == "yukiko" and not Meta.tutorials_off and Meta.crystals == 0, "a reset user gets the tutorial again, with 0 crystals (%d)" % Meta.crystals)
+	# Settings: this user's checkbox. Off mid-tutorial skips the rest (gifts paid); back on again.
 	_desktop().open_settings()
 	await _frames(3)
 	var win = _desktop().window
 	if win != null and "tutorials_check" in win:
-		_check(not win.tutorials_check.button_pressed, "Settings shows tutorials as off")
+		_check(win.tutorials_check.button_pressed, "Settings shows tutorials as on")
+		win.tutorials_check.button_pressed = false
+		await _frames(2)
+		_check(not Tutorial.is_active() and Meta.tutorials_off and Meta.crystals == 900, "Settings turns them off for this user: the rest is skipped, gifts paid (%d)" % Meta.crystals)
 		win.tutorials_check.button_pressed = true
-		_check(not Meta.tutorials_off, "Settings turns them back on")
+		_check(not Meta.tutorials_off, "...and back on")
 	else:
 		_check(false, "Settings window opens")
 	Meta.tutorials_off = false
@@ -147,15 +155,16 @@ func _skip_prompt() -> void:
 	SaveSlots.delete_user(2)
 	SaveSlots.log_in(2, "Fresh")
 	await _frames(3)
-	_check(Tutorial.is_active() and Tutorial.step_id() == "yukiko", "turned back on, a new user gets the tutorial")
+	_check(Tutorial.is_active() and Tutorial.step_id() == "yukiko", "a new user gets the tutorial")
 	# Skipping Abby's part moves on to Daisy's (no "cute haul" message); skipping Daisy's opens
-	# equipment and leaves the free armor in Daily Deals.
+	# equipment and still gives the free armor.
 	Meta.tutorial = "abby"
 	Tutorial._resume()
 	Tutorial.skip_part(false)
 	_check(Tutorial.step_id() == "eq_wait" and SaveSlots.has_flag("event:tutorial_done") and not Meta.equipment_unlocked(), "Skip in Abby's part moves on to Daisy's (%s)" % Tutorial.step_id())
 	Tutorial.skip_part(false)
-	_check(not Tutorial.is_active() and Meta.tutorial == "done" and Meta.equipment_unlocked() and Meta.free_armor_available(), "Skip in Daisy's part ends it: equipment opens, the free armor stays on offer")
+	_check(not Tutorial.is_active() and Meta.tutorial == "done" and Meta.equipment_unlocked() and Meta.free_armor_claimed() and not Meta.find_item(Meta.free_armor_uid()).is_empty(), "Skip in Daisy's part ends it and still gives the free Body Armor")
+	_check(Meta.equipment_summons_open(), "...and opens the Equipment Banners")
 	await get_tree().create_timer(1.0).timeout
 	_check(store.messages("dm_abby").is_empty(), "no Abby messages after skipping (%d)" % store.messages("dm_abby").size())
 	Tutorial.skip()
@@ -196,7 +205,7 @@ func _daisy_part(store) -> void:
 	_check(await _wait_step("daisy_close"), "then close Parley")
 	await _click_control(Tutorial._target)
 	_check(await _wait_step("eq_parlor"), "step: open The Royal Parlor")
-	_check(Meta.equipment_unlocked() and Meta.can_pull("equip_common", 1) == (Meta.crystals >= 100), "Equipment Banners open now")
+	_check(Meta.equipment_unlocked() and not Meta.can_pull("equip_common", 1) and not Meta.free_armor_shown(), "Daisy reached the Parlor: Equipment Banners still locked, no armor card yet")
 	await _click_control(_icon("parlor"), true)
 	var parlor = _desktop().window
 	_check(parlor != null and parlor.get_script() == ParlorWindow, "Royal Parlor opens")
@@ -210,6 +219,7 @@ func _daisy_part(store) -> void:
 	_check(await _wait_step("eq_shop"), "Got it, then the Shop tab")
 	await _click_control(parlor.nav_buttons["shop"])
 	_check(await _wait_step("eq_deal"), "step: claim the free armor")
+	_check(Meta.free_armor_shown() and Meta.free_armor_available(), "the Shop step put the free armor in Daily Deals")
 	var gear_before := Meta.gear.size()
 	await _click_control(Tutorial._target)
 	_check(Meta.free_armor_claimed() and Meta.gear.size() == gear_before + 1, "Claim adds the free armor")
@@ -376,17 +386,18 @@ func _run() -> void:
 	_check(Tutorial.step_id() == "eq_wait" and Meta.tutorial == "eq_wait", "the toys part is done: Daisy's part waits for one more run (%s)" % Tutorial.step_id())
 	await get_tree().create_timer(0.3).timeout
 	_check(store.messages("dm_abby").size() == 5, "Abby's closing message arrived (%d)" % store.messages("dm_abby").size())
-	_check(not Meta.equipment_unlocked() and not Meta.can_pull("equip_common", 1) and not Meta.free_armor_available(), "Equipment Banners and the free armor are locked until Daisy's part")
+	_check(not Meta.equipment_unlocked() and not Meta.can_pull("equip_common", 1) and not Meta.free_armor_shown(), "no equipment summons, and no free armor card before Daisy's part")
 	_desktop().window.show_tab("equipment")
 	await _frames(2)
-	var locked_note: bool = _desktop().window.find_children("*", "Label", true, false).any(func(l): return l.text.begins_with("Locked: Daisy"))
-	_check(locked_note, "the Equipment Summons tab says the banners are locked")
+	var locked_note: bool = _desktop().window.find_children("*", "Label", true, false).any(func(l): return l.text.begins_with("Locked: Equipment Banners"))
+	_check(locked_note, "the Equipment Summons tab says they're locked")
 	_desktop().window.close()
 	await _frames(3)
 	await _click_control(_icon("haven"), true)
 	_check(main.current.get_script() != main.PcScreen, "while Daisy's part waits, nothing blocks")
 	await _daisy_part(store)
 	_check(not Tutorial.is_active() and Meta.tutorial == "done", "tutorial finished")
+	_check(Meta.equipment_summons_open() and Meta.can_pull("equip_common", 1) == (Meta.crystals >= 100), "the finished equipment tutorial opens the Equipment Banners")
 	main.show_pc("desktop")
 	await _frames(3)
 	await _click_control(_icon("haven"), true)

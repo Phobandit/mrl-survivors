@@ -86,6 +86,12 @@ func _draw() -> void:
 	if app.get("glyph", "") == "armor":
 		_draw_armor(tile.get_center())
 		return
+	if app.get("glyph", "") == "shop":
+		_draw_shop(tile.get_center())
+		return
+	if app.get("glyph", "") == "scroll":  # Quests: the same parchment as its window's mark
+		preload("res://scripts/ui/pc/quests/quests_window.gd").ScrollGlyph.draw_scroll(self, tile.get_center(), 0.9)
+		return
 	var font := get_theme_default_font()
 	var letter: String = Loc.t(app["name"]).substr(0, 1).to_upper()
 	var fs := 34
@@ -139,6 +145,28 @@ func _draw_armor(c: Vector2) -> void:
 	draw_line(c + Vector2(0, -12), c + Vector2(0, 19), ol, 1.5)
 	draw_polyline(PackedVector2Array([c + Vector2(-12, 4), c + Vector2(0, 8), c + Vector2(12, 4)]), Color("ffd36b"), 2.5)
 	draw_circle(c + Vector2(0, -4), 3.0, Color("ffd36b"))
+
+
+## "shop" glyph: a little storefront with a striped awning, a lit window and a crown sign (Royal Parlor).
+func _draw_shop(c: Vector2) -> void:
+	var ol := Color(0.1, 0.08, 0.14, 0.9)
+	var wall := Rect2(c + Vector2(-17, -4), Vector2(34, 22))
+	draw_rect(wall, Color("f3ecff"))
+	draw_rect(wall, ol, false, 1.5)
+	draw_rect(Rect2(c + Vector2(-13, 2), Vector2(12, 9)), Color("ffd36b"))  # lit shop window
+	draw_rect(Rect2(c + Vector2(-13, 2), Vector2(12, 9)), ol, false, 1.0)
+	draw_rect(Rect2(c + Vector2(3, 1), Vector2(9, 17)), Color("6b4fb3"))  # door
+	draw_circle(c + Vector2(10, 10), 1.0, Color("ffd36b"))
+	for i in 5:  # striped awning, scalloped edge
+		var x := -20.0 + i * 8.0
+		var col := Color("ff7eb6") if i % 2 == 0 else Color.WHITE
+		draw_colored_polygon(PackedVector2Array([c + Vector2(x, -12), c + Vector2(x + 8, -12), c + Vector2(x + 8, -4), c + Vector2(x, -4)]), col)
+		draw_circle(c + Vector2(x + 4, -4), 4.0, col)
+	draw_line(c + Vector2(-20, -12), c + Vector2(20, -12), ol, 1.5)
+	var crown := PackedVector2Array([c + Vector2(-7, -15), c + Vector2(-7, -22), c + Vector2(-3.5, -18), c + Vector2(0, -23),
+		c + Vector2(3.5, -18), c + Vector2(7, -22), c + Vector2(7, -15)])  # the crown sign on the roof
+	draw_colored_polygon(crown, Color("ffd36b"))
+	draw_polyline(crown + PackedVector2Array([crown[0]]), ol, 1.2)
 
 
 ## "flask" glyph: a lab flask half full of bubbling green liquid (Test Lab).

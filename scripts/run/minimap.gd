@@ -24,6 +24,7 @@ const EXPLORED := Color(0.55, 0.62, 0.75, 0.10)  # tint over explored ground
 const CORNER_SIZE := 200.0      # the corner minimap's side (px)
 const CORNER_SCALE := 0.06      # ...and its scale: about 3,300 px of ground across
 const CORNER_MARGIN := 14.0
+const CORNER_TOP := 50.0         # the corner map's top: under the version and map name (hud.gd)
 
 var world
 var open := false
@@ -45,8 +46,8 @@ func _ready() -> void:
 		set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 		offset_left = -CORNER_MARGIN - CORNER_SIZE
 		offset_right = -CORNER_MARGIN
-		offset_top = CORNER_MARGIN + 8.0  # below the XP bar
-		offset_bottom = CORNER_MARGIN + 8.0 + CORNER_SIZE
+		offset_top = CORNER_TOP
+		offset_bottom = CORNER_TOP + CORNER_SIZE
 		visible = true
 		return
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

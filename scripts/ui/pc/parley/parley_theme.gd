@@ -18,6 +18,7 @@ const MUTED := Color("949ba4")
 const FAINT := Color("6d6f78")
 const ACCENT := Color("6c6ff2")         # blurple-like accent
 const UNREAD := Color("f23f43")         # unread badges
+const MOD_COLOR := Color("ff6fb5")      # every mod's name (profiles.json "mod"); pink is kept for mods
 const STATUS := {"online": Color("23a55a"), "idle": Color("f0b232"), "dnd": Color("f23f43"), "offline": Color("80848e")}
 const STATUS_NAMES := {"online": "Online", "idle": "Idle", "dnd": "Do Not Disturb", "offline": "Offline"}
 

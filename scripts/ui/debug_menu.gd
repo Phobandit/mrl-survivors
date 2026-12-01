@@ -88,10 +88,10 @@ func _ready() -> void:
 				main.close_debug_menu())
 			shrine_row.add_child(sb)
 
-	# Test Lab runs: enemy camps
+	# Runs with enemy camps (both modes)
 	if w != null and "camps" in w and w.camps != null:
 		v.add_child(HSeparator.new())
-		v.add_child(UI.label("Enemy camps (Test Lab)", 18, GameData.CAMP_TRAIT_COLOR, HORIZONTAL_ALIGNMENT_CENTER))
+		v.add_child(UI.label("Enemy camps", 18, GameData.CAMP_TRAIT_COLOR, HORIZONTAL_ALIGNMENT_CENTER))
 		var camp_row := UI.hbox(10)
 		camp_row.alignment = BoxContainer.ALIGNMENT_CENTER
 		v.add_child(camp_row)
@@ -186,7 +186,7 @@ func _ready() -> void:
 		main.show_pc("desktop"))
 	row.add_child(tut)
 	var eq := UI.button("Equipment tutorial", 15, Color("4a5f86"))
-	eq.tooltip_text = "Plays Daisy's equipment tutorial from her first message (as if a run just ended). Locks Equipment Banners and the free armor again, and turns tutorials on."
+	eq.tooltip_text = "Plays Daisy's equipment tutorial from her first message (as if a run just ended). Takes back the free armor offer and turns tutorials on for this user."
 	eq.pressed.connect(func():
 		Tutorial.replay_equipment()
 		main.close_debug_menu()

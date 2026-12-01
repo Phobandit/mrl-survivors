@@ -257,7 +257,7 @@ func _flow() -> void:
 	var c0: int = wc.crystals_found
 	wc.spawn_pickup("event_chest", wc.player.position, 1)
 	await _frames(3)
-	_check(wc.hud.mode == "" and wc.crystals_found == c0 + 60, "with every trait owned the chest pays 60 crystals")
+	_check(wc.hud.mode == "" and wc.crystals_found == c0 + GameData.CHEST_FALLBACK_CRYSTALS, "with every trait owned the chest pays %d crystals" % GameData.CHEST_FALLBACK_CRYSTALS)
 	# A second gun: chests now hold that gun's event traits
 	wc.player.add_weapon("rifle")
 	var rw = wc.player.weapons.get("rifle")
@@ -338,12 +338,9 @@ func _trait_run(wid: String, ids: Array, secs: float, rng: int = 1234) -> Array:
 		w.player.add_weapon(wid)
 		sw = w.player.weapons[wid]
 	while sw.level < 8:
-		var next: int = sw.level + 1
-		if GameData.is_trait_level(next):
-			sw.level_up()
-			sw.add_trait(GameData.trait_choices(wid, next)[0]["id"])
-		else:
-			sw.level_up()
+		sw.level_up()
+	for tier in 2:  # (two Weapon Trait picks)
+		sw.add_trait(GameData.tier_choices(wid, tier)[0]["id"])
 	for id in ids:
 		sw.add_event_trait(id)
 	w.player._recalc()

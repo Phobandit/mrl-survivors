@@ -13,6 +13,7 @@ const BASH_ARC := 1.0          # half-width of the bash cone (radians)
 const CHARGE_DIST := 90.0     # Shield Charge: extra bash reach (weapon traits never move the hero)
 
 var aim := Vector2.RIGHT
+var blocked := 0          # shots this shield has blocked this run
 var bashes := 0
 var bash_anim := 0.0
 var spike_t := 0.0
@@ -197,6 +198,8 @@ func _tick(delta: float) -> void:
 
 
 ## Destroys enemy shots that reach the shield (from the front, or any side with Riot Wall).
+## Shots reaching the shield's arc (every side with Riot Wall) are blocked with
+## SHIELD_BLOCK_CHANCE, one roll per shot.
 func _block() -> void:
 	if world.enemy_bullets.is_empty():
 		return
@@ -206,6 +209,12 @@ func _block() -> void:
 			continue
 		if not has("wall") and absf(wrapf(diff.angle() - aim.angle(), -PI, PI)) > BLOCK_ARC * (1.4 if has("tower") else 1.0):
 			continue
+		# A chance, rolled once per shot (GameData.SHIELD_BLOCK_CHANCE); a missed roll lets it through.
+		if not b.has_meta("shield_roll"):
+			b.set_meta("shield_roll", randf() < GameData.SHIELD_BLOCK_CHANCE)
+		if not bool(b.get_meta("shield_roll")):
+			continue
+		blocked += 1
 		Sfx.play("block")
 		world.spawn_effect("ring", b.position, RIM, 12.0, 0.18)
 		if has("ev_battery"):

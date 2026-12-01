@@ -1,6 +1,7 @@
 extends PanelContainer
-## Parley's member list (server view): members grouped into Online (online / idle / do not
-## disturb) and Offline, each with avatar, status dot and name in their color.
+## Parley's member list (server view): members grouped into Mod (profiles.json "mod", shown in
+## pink), Online (online / idle / do not disturb) and Offline, each with avatar, status dot and
+## name in their color.
 
 const PT = preload("res://scripts/ui/pc/parley/parley_theme.gd")
 const Avatar = preload("res://scripts/ui/pc/parley/parley_avatar.gd")
@@ -31,11 +32,16 @@ func show_server(server: Dictionary) -> void:
 	for c in list.get_children():
 		c.queue_free()
 	var store = Store.get_store()
+	var mods: Array = []
 	var online: Array = []
 	var offline: Array = []
 	for id in server.get("members", []):
 		var p: Dictionary = store.profile(String(id))
-		(offline if p["status"] == "offline" else online).append(p)
+		if p.get("mod", false):
+			mods.append(p)
+		else:
+			(offline if p["status"] == "offline" else online).append(p)
+	_group(Loc.t("Mod — %d") % mods.size(), mods, false)
 	_group(Loc.t("Online — %d") % online.size(), online, false)
 	_group(Loc.t("Offline — %d") % offline.size(), offline, true)
 

@@ -5,8 +5,9 @@ extends "res://scripts/ui/pc/pc_window.gd"
 ##   - Drag an item from the list onto its slot to wear it (only its own slot lights up and takes
 ##     it); drag a worn item off its slot back onto the list to take it off.
 ##   - Without dragging: click (or focus) an item to see it, then Equip / Unequip; double-click
-##     an item to wear or take it off at once. Lock protects an item from Salvage; Salvage all
-##     unlocked R clears out the spare R items in one go.
+##     an item to wear or take it off at once. Lock protects an item from Salvage; Salvage (for Scrap, a
+##     placeholder currency) breaks an item down; Salvage all clears out every unlocked, unworn
+##     item up to the rarity picked on its left (Up to R / SR / SSR, saved per user).
 ## Equipment is shared by every hero (Meta.equipped). This replaced the Haven Armory's Equipment tab.
 
 const EquipIcon = preload("res://scripts/ui/equipment_icon.gd")
@@ -37,7 +38,9 @@ var rows := {}              # str(uid) -> Row
 var equip_button: Button
 var lock_button: Button
 var salvage_button: Button
-var salvage_r_button: Button
+var salvage_all_button: Button
+var salvage_filter: OptionButton  # the highest rarity Salvage all takes (Meta.salvage_rarity)
+var scrap_chip: HBoxContainer      # the Scrap salvaging has given (GameData.SALVAGE_CURRENCY)
 
 
 func _init() -> void:
@@ -83,11 +86,27 @@ func _build() -> void:
 	count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	count_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	crow.add_child(count_label)
-	salvage_r_button = UI.button("", 11, Color("7a4a3a"))
-	salvage_r_button.custom_minimum_size = Vector2(0, 26)
-	salvage_r_button.focus_mode = Control.FOCUS_NONE
-	salvage_r_button.pressed.connect(salvage_all_r)
-	crow.add_child(salvage_r_button)
+	scrap_chip = UI.hbox(4)
+	crow.add_child(scrap_chip)
+	# Salvage all, with the rarity it goes up to picked on its left
+	var srow := UI.hbox(6)
+	mv.add_child(srow)
+	salvage_filter = OptionButton.new()
+	for r in 3:
+		salvage_filter.add_item(["Up to R", "Up to SR", "Up to SSR"][r], r)
+	salvage_filter.add_theme_font_size_override("font_size", 11)
+	salvage_filter.custom_minimum_size = Vector2(96, 26)
+	salvage_filter.focus_mode = Control.FOCUS_NONE
+	salvage_filter.tooltip_text = "Which rarities Salvage all takes: this one and every rarity below it. Locked and worn items are always kept."
+	salvage_filter.select(Meta.salvage_rarity)
+	salvage_filter.item_selected.connect(set_salvage_rarity)
+	srow.add_child(salvage_filter)
+	salvage_all_button = UI.button("", 11, Color("7a4a3a"))
+	salvage_all_button.custom_minimum_size = Vector2(0, 26)
+	salvage_all_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	salvage_all_button.focus_mode = Control.FOCUS_NONE
+	salvage_all_button.pressed.connect(salvage_all)
+	srow.add_child(salvage_all_button)
 	var drop := ListDrop.new()
 	drop.win = self
 	drop.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -95,7 +114,7 @@ func _build() -> void:
 	mv.add_child(drop)
 	list_scroll = ScrollContainer.new()
 	list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	list_scroll.custom_minimum_size = Vector2(372, 432)
+	list_scroll.custom_minimum_size = Vector2(372, 400)
 	drop.add_child(list_scroll)
 	list_box = UI.vbox(4)
 	list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -233,7 +252,7 @@ func toggle_lock() -> bool:
 	return true
 
 
-## Salvages the selected item (never a locked or worn one). Returns the crystals it gave.
+## Salvages the selected item (never a locked or worn one). Returns the Scrap it gave.
 func salvage_selected() -> int:
 	var it := _item(selected)
 	if it.is_empty():
@@ -241,24 +260,33 @@ func salvage_selected() -> int:
 	var refund := Meta.salvage_item(int(it["uid"]))
 	if refund > 0:
 		Sfx.play("chest")
-		message = Loc.t("Salvaged for %d crystals.") % refund
+		message = Loc.t("Salvaged for %d Scrap.") % refund
 		var ids := _uids()
 		selected = ids[0] if not ids.is_empty() else "slot:helmet"
 	refresh()
 	return refund
 
 
-## Salvages every unlocked, unworn R item. Returns [items, crystals].
-func salvage_all_r() -> Array:
-	var res := Meta.salvage_all_unlocked_r()
+## Salvages every unlocked, unworn item up to the filter's rarity. Returns [items, Scrap].
+func salvage_all() -> Array:
+	var res := Meta.salvage_all_unlocked(Meta.salvage_rarity)
 	if res[0] > 0:
 		Sfx.play("chest")
-		message = Loc.t("Salvaged %d R items for %d crystals.") % res
+		message = Loc.t("Salvaged %d items for %d Scrap.") % res
 		if _item(selected).is_empty() and not selected.begins_with("slot:"):
 			var ids := _uids()
 			selected = ids[0] if not ids.is_empty() else "slot:helmet"
 	refresh()
 	return res
+
+
+## The Salvage all filter: salvage items of this rarity and below (0 R, 1 SR, 2 SSR). Saved.
+func set_salvage_rarity(r: int) -> void:
+	Meta.salvage_rarity = clampi(r, 0, 2)
+	Meta.save_game()
+	if salvage_filter.selected != Meta.salvage_rarity:
+		salvage_filter.select(Meta.salvage_rarity)
+	_fill_filters()
 
 
 func select(id: String) -> void:
@@ -338,9 +366,18 @@ func _fill_filters() -> void:
 		filter_row.add_child(b)
 	count_label.text = Loc.t("%d / %d items") % [Meta.gear.size(), GameData.EQUIP_INVENTORY_CAP]
 	count_label.add_theme_color_override("font_color", Color("ff8a8a") if Meta.inventory_full() else UI.MUTED)
-	var rs: Array = Meta.gear.filter(func(i): return int(i["rarity"]) == 0 and Meta.can_salvage(int(i["uid"])))
-	salvage_r_button.text = Loc.t("Salvage all unlocked R  (%d items, +%d crystals)") % [rs.size(), rs.size() * GameData.EQUIP_SALVAGE[0]]
-	salvage_r_button.disabled = rs.is_empty()
+	for c in scrap_chip.get_children():
+		c.queue_free()
+	var chip := UI.currency_chip(GameData.SALVAGE_CURRENCY, str(Meta.currency(GameData.SALVAGE_CURRENCY)), 12)
+	chip.tooltip_text = Loc.t("Scrap: what salvaging gives. What it buys comes later.")
+	chip.mouse_filter = Control.MOUSE_FILTER_PASS
+	scrap_chip.add_child(chip)
+	var rs: Array = Meta.salvage_all_targets(Meta.salvage_rarity)
+	var gain := 0
+	for i in rs:
+		gain += int(GameData.EQUIP_SALVAGE[int(i["rarity"])])
+	salvage_all_button.text = Loc.t("Salvage all unlocked  (%d items, +%d Scrap)") % [rs.size(), gain]
+	salvage_all_button.disabled = rs.is_empty()
 
 
 func _fill_list() -> void:
@@ -456,7 +493,7 @@ func _update_buttons() -> void:
 	lock_button.disabled = not have
 	lock_button.text = "Unlock" if have and bool(it["locked"]) else "Lock"
 	salvage_button.disabled = not have or not Meta.can_salvage(uid)
-	salvage_button.text = Loc.t("Salvage  +%d") % GameData.EQUIP_SALVAGE[int(it["rarity"])] if have and Meta.can_salvage(uid) else "Salvage"
+	salvage_button.text = Loc.t("Salvage  +%d Scrap") % GameData.EQUIP_SALVAGE[int(it["rarity"])] if have and Meta.can_salvage(uid) else "Salvage"
 
 
 func _notification(what: int) -> void:

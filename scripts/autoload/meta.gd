@@ -35,7 +35,8 @@ var last_workshop: Dictionary = {}  # what the hopper did when the last run ende
 # "done". A fresh save starts at the first step; saves from before the tutorial skip it.
 var tutorial := "done"
 var no_tutorial := false  # tests and sims: the tutorial never starts or blocks input
-var tutorials_off := false  # the player turned every tutorial off: a device setting (settings.json)
+var tutorials_off := false  # this user turned every tutorial off (saved in their own save, reset with it)
+var salvage_rarity := 0     # Equipment app: the highest rarity "Salvage all" takes (0 R, 1 SR, 2 SSR)
 
 ## A building was upgraded. Hook for future building effects (see building_effect()).
 signal building_upgraded(id: String, level: int)
@@ -169,7 +170,6 @@ func load_settings() -> void:
 	volume = clampf(float(data.get("volume", 0.8)), 0.0, 1.0)
 	language = String(data.get("language", "en"))
 	last_user = clampi(int(data.get("last_user", 0)), 0, SLOT_COUNT - 1)
-	tutorials_off = bool(data.get("tutorials_off", false))
 
 
 func save_settings() -> void:
@@ -179,7 +179,7 @@ func save_settings() -> void:
 	if f == null:
 		push_error("Could not write settings: %s" % SETTINGS_PATH)
 		return
-	f.store_string(JSON.stringify({"volume": volume, "language": language, "last_user": last_user, "tutorials_off": tutorials_off}, "\t"))
+	f.store_string(JSON.stringify({"volume": volume, "language": language, "last_user": last_user}, "\t"))
 
 
 ## The single save from before users existed becomes User 1 (its name is asked for at the next
@@ -286,6 +286,8 @@ func _reset_state() -> void:
 	selected_hero = STARTER_HERO
 	tokens = {}
 	tutorial = "yukiko"
+	tutorials_off = false
+	salvage_rarity = 0
 	starlight = {"hero": 0, "relic": 0}
 	total_pulls = 0
 	runs = 0
@@ -413,6 +415,8 @@ func load_game() -> void:
 	_give_grants()
 	last_workshop = {}
 	tutorial = str(data.get("tutorial", "done"))  # saves from before the tutorial skip it
+	tutorials_off = bool(data.get("tutorials_off", false))  # (per user; settings.json held it before)
+	salvage_rarity = clampi(int(data.get("salvage_rarity", 0)), 0, 2)
 	selected_stage = str(data.get("selected_stage", "meadow"))
 	if not GameData.STAGES.has(selected_stage) or not is_stage_unlocked(selected_stage):
 		selected_stage = "meadow"
@@ -459,6 +463,8 @@ func save_game() -> void:
 		"next_item_uid": next_item_uid,
 		"grants": grants,
 		"tutorial": tutorial,
+		"tutorials_off": tutorials_off,
+		"salvage_rarity": salvage_rarity,
 	}, "\t"))
 
 
@@ -691,8 +697,8 @@ func pull_cost(banner_id: String, count: int) -> int:
 func can_pull(banner_id: String, count: int) -> bool:
 	if pull_blocked(banner_id, count):
 		return false
-	if GameData.BANNERS[banner_id]["pool"] == "equipment" and not equipment_unlocked():
-		return false  # Equipment Banners open with Daisy's equipment tutorial
+	if GameData.BANNERS[banner_id]["pool"] == "equipment" and not equipment_summons_open():
+		return false  # Equipment Banners open with Daisy's equipment tutorial done
 	return currency(GameData.BANNERS[banner_id]["currency"]) >= pull_cost(banner_id, count)
 
 
@@ -834,11 +840,17 @@ func get_start_mods(hero_id: String) -> Dictionary:
 # gear holds every owned item record (see GameData.roll_equipment); equipped maps a slot to the
 # uid of the item in it. Equipment applies to whichever hero is active.
 
-## Equipment Banners (and the free armor in Daily Deals) open with Daisy's equipment tutorial: when
-## it reaches the Royal Parlor (the "equipment_unlocked" grant), or once the tutorial is done or
-## skipped (saves from before it count as done). Tests and sims run with them open.
+## Equipment counts as introduced once Daisy's equipment tutorial reaches the Royal Parlor (the
+## "equipment_unlocked" grant), or once the tutorial is done or skipped (saves from before it
+## count as done).
 func equipment_unlocked() -> bool:
 	return no_tutorial or tutorial == "done" or "equipment_unlocked" in grants
+
+
+## Equipment Banners can be summoned on once Daisy's equipment tutorial is finished or skipped
+## (or tutorials are off: the tutorial counts as done). Tests and sims run with them open.
+func equipment_summons_open() -> bool:
+	return no_tutorial or tutorial == "done"
 
 
 func unlock_equipment() -> void:
@@ -848,22 +860,41 @@ func unlock_equipment() -> void:
 		changed.emit()
 
 
-# Daily Deals: a one-time free R body armor (the equipment tutorial claims it; it stays on offer
-# until claimed). Claiming records "deal_free_armor" and the item's uid in grants.
+# Daily Deals: a one-time free R body armor. The card only appears once Daisy's equipment
+# tutorial brings the player to it ("deal_free_armor_offered"); skipping her part gives the armor
+# straight away instead. Claiming records "deal_free_armor" and the item's uid in grants.
 const FREE_ARMOR_GRANT := "deal_free_armor"
+const FREE_ARMOR_OFFER := "deal_free_armor_offered"
 
 
 func free_armor_claimed() -> bool:
 	return FREE_ARMOR_GRANT in grants
 
 
+## Whether Daily Deals shows the card at all (offered by the tutorial, or already claimed).
+func free_armor_shown() -> bool:
+	return FREE_ARMOR_OFFER in grants or free_armor_claimed()
+
+
+func offer_free_armor() -> void:
+	if not FREE_ARMOR_OFFER in grants:
+		grants.append(FREE_ARMOR_OFFER)
+		save_game()
+		changed.emit()
+
+
 func free_armor_available() -> bool:
-	return equipment_unlocked() and not free_armor_claimed() and not inventory_full()
+	return FREE_ARMOR_OFFER in grants and not free_armor_claimed() and not inventory_full()
 
 
 ## Claims the free armor: a fresh R body armor into the inventory. Returns it ({} if refused).
-func claim_free_armor() -> Dictionary:
-	if not free_armor_available():
+## gift: a skipped tutorial pays it without the Daily Deals offer (with a full inventory it is
+## offered there instead, to claim later).
+func claim_free_armor(gift: bool = false) -> Dictionary:
+	if gift and not free_armor_claimed() and inventory_full():
+		offer_free_armor()
+		return {}
+	if not (free_armor_available() or (gift and not free_armor_claimed())):
 		return {}
 	var rec := add_item(GameData.roll_equipment("body", 0))
 	grants.append(FREE_ARMOR_GRANT)
@@ -947,28 +978,34 @@ func can_salvage(uid: int) -> bool:
 	return not it.is_empty() and not bool(it["locked"]) and not is_equipped(uid)
 
 
-## Breaks an item down for crystals (EQUIP_SALVAGE by rarity). Returns the crystals, 0 if refused.
+## Breaks an item down for Scrap (GameData.SALVAGE_CURRENCY, EQUIP_SALVAGE by rarity). Returns
+## the Scrap, 0 if refused.
 func salvage_item(uid: int, save: bool = true) -> int:
 	if not can_salvage(uid):
 		return 0
 	var it := find_item(uid)
 	var refund: int = GameData.EQUIP_SALVAGE[int(it["rarity"])]
 	gear.erase(it)
-	crystals += refund
+	add_currency(GameData.SALVAGE_CURRENCY, refund)
 	if save:
 		save_game()
 		changed.emit()
 	return refund
 
 
-## Salvages every unlocked, unequipped R item. Returns [items, crystals].
-func salvage_all_unlocked_r() -> Array:
+## The items "Salvage all" would take: unlocked, unworn, of rarity max_rarity or below
+## (0 R, 1 SR, 2 SSR).
+func salvage_all_targets(max_rarity: int) -> Array:
+	return gear.filter(func(it): return int(it["rarity"]) <= max_rarity and can_salvage(int(it["uid"])))
+
+
+## Salvages every unlocked, unworn item of rarity max_rarity or below. Returns [items, Scrap].
+func salvage_all_unlocked(max_rarity: int) -> Array:
 	var count := 0
 	var total := 0
-	for it in gear.duplicate():
-		if int(it["rarity"]) == 0 and can_salvage(int(it["uid"])):
-			total += salvage_item(int(it["uid"]), false)
-			count += 1
+	for it in salvage_all_targets(max_rarity):
+		total += salvage_item(int(it["uid"]), false)
+		count += 1
 	if count > 0:
 		save_game()
 		changed.emit()
