@@ -2,6 +2,26 @@
 	"_help": "Patch notes, newest version first. Each build's version is project.godot's application/config/version; tools/export.ps1 refuses to export a version with no entry here, writes the entry as 'MRL-Survivors v<version> patch notes.txt' next to the exe, and names the exe 'MRL-Survivors v<version>.exe'. In the game, MRL Fanclub Bot posts every entry in Parley's MRL Fanclub > patch-notes channel (parley_store.gd). notes: short lines, {\"en\": [...], \"zh_CN\": [...]} (a missing language falls back to en).",
 	"versions": [
 		{
+			"version": "0.1.7",
+			"date": "2026-12-02",
+			"notes": {
+				"en": [
+					"Medium Camps are tougher: they wake later, have more and sturdier guards, and a bigger Captain.",
+					"New Area Damage stat, with a helmet affix (Blasting / Detonation) and a Demolition trait.",
+					"Test Lab prototype: weapons are rewards. Level-ups offer traits only, Outposts give a new weapon, and Camps, Strongholds and Event Chests level one. Weapons top out at level 5.",
+					"Abby's tutorial gift is 1000 crystals.",
+					"Weapon stat lines in the Glossary are fully translated."
+				],
+				"zh_CN": [
+					"中型营地更难：出现更晚，守卫更多更结实，队长也更大。",
+					"新增范围伤害属性，附带头盔词缀（爆破 / 引爆）和拆迁特性。",
+					"测试实验室原型：武器成为奖励。升级只提供特性，前哨给新武器，营地、要塞和事件宝箱用于升级武器。武器最高 5 级。",
+					"阿比的教程礼物为 1000 水晶。",
+					"图鉴中的武器属性行已全部翻译。"
+				]
+			}
+		},
+		{
 			"version": "0.1.6",
 			"date": "2026-12-01",
 			"notes": {
