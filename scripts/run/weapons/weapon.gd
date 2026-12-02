@@ -35,7 +35,17 @@ func setup(p, w, weapon_id: String) -> void:
 	player = p
 	world = w
 	id = weapon_id
-	stats = GameData.weapon_stats(id, level)
+	_refresh_stats()
+
+
+## Test Lab ("weapon_rewards"): lab steps and a lower level cap, and each trait tier taken also
+## grants its stat package. Standard mode: the usual 9 steps.
+func lab() -> bool:
+	return GameData.weapon_rewards(world.mode)
+
+
+func _refresh_stats() -> void:
+	stats = GameData.weapon_stats(id, level, lab(), traits.size())
 
 
 func data() -> Dictionary:
@@ -43,7 +53,7 @@ func data() -> Dictionary:
 
 
 func max_level() -> int:
-	return GameData.WEAPON_MAX_LEVEL
+	return GameData.weapon_max_level(lab())
 
 
 func has(trait_id: String) -> bool:
@@ -72,9 +82,26 @@ func area() -> float:
 	return float(player.stats["area"])
 
 
+## Area Damage stat: x the damage of explosions, shockwaves, zones and bursts.
+func area_dmg() -> float:
+	return float(player.stats["area_damage"])
+
+
+## deal() for an area hit (the damage is already base damage; the Area Damage stat is applied here).
+func deal_area(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
+	deal(e, amount * area_dmg(), kb)
+
+
 func level_up() -> void:
 	level = mini(level + 1, max_level())
-	stats = GameData.weapon_stats(id, level)
+	_refresh_stats()
+
+
+## Debug (F12): jump to a level (1..max), keeping the traits.
+func set_level(lv: int) -> void:
+	level = clampi(lv, 1, max_level())
+	_refresh_stats()
+	player._recalc()
 
 
 func add_trait(trait_id: String) -> void:
@@ -82,6 +109,8 @@ func add_trait(trait_id: String) -> void:
 		traits.append(trait_id)
 		if GameData.find_trait(id, trait_id).get("priority", false):
 			priority = true
+		if lab():
+			_refresh_stats()  # the tier's stat package
 
 
 func add_event_trait(trait_id: String) -> void:
@@ -150,7 +179,7 @@ func credit(dealt: float, hit: float, e) -> void:
 ## This run's record for Meta.record_run.
 func run_record() -> Dictionary:
 	return {"id": id, "time": run_time, "damage": run_damage, "kills": run_kills, "elite_kills": run_elite_kills,
-		"boss_kills": run_boss_kills, "best_hit": run_best_hit, "level": level, "traits": traits + event_traits + camp_traits}
+		"boss_kills": run_boss_kills, "best_hit": run_best_hit, "level": level, "maxed": level >= max_level(), "traits": traits + event_traits + camp_traits}
 
 
 ## Elites, champions and bosses: what priority traits aim at first.
@@ -306,7 +335,7 @@ func aoe(pos: Vector2, r: float, amount: float, kb: float = 0.0) -> int:
 	for e in world.query_enemies(pos, r):
 		var diff: Vector2 = e.position - pos
 		if not e.dead and diff.length() <= r + e.radius:
-			deal(e, amount, diff.normalized() * kb)
+			deal_area(e, amount, diff.normalized() * kb)
 			hits += 1
 	return hits
 

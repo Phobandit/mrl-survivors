@@ -1,7 +1,6 @@
 extends CanvasLayer
 ## Developer debug panel (debug builds only; opened from the PC desktop's Start menu, or F12
-## during a run): add or clear any currency (Materials and
-## Ingots too), build and max the Workshop tools, add equipment, and set Haven building levels.
+## during a run): add or clear any currency (Ingots too), add consumables and add equipment.
 ## Changes save immediately. Works on any screen, including mid-run (the game stays paused
 ## while it is open).
 
@@ -11,7 +10,7 @@ const TOKEN_STEPS := [1, 10, 100]
 
 var main
 var amount_labels := {}  # currency id -> Label
-var stock_label: Label = null  # Workshop tool charges
+var stock_label: Label = null  # consumables owned
 var gear_label: Label = null   # equipment inventory size
 var was_paused := false
 
@@ -42,7 +41,7 @@ func _ready() -> void:
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 4)
 	v.add_child(grid)
-	for id in GameData.CURRENCY_ORDER + GameData.TOWN_CURRENCIES:
+	for id in GameData.CURRENCY_ORDER:
 		var chip := UI.currency_chip(id, GameData.CURRENCIES[id]["plural"], 15)
 		chip.custom_minimum_size.x = 150
 		grid.add_child(chip)
@@ -113,33 +112,51 @@ func _ready() -> void:
 			main.close_debug_menu())
 		camp_row.add_child(cchest)
 
-	# Out of a run: Haven building levels, to preview how each level looks
-	if w == null or not "events" in w:
+	# Test Lab runs: weapon rewards (the menu closes first, so a reward's menu isn't unpaused)
+	if w != null and "weapon_reward_queue" in w and w.lab_rewards():
 		v.add_child(HSeparator.new())
-		v.add_child(UI.label(Loc.t("%s building levels (all buildings)") % GameData.BASE_NAME, 18, Color("c0733a"), HORIZONTAL_ALIGNMENT_CENTER))
-		var base_row := UI.hbox(10)
-		base_row.alignment = BoxContainer.ALIGNMENT_CENTER
-		v.add_child(base_row)
-		for lv in range(1, GameData.BASE_MAX_LEVEL + 1):
-			var lb := UI.button(Loc.t("Set all to Lv %d") % lv, 14, Color("c0733a").darkened(0.35))
-			lb.custom_minimum_size.x = 150
-			lb.pressed.connect(func():
-				for bid in GameData.BASE_BUILDINGS:
-					Meta.set_building_level(bid, lv)
-				Sfx.play("sparkle"))
-			base_row.add_child(lb)
+		v.add_child(UI.label("Weapon rewards (Test Lab)", 18, Color("6fa8ff"), HORIZONTAL_ALIGNMENT_CENTER))
+		var wr_row := UI.hbox(10)
+		wr_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_child(wr_row)
+		for spec in [["Reward: new weapon", "new"], ["Reward: weapon level", "level"]]:
+			var rb := UI.button(spec[0], 14, Color("2f5aa8"))
+			rb.pressed.connect(func():
+				main.close_debug_menu()
+				w.grant_weapon_reward(spec[1]))
+			wr_row.add_child(rb)
+		var two := UI.button("Two level-up chests", 14, Color("8a6a1f"))
+		two.pressed.connect(func():
+			main.close_debug_menu()
+			w.grant_level_up_chests(2))
+		wr_row.add_child(two)
+		var maxall := UI.button("Max all weapons", 14, Color("2f7a4a"))
+		maxall.pressed.connect(func():
+			for wp in w.player.weapons.values():
+				wp.set_level(wp.max_level())
+			main.close_debug_menu())
+		wr_row.add_child(maxall)
+		for wid in w.player.weapons:  # set a weapon's level
+			var lv_row := UI.hbox(6)
+			lv_row.alignment = BoxContainer.ALIGNMENT_CENTER
+			v.add_child(lv_row)
+			lv_row.add_child(UI.label("%s  level" % GameData.WEAPONS[wid]["name"], 14, UI.MUTED))
+			for lv in range(1, w.player.weapons[wid].max_level() + 1):
+				var lb := UI.button(str(lv), 14, Color("3a4a6a"))
+				lb.custom_minimum_size = Vector2(36, 30)
+				lb.pressed.connect(func():
+					w.player.weapons[wid].set_level(lv)
+					main.close_debug_menu())
+				lv_row.add_child(lb)
 
-	# Workshop: Materials for building upgrades, and the tools used in runs
+	# The consumables used in runs
 	var ws_row := UI.hbox(12)
 	ws_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(ws_row)
-	var mats := UI.button("+500 %s" % GameData.MATERIALS_NAME, 15, GameData.CURRENCIES[GameData.MATERIALS]["color"].darkened(0.45))
-	mats.pressed.connect(func(): _change(GameData.MATERIALS, 500))
-	ws_row.add_child(mats)
-	var cons := UI.button("Max every Workshop tool", 15, Color("5a4a8a"))
+	var cons := UI.button("+5 of every consumable", 15, Color("5a4a8a"))
 	cons.pressed.connect(func():
 		for cid in GameData.CONSUMABLE_ORDER:
-			Meta.tools[cid] = GameData.TOOL_MAX_CHARGES
+			Meta.stock[cid] = mini(Meta.consumable_count(cid) + 5, GameData.CONSUMABLE_MAX_STOCK)
 		Meta.save_game()
 		Meta.changed.emit()
 		Sfx.play("sparkle")
@@ -268,7 +285,7 @@ func _update_amounts() -> void:
 	if gear_label != null:
 		gear_label.text = Loc.t("Items %d / %d") % [Meta.gear.size(), GameData.EQUIP_INVENTORY_CAP]
 	if stock_label != null:
-		stock_label.text = Loc.t("Charges: ") + "  ".join(GameData.CONSUMABLE_ORDER.map(func(c): return "%s %d" % [GameData.CONSUMABLES[c]["short"], Meta.tool_charges(c)]))
+		stock_label.text = Loc.t("Owned: ") + "  ".join(GameData.CONSUMABLE_ORDER.map(func(c): return "%s %d" % [GameData.CONSUMABLES[c]["short"], Meta.consumable_count(c)]))
 
 
 ## Restores the pause state the game had before the panel opened.

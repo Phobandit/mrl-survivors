@@ -1,8 +1,7 @@
 extends Node
 ## Captures a screenshot of a menu screen for layout checks, then quits.
 ## Usage: godot --path . res://tests/screenshot.tscn -- <screen> <out.png> [pull]
-##   screen: menu (Select User) | pc <page> | gacha | collection | barracks | setup | town | settings | debug | (run modes)
-##   pull: also do a 10x summon first (gacha only)    tip <n>: then focus result card n (gacha only)
+##   screen: menu (Select User) | pc <page> | collection | setup | settings | debug | (run modes)
 ##   owned: unlock sample heroes (heroes only)
 ## Saving goes to a private test folder (Meta.begin_test_sandbox), so this never changes real progress.
 
@@ -47,17 +46,15 @@ func _play_tutorial_to(main, want: String) -> void:
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
-	var screen: String = args[0] if args.size() > 0 else "gacha"
+	var screen: String = args[0] if args.size() > 0 else "menu"
 	var out: String = args[1] if args.size() > 1 else "user://screenshot.png"
 	Meta.begin_test_sandbox()  # saves go to this process's own folder, never the real ones
 
 	var main = MainScript.new()
 	add_child(main)
-	if "stocked" in args:  # Workshop demo: Materials, a hopper, and tools at various charges
+	if "stocked" in args:  # some crystals and consumables
 		Meta.crystals = 2400
-		Meta.tokens[GameData.MATERIALS] = 260
-		Meta.workshop["hopper"] = 1200
-		Meta.tools = {"reroll": 2, "banish": 1}
+		Meta.stock = {"reroll": 2, "banish": 1}
 	var lang_arg := args.find("lang")  # lang <code>: show the screen in that language (not saved)
 	if lang_arg >= 0 and lang_arg + 1 < args.size():
 		Loc.set_language(args[lang_arg + 1], false)
@@ -77,22 +74,11 @@ func _ready() -> void:
 		Meta.gear[2]["locked"] = true
 		randomize()
 	match screen:
-		"gacha":
-			main.show_gacha()
 		"collection":
 			if "records" in args:  # sample records for the selected hero (sandboxed)
 				Meta.hero_stats[Meta.selected_hero] = {"runs": 14, "wins": 3, "play_time": 4870.0, "kills": 9312, "best_kills": 1874, "elite_kills": 41, "boss_kills": 3, "best_level": 34, "best_time": 712.0, "crystals": 1960}
-			main.show_armory()  # weapons (toys are in the PC Collection app, equipment in the PC Equipment app)
-			if "weapons" in args:  # weapons tab; an optional weapon id picks the one shown
-				await get_tree().process_frame
-				main.current._set_tab("weapons")
-				for a in args:
-					if GameData.WEAPONS.has(a):
-						main.current._view(a)
-				if "scrolled" in args:
-					await get_tree().process_frame
-					main.current.detail_scroll.scroll_vertical = 100000
-		"heroes", "barracks", "setup":  # barracks [owned] [records] [view <id>]; setup = pre-run screen
+			main.show_pc("desktop")  # (weapons moved to the Glossary app: use `pc glossary`)
+		"setup":  # setup [owned] [vixen] [records] [test_lab] [details [<hero id>]]: the pre-run screen
 			if "owned" in args:  # preview with a few heroes unlocked (save is restored after)
 				Meta.heroes["solenne"] = 2
 				Meta.heroes["vesper"] = 1
@@ -102,16 +88,14 @@ func _ready() -> void:
 				Meta.selected_hero = "vixen"
 			if "records" in args:  # sample records for the selected hero (sandboxed)
 				Meta.hero_stats[Meta.selected_hero] = {"runs": 14, "wins": 3, "play_time": 4870.0, "kills": 9312, "best_kills": 1874, "elite_kills": 41, "boss_kills": 3, "best_level": 34, "best_time": 712.0, "crystals": 1960}
-			if screen == "setup" and "test_lab" in args:  # setup test_lab: the Test Lab app's pre-run screen
+			if "test_lab" in args:  # the Test Lab app's pre-run screen
 				main.show_test_lab("pc")
-			elif screen == "setup":
-				main.show_run_setup()
 			else:
-				main.show_barracks()
-				var vi := args.find("view")
-				if vi >= 0:
-					await get_tree().process_frame
-					main.current._view(args[vi + 1])
+				main.show_run_setup()
+			if "details" in args:  # the hero popup, on the active hero or the one named after it
+				await get_tree().process_frame
+				var di := args.find("details")
+				main.current.show_details(args[di + 1] if di + 1 < args.size() and GameData.HEROES.has(args[di + 1]) else "")
 		"tutorial":  # tutorial <step id>: the new-player tutorial played up to that step (tutorial.gd STEPS)
 			var want: String = args[2] if args.size() > 2 else "parley_icon"
 			Meta.no_tutorial = false
@@ -212,7 +196,7 @@ func _ready() -> void:
 			main.show_pc("desktop")
 			await get_tree().process_frame
 			main.current.page.open_settings()
-		"pc":  # pc [boot|login|desktop|start|settings|parley|parley_dm|parley_empty]: the PC menu at that page (default login)
+		"pc":  # pc [disclaimer|boot|login|desktop|start|settings|parley|parley_dm|parley_empty]: the PC menu at that page (default login)
 			var SaveSlots = load("res://scripts/ui/pc/save_slot_manager.gd")
 			var page := "login"
 			if "named" in args:  # sample users (in the sandbox): User 1 named, User 2 a pre-names save, User 3 new
@@ -238,13 +222,18 @@ func _ready() -> void:
 				lp.name_edit.caret_column = 3
 				lp._update_name_box()
 			for a in args:
-				if a in ["boot", "login", "desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "parley_patch", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates", "parlor_results", "parlor_star", "parlor_relic", "parlor_toy_results", "collection", "collection_dolls", "collection_figures", "collection_merch", "collection_detail"]:
+				if a in ["disclaimer", "boot", "login", "desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "parley_patch", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates", "parlor_results", "parlor_star", "parlor_relic", "parlor_toy_results", "collection", "collection_dolls", "collection_figures", "collection_merch", "collection_detail", "glossary"]:
 					page = a
-			if page in ["desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "parley_patch", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates", "parlor_results", "parlor_star", "parlor_relic", "parlor_toy_results", "collection", "collection_dolls", "collection_figures", "collection_merch", "collection_detail"]:
+			if page in ["desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "parley_patch", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates", "parlor_results", "parlor_star", "parlor_relic", "parlor_toy_results", "collection", "collection_dolls", "collection_figures", "collection_merch", "collection_detail", "glossary"]:
 				SaveSlots.active_slot = 0 if "named" in args else 1  # shown as logged in, keeping the loaded save
 				main.show_pc("desktop")
 			elif not "name_box" in args and not "delete_box" in args:
 				main.show_pc(page)
+			if page == "disclaimer":  # held at the end, prompt shown
+				var d = main.current.page
+				d._t = d.prompt_time() + 0.5
+				d._process(0.0)
+				d.set_process(false)
 			if page == "boot":
 				main.current.page.set_process(false)  # hold the boot screen
 				main.current.page._bar.value = 0.6
@@ -267,6 +256,18 @@ func _ready() -> void:
 				if page == "daisy_chat":
 					main.current.page.window.close()
 					main.current.page.open_conversation("dm_daisy")
+			if page == "glossary":  # Glossary app: glossary [<weapon id>] [scrolled]
+				for app in load("res://scripts/ui/pc/pc_apps.gd").APPS:
+					if app["id"] == "glossary":
+						main.current.open_app(app)
+				await get_tree().process_frame
+				var gw = main.current.page.window
+				for a in args:
+					if GameData.WEAPONS.has(a):
+						gw._show(a)
+				if "scrolled" in args:
+					await get_tree().process_frame
+					gw.detail_scroll.scroll_vertical = 100000
 			if page.begins_with("collection"):  # Collection app: collection (dolls) / _dolls / _figures / _merch / _detail
 				Meta.relics = {}  # a sample collection (sandboxed): most toys owned, a few missing, one maxed
 				var k := 0
@@ -305,11 +306,11 @@ func _ready() -> void:
 						pa.show_tab(page.substr(7))
 					"parlor_toy_results":  # a 10x Legendary Mystery Box
 						seed(5)
-						Meta.tokens["gold_key"] = 9
+						Meta.tokens["gold_key"] = 12
 						pa.summon("relic_legend", 10)
 					"parlor_results":
 						seed(11)
-						Meta.tokens["gold_sigil"] = 9
+						Meta.tokens["gold_sigil"] = 12
 						pa.summon("hero_legend", 10)
 					"parlor_star":  # a full Starlight meter: the free summon is ready
 						Meta.starlight["hero"] = GameData.STARLIGHT_MAX
@@ -946,11 +947,24 @@ func _ready() -> void:
 				await get_tree().create_timer(0.3).timeout
 				print("TOOLTIP visible=%s" % hud.tooltip.visible)
 			get_tree().paused = true
+		"weapon_reward":  # weapon_reward [new|level] [trait]: a Test Lab weapon reward pick (new weapons, or weapon levels)
+			main.game_mode = "test"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			if "level" in args:
+				w.player.add_weapon("shotgun")
+				w.player.weapons["shotgun"].level = 2
+				if "melee" in args:
+					w.player.add_weapon("greataxe")
+			w.queue_weapon_reward("level" if "level" in args else "new", "Camp" if "level" in args else "Outpost")
 		"pause":
 			main.start_run()
 			await get_tree().process_frame
 			main.current.hud.show_pause()
-		"levelup", "trait":
+		"levelup", "trait":  # [lab] [real]: lab = a Test Lab run; real = the cards the game would roll
+			if "lab" in args:
+				main.game_mode = "test"
 			main.start_run()
 			await get_tree().process_frame
 			var w = main.current
@@ -973,6 +987,8 @@ func _ready() -> void:
 					opts[0] = {"kind": "trait", "id": "riot_shield", "tier": 4}
 			if "four" in args:  # Fourth Card (necklace unique): four real cards
 				opts = w.player.get_upgrade_options(4)
+			if "real" in args:
+				opts = w.player.get_upgrade_options(3)
 			w.offer = opts
 			if screen == "trait":
 				w.hud.show_trait_choice(opts[0], opts)
@@ -980,47 +996,9 @@ func _ready() -> void:
 				w.open_event_chest()
 			else:
 				w.hud.show_level_up(opts, false, "level" if "milestone" in args else "")
-		"town":  # town [lv2|lv3|mixed] [focus <id>] [open <id>]: Haven, levels sandboxed
-			for a in args:
-				if a in ["lv1", "lv2", "lv3"]:
-					for bid in GameData.BASE_BUILDINGS:
-						Meta.base_levels[bid] = int(a.substr(2))
-			if "mixed" in args:
-				var lvs := [1, 2, 3, 2, 3]
-				var i := 0
-				for bid in GameData.BASE_BUILDINGS:
-					Meta.base_levels[bid] = lvs[i % lvs.size()]
-					i += 1
-			main.show_town()
-			await get_tree().process_frame
-			await get_tree().process_frame
-			var fi := args.find("focus")
-			if fi >= 0:
-				main.current.buildings[args[fi + 1]].grab_focus()
-			if "craft" in args:
-				main.current.set_meta("workshop_tab", "craft")
-			var oi := args.find("open")
-			if oi >= 0:
-				main.current._open_building(args[oi + 1])
-			if "upgrades" in args:
-				main.current._show_upgrades()
 		_:
 			main.show_menu()
 	await get_tree().process_frame
-	if screen == "gacha" and "starlight" in args:  # full hero meter, Starlight banner selected
-		Meta.starlight["hero"] = GameData.STARLIGHT_MAX
-		main.current._select_category("hero")
-		main.current._select_banner("starlight")
-	if screen == "gacha" and "pull" in args:
-		var bid := "hero_common"
-		for a in args:
-			if GameData.BANNERS.has(a):
-				bid = a
-		var b: Dictionary = GameData.BANNERS[bid]
-		Meta.add_currency(b["currency"], int(b["cost10"]))
-		main.current._select_category(b["pool"])
-		main.current._select_banner(bid)
-		main.current._do_pull(10)
 	var hpi := args.find("hp")  # hp <fraction> [shield]: run modes, the hero's health (health globe)
 	if hpi >= 0 and hpi + 1 < args.size() and main.current != null and "player" in main.current:
 		var pl = main.current.player
@@ -1031,9 +1009,9 @@ func _ready() -> void:
 		await get_tree().create_timer(1.2).timeout  # the globe eases to the new level
 		get_tree().paused = true
 	await get_tree().create_timer(1.5).timeout  # let reveal animations finish
-	var ti := args.find("tip")  # gacha: focus result card N so its relic tooltip shows
-	if screen == "gacha" and ti >= 0:
-		main.current.results.get_child(int(args[ti + 1])).grab_focus()
+	var si := args.find("scroll_up")  # parley: scroll the chat up N pixels first
+	if screen == "pc" and si >= 0 and main.current.page.window != null and "chat" in main.current.page.window:
+		main.current.page.window.chat.scroll.scroll_vertical -= int(args[si + 1])
 		await get_tree().create_timer(0.2).timeout
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()

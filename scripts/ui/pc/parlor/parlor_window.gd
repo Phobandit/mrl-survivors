@@ -1,6 +1,6 @@
 extends "res://scripts/ui/pc/pc_window.gd"
 ## The Royal Parlor as a PC desktop app (a pc_window): a tab list on the left (TABS) and the
-## open tab's page on the right. Summons go through Meta exactly as on the Haven summon screen
+## open tab's page on the right. Summons go through Meta exactly as the old summon screen did
 ## (gacha_screen.gd): same banners, odds, guarantees, Starlight and saving. A summon shows the
 ## results page (parlor_results.gd); Done returns to the tab.
 ##
@@ -90,8 +90,14 @@ func _make_page(id: String) -> Control:
 	match id:
 		"featured":
 			p = FeaturedPage.new()
-		"shop":
-			p = ShopPage.new()
+		"shop":  # taller than the window: it scrolls
+			var shop := ShopPage.new()
+			shop.set("win", self)
+			shop.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var scroll := ScrollContainer.new()
+			scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+			scroll.add_child(shop)
+			p = scroll
 		"rates":
 			p = RatesPage.new()
 		_:
@@ -263,7 +269,7 @@ func banner_detail(banner_id: String, pool: String) -> VBoxContainer:
 	p1.pressed.connect(func(): summon(banner_id, 1))
 	Tutorial.tag(p1, "pull:%s:1" % banner_id)
 	buttons.add_child(p1)
-	var p10 := PS.pull_button(Loc.t(verb + " x10"), GameData.currency_text(cur, b["cost10"]), Color("b0852b"))
+	var p10 := PS.pull_button(Loc.t(verb + " x10"), GameData.currency_text(cur, int(b["cost"]) * 10), Color("b0852b"))
 	p10.disabled = not Meta.can_pull(banner_id, 10)
 	p10.pressed.connect(func(): summon(banner_id, 10))
 	Tutorial.tag(p10, "pull:%s:10" % banner_id)

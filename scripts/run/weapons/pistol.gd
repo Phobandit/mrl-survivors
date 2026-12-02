@@ -134,7 +134,7 @@ func on_projectile_hit(p, e) -> void:
 		world.spawn_effect("ring", e.position, Color("ff9a5a"), r, 0.2)
 		for o in world.query_enemies(e.position, r):
 			if not o.dead and o != e and o.position.distance_to(e.position) <= r + o.radius:
-				deal(o, p.damage * 0.6)
+				deal_area(o, p.damage * 0.6)
 		if not e.dead:
 			deal(e, p.damage * 0.6)
 
@@ -235,6 +235,6 @@ func on_projectile_expire(p) -> void:
 		world.spawn_effect("ring", p.position, FOX_COLOR, r, 0.3)
 		for e in world.query_enemies(p.position, r):
 			if not e.dead and e.position.distance_to(p.position) <= r + e.radius:
-				deal(e, dmg() * 2.0)
+				deal_area(e, dmg() * 2.0)
 				if dot_roll("foxfire"):
 					afflict(e, dmg() * 0.5, 2.0, "foxfire")

@@ -92,7 +92,7 @@ func show_tab(id: String) -> void:
 	for c in page.get_children():
 		c.queue_free()
 	var t: Dictionary = TABS.filter(func(x): return x["id"] == id)[0]
-	page.add_child(PS.header(t["title"], t["desc"]))
+	page.add_child(PS.header(t["title"], t["desc"], false))
 	page.add_child(_track(t))
 	page.add_child(_coming_soon(t))
 

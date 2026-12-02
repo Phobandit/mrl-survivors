@@ -95,6 +95,7 @@ func _recalc(initial: bool = false) -> void:
 		"attack_speed": float(m.get("attack_speed", 0.0)),  # bonus, e.g. 0.25 = +25%
 		"interval": GameData.attack_interval(float(m.get("attack_speed", 0.0))),  # x each weapon's interval
 		"area": maxf(0.3, 1.0 + float(m.get("area_pct", 0.0))),
+		"area_damage": maxf(0.1, 1.0 + float(m.get("area_damage_pct", 0.0))),  # x explosions, shockwaves, zones, bursts
 		"magnet": (BASE_MAGNET + float(m.get("magnet_flat", 0.0))) * (1.0 + float(m.get("magnet_pct", 0.0))),
 		"xp": 1.0 + float(m.get("xp_pct", 0.0)),
 		"crystal": 1.0 + float(m.get("crystal_pct", 0.0)),
@@ -359,17 +360,40 @@ func get_upgrade_options(n: int = 3, exclude: Array = []) -> Array:
 	return result
 
 
-## Every weapon card that could be offered now (no generic traits), banishes removed.
+## Every weapon card a level-up could offer now (no generic traits), banishes removed. Test Lab
+## ("weapon_rewards"): none, weapons come from rewards (weapon_reward_options) and level-ups are
+## generic traits only.
 func _candidate_options() -> Array:
+	if GameData.weapon_rewards(world.mode):
+		return []
+	return _weapon_cards(true, true)
+
+
+## Weapon cards: a level for each held weapon below its cap (`levels`) and a new weapon for each
+## one you don't hold, with a free slot and not banished (`new_weapons`).
+func _weapon_cards(levels: bool, new_weapons: bool) -> Array:
 	var opts: Array = []
-	for wid in weapons:
-		var w = weapons[wid]
-		if w.level < w.max_level():
-			opts.append({"kind": "weapon", "id": wid, "level": w.level + 1})  # (levels are all stats)
-	for wid in GameData.WEAPONS:
-		if not weapons.has(wid) and has_slot_for(wid) and not banished.has("weapon:" + wid):
-			opts.append({"kind": "weapon", "id": wid, "level": 1})
+	if levels:
+		for wid in weapons:
+			var w = weapons[wid]
+			if w.level < w.max_level():
+				opts.append({"kind": "weapon", "id": wid, "level": w.level + 1})  # (levels are all stats)
+	if new_weapons:
+		for wid in GameData.WEAPONS:
+			if not weapons.has(wid) and has_slot_for(wid) and not banished.has("weapon:" + wid):
+				opts.append({"kind": "weapon", "id": wid, "level": 1})
 	return opts
+
+
+## Test Lab weapon reward cards: kind "new" = new weapons you could carry, "level" = a level for each
+## held weapon below its cap. Up to n, never one of `exclude` (option keys), banishes removed.
+func weapon_reward_options(kind: String, n: int = 3, exclude: Array = []) -> Array:
+	var cards: Array = []
+	for o in _weapon_cards(kind == "level", kind == "new"):
+		if not option_key(o) in exclude:
+			cards.append(o)
+	cards.shuffle()
+	return cards.slice(0, n)
 
 
 ## A Weapon Trait pick (a TRAIT_MILESTONES level-up or a Trait Chest): one card per held weapon
@@ -426,7 +450,7 @@ static func option_key(o: Dictionary) -> String:
 	return "%s:%s" % [o["kind"], o["id"]]
 
 
-# --- Workshop tools (Banish Seal, Echo Charm) ------------------------------------
+# --- Consumables (Banish Seal, Echo Charm) ----------------------------------------
 # Banishing removes the natural unit behind a card for the rest of the run: a generic trait
 # with all its tiers, or a weapon you don't hold. Levels and
 # trait forks of weapons you hold are the game's required progression: never banishable.
@@ -461,8 +485,9 @@ func echo_check(o: Dictionary) -> Array:
 			if int(o["level"]) == 1:
 				return [false, Loc.t("A new weapon is a one-time unlock: it can't be taken twice.")]
 			var after := int(o["level"]) + 1
-			if after > GameData.WEAPON_MAX_LEVEL:
-				return [false, Loc.t("This weapon reaches its level cap (%d) with this pick.") % GameData.WEAPON_MAX_LEVEL]
+			var cap := GameData.weapon_max_level(GameData.weapon_rewards(world.mode))
+			if after > cap:
+				return [false, Loc.t("This weapon reaches its level cap (%d) with this pick.") % cap]
 			return [true, Loc.t("Echo: %s gains two levels (to %d).") % [GameData.WEAPONS[o["id"]]["name"], after]]
 		"generic":
 			return [true, Loc.t("Echo: take %s twice.") % GameData.GENERIC_TRAITS[o["id"]]["name"]]

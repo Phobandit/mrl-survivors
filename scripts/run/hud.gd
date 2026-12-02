@@ -709,7 +709,11 @@ func show_level_up(options: Array, quiet: bool = false, trait_source: String = "
 	if not from_trait and not quiet:
 		Sfx.play("level_up")
 	mode = "level"
-	if level_source != "":
+	if level_source == "weapon":  # a Test Lab weapon reward (new weapon or weapon level)
+		var wt: Array = world.weapon_reward_text()
+		v.add_child(UI.label(wt[0], 40, Color("6fa8ff"), HORIZONTAL_ALIGNMENT_CENTER, 4))
+		v.add_child(UI.label(wt[1], 17, Color(0.9, 0.92, 0.98), HORIZONTAL_ALIGNMENT_CENTER))
+	elif level_source != "":
 		v.add_child(UI.label("WEAPON TRAIT!", 40, GameData.TRAIT_CHEST_COLOR, HORIZONTAL_ALIGNMENT_CENTER, 4))
 		var why := Loc.t("Level %d: pick a weapon to get its next trait.") % world.player.level if level_source == "level" else Loc.t("Trait Chest: pick a weapon to get its next trait.")
 		v.add_child(UI.label(why, 17, Color(0.9, 0.92, 0.98), HORIZONTAL_ALIGNMENT_CENTER))
@@ -741,7 +745,7 @@ func show_level_up(options: Array, quiet: bool = false, trait_source: String = "
 		first.call_deferred("grab_focus")
 
 
-# --- Workshop tools on level-up cards and Event Chests ----------------------------------
+# --- Consumables on level-up cards and Event Chests --------------------------------------
 # Reroll is one button for the whole offer (R). Banish and Echo sit beside each card, so each
 # card can say why it can't be banished or echoed: Shift+N banishes card N, Ctrl+N echoes it.
 
@@ -762,7 +766,7 @@ func _consumable_button(id: String, text: String, ok_reason: Array, action: Call
 	return b
 
 
-## Banish / Echo buttons for card `i`, or null when neither has a charge left this run.
+## Banish / Echo buttons for card `i`, or null when you own neither.
 func _card_tools(o: Dictionary, i: int) -> Control:
 	while card_banish.size() <= i:
 		card_banish.append(null)
@@ -792,7 +796,7 @@ func _card_tools(o: Dictionary, i: int) -> Control:
 	return col
 
 
-## The Reroll button row (plus the charges left), or null when no tool has a charge left.
+## The Reroll button row (plus how many you own), or null when you own no consumables.
 ## kind = "level" (level-up offer) or "reward" (Event Chest).
 func _consumable_bar(kind: String) -> Control:
 	var any := false
@@ -817,7 +821,7 @@ func _consumable_bar(kind: String) -> Control:
 	for id in GameData.CONSUMABLE_ORDER:
 		if world.consumable_left(id) > 0:
 			left_text.append("%s %d" % [GameData.CONSUMABLES[id]["short"], world.consumable_left(id)])
-	row.add_child(UI.label(Loc.t("Charges left:  ") + "   ".join(left_text), 14, UI.MUTED))
+	row.add_child(UI.label(Loc.t("Owned:  ") + "   ".join(left_text), 14, UI.MUTED))
 	return row
 
 
@@ -872,7 +876,7 @@ func _describe_option(o: Dictionary) -> Array:
 			var lv: int = o["level"]
 			if lv == 1:
 				return [w["name"], "NEW MELEE WEAPON" if GameData.is_melee(o["id"]) else "NEW WEAPON", w["desc"], Color("3a6fd8")]
-			return [w["name"], Loc.t("LEVEL %d") % lv, GameData.describe_step(o["id"], GameData.step_for_level(o["id"], lv)), Color("3a6fd8")]
+			return [w["name"], Loc.t("LEVEL %d") % lv, GameData.describe_step(o["id"], GameData.step_for_level(o["id"], lv, GameData.weapon_rewards(world.mode))), Color("3a6fd8")]
 		"trait":
 			var tw: Dictionary = GameData.WEAPONS[o["id"]]
 			var choices: Array = GameData.tier_choices(o["id"], o["tier"])
@@ -914,6 +918,10 @@ func show_trait_choice(o: Dictionary, all_options: Array) -> void:
 		for t in weapon_node.traits:
 			owned.append(GameData.find_trait(wid, t)["name"])
 		v.add_child(UI.label(Loc.t("Current traits:  %s") % ", ".join(owned), 14, Color("9fe8a0"), HORIZONTAL_ALIGNMENT_CENTER))
+	if GameData.weapon_rewards(world.mode):  # Test Lab: every trait of the tier also carries stats
+		var pk: Dictionary = GameData.tier_package(wid, tier)
+		if not pk.is_empty():
+			v.add_child(UI.label(Loc.t("Any trait of this tier also gives the %s:  %s") % [w["name"], GameData.describe_step(wid, pk)], 15, Color("8fd3ff"), HORIZONTAL_ALIGNMENT_CENTER))
 	var row := UI.hbox(18)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
@@ -1136,17 +1144,12 @@ func show_end(victory: bool, reward: int) -> void:
 		for id in world.tokens_found:
 			earned.add_child(UI.currency_chip(id, "+" + GameData.currency_text(id, world.tokens_found[id]), 18))
 		v.add_child(earned)
-	var ws: Dictionary = Meta.last_workshop
-	if not ws.is_empty() and (int(ws["materials"]) > 0 or int(ws["hopper"]) > 0):
-		var line := UI.currency_chip(GameData.MATERIALS, Loc.t("Workshop: +%d %s (%s crystals left in hopper)") % [int(ws["materials"]), GameData.MATERIALS_NAME, _comma(int(ws["hopper"]))], 18)
-		line.alignment = BoxContainer.ALIGNMENT_CENTER
-		v.add_child(line)
 	if not world.consumables_used.is_empty():
 		var used: PackedStringArray = []
 		for id in GameData.CONSUMABLE_ORDER:
 			if world.consumables_used.has(id):
 				used.append("%s x%d" % [GameData.CONSUMABLES[id]["name"], world.consumables_used[id]])
-		v.add_child(UI.label(Loc.t("Workshop tools used: %s  (charges refill for the next run)") % ", ".join(used), 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+		v.add_child(UI.label(Loc.t("Consumables used: %s") % ", ".join(used), 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var wallet := UI.wallet(15)
 	wallet.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(wallet)

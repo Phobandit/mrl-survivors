@@ -113,7 +113,7 @@ const STEPS := [
 ## skip still gives Daisy's free Body Armor (Meta.claim_free_armor).
 const PARTS := [
 	{"first": "yukiko", "text": "Skip Yukiko's tutorial about the PC and your first run?", "gifts": []},
-	{"first": "abby", "text": "Skip Abby's tutorial about The Royal Parlor? You still get her 900 crystals.", "gifts": ["tutorial_abby"]},
+	{"first": "abby", "text": "Skip Abby's tutorial about The Royal Parlor? You still get her 1000 crystals.", "gifts": ["tutorial_abby"]},
 	{"first": "eq_wait", "text": "Skip Daisy's tutorial about equipment? You still get her free Body Armor.", "gifts": [], "armor": true},
 ]
 

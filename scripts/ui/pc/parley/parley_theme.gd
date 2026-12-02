@@ -17,6 +17,7 @@ const HEADER := Color("f2f3f5")
 const MUTED := Color("949ba4")
 const FAINT := Color("6d6f78")
 const ACCENT := Color("6c6ff2")         # blurple-like accent
+const MENTION := Color("6fa8ff")        # an @name ping inside a message
 const UNREAD := Color("f23f43")         # unread badges
 const MOD_COLOR := Color("ff6fb5")      # every mod's name (profiles.json "mod"); pink is kept for mods
 const STATUS := {"online": Color("23a55a"), "idle": Color("f0b232"), "dnd": Color("f23f43"), "offline": Color("80848e")}

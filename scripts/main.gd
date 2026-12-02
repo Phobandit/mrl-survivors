@@ -1,12 +1,8 @@
 extends Node
 ## Root of the game: registers input actions and swaps between screens and runs. The game
-## opens on the PC (boot, then Select User); its desktop is the hub every screen returns to.
+## opens on the PC (disclaimer, boot, then Select User); its desktop is the hub every screen returns to.
 
-const GachaScreen = preload("res://scripts/ui/gacha_screen.gd")
 const RunSetup = preload("res://scripts/ui/run_setup.gd")
-const BarracksScreen = preload("res://scripts/ui/barracks_screen.gd")
-const ArmoryScreen = preload("res://scripts/ui/armory_screen.gd")
-const TownScreen = preload("res://scripts/ui/town_screen.gd")
 const World = preload("res://scripts/run/world.gd")
 const DebugMenu = preload("res://scripts/ui/debug_menu.gd")
 const PcScreen = preload("res://scripts/ui/pc/pc_screen.gd")
@@ -51,11 +47,7 @@ func close_debug_menu() -> void:
 	debug_menu.queue_free()
 	debug_menu = null
 	# Screens that show currency redraw with the new amounts (a run is left as it is).
-	if current and current.get_script() == GachaScreen:
-		current._refresh()
-	elif current and current.get_script() == TownScreen:
-		show_town()  # building levels may have changed
-	elif current and current.get_script() == PcScreen and current.page != null and current.page.get("window") != null \
+	if current and current.get_script() == PcScreen and current.page != null and current.page.get("window") != null \
 			and current.page.window.has_method("refresh"):
 		current.page.window.refresh()  # an open Royal Parlor shows the new amounts
 
@@ -68,7 +60,7 @@ func _ready() -> void:
 		feedback.main = self
 		# The last child of the root sees every key first (before the screens and the tutorial).
 		get_tree().root.add_child.call_deferred(feedback)
-	show_pc("boot")
+	show_pc("disclaimer")
 
 
 func _exit_tree() -> void:
@@ -101,14 +93,7 @@ func quit_game() -> void:
 		get_tree().quit()
 
 
-## The Royal Parlor (summons). return_to: "town" (from Haven) or "pc" (from the PC desktop).
-func show_gacha(return_to: String = "town") -> void:
-	var g := GachaScreen.new()
-	g.return_to = return_to
-	_swap(g)
-
-
-## The PC (scripts/ui/pc/). stage: "boot" (game start), "login", or "desktop" (coming back
+## The PC (scripts/ui/pc/). stage: "disclaimer" (game start), "boot", "login", or "desktop" (coming back
 ## from a screen; falls back to Select User when nobody is logged in).
 func show_pc(stage: String = "boot") -> void:
 	var pc := PcScreen.new()
@@ -116,15 +101,9 @@ func show_pc(stage: String = "boot") -> void:
 	_swap(pc)
 
 
-## Haven (the PC desktop's Haven icon). return_to is accepted for the desktop icon system;
-## Haven's Back always returns to the desktop.
-func show_town(_return_to: String = "") -> void:
-	_swap(TownScreen.new())
-
-
 ## Pre-run screen (the PC desktop's MRL-Survivors icon): active hero, stage choice, Start Run.
 ## Opened from the desktop (return_to "pc") it is MRL-Survivors' standard mode; opened from
-## anywhere else (the end of a run, the Barracks) it keeps the current game mode.
+## anywhere else (the end of a run) it keeps the current game mode.
 ## Exit Program always returns to the desktop.
 func show_run_setup(return_to: String = "") -> void:
 	if return_to == "pc":
@@ -137,20 +116,6 @@ func show_run_setup(return_to: String = "") -> void:
 func show_test_lab(_return_to: String = "") -> void:
 	game_mode = "test"
 	_swap(RunSetup.new())
-
-
-## Barracks: every hero. return_to: "town" (from Haven) or "run_setup" (from Change hero).
-func show_barracks(return_to: String = "town") -> void:
-	var b := BarracksScreen.new()
-	b.return_to = return_to
-	_swap(b)
-
-
-## Armory: the weapons. (Toys are in the PC Collection app, equipment in the PC Equipment app.)
-func show_armory(_tab: String = "") -> void:
-	var a := ArmoryScreen.new()
-	a.tab = "weapons"
-	_swap(a)
 
 
 func start_run() -> void:

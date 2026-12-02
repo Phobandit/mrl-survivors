@@ -268,17 +268,35 @@ func _refresh_tasks() -> void:
 		c.queue_free()
 	for w in open_windows:
 		var on: bool = w == window
-		var b := UI.button(String(w.title), 13, ACCENT if on else Color("3a3f58"))
-		b.custom_minimum_size = Vector2(120, 32)
+		var app := _app_of(w)
+		var b := UI.button("" if not app.is_empty() else String(w.title), 13, ACCENT if on else Color("3a3f58"))
+		b.custom_minimum_size = Vector2(44 if not app.is_empty() else 120, 36)
 		b.focus_mode = Control.FOCUS_NONE
 		b.add_theme_stylebox_override("normal", UI.style(ACCENT.darkened(0.35) if on else Color(1, 1, 1, 0.06), ACCENT if on else Color(1, 1, 1, 0.12), 6, 1 if on else 1, 4.0))
-		b.tooltip_text = Loc.t("Minimize") if on else Loc.t("Show")
+		b.tooltip_text = String(w.title)
+		if not app.is_empty():  # the app's desktop icon, half size, centered on the button
+			var ic = Icon.new()
+			ic.app = app
+			ic.compact = true
+			ic.scale = Vector2(0.5, 0.5)
+			ic.position = Vector2(6, 2) - Vector2(20, 8) * 0.5
+			ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			b.add_child(ic)
 		b.pressed.connect(func():
 			if window == w:
 				minimize_window(w)
 			else:
 				restore_window(w))
 		task_row.add_child(b)
+
+
+## The pc_apps.gd entry whose window script this window is ({} for windows with no icon, e.g. Settings).
+func _app_of(w) -> Dictionary:
+	var path: String = w.get_script().resource_path
+	for a in Apps.APPS:
+		if a.get("window", "") == path:
+			return a
+	return {}
 
 
 func close_start_menu() -> void:

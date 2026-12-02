@@ -22,15 +22,11 @@ var language := "en"  # Loc.LANGUAGES code. A setting too: kept across save rese
 var hero_stats: Dictionary = {}  # hero id -> lifetime records (see HERO_RECORD_KEYS)
 var selected_stage := "meadow"
 var stages_cleared: Dictionary = {}  # stage id -> victories there
-var base_levels: Dictionary = {}  # Haven building id -> level (1..BASE_MAX_LEVEL); missing = 1
-# Workshop: crystals waiting in the hopper, plus lifetime totals of what it has converted.
-var workshop: Dictionary = {"hopper": 0, "converted": 0, "made": 0}
-var tools: Dictionary = {}  # Workshop tool id -> charges per run (absent = not built yet)
+var stock: Dictionary = {}  # consumable id -> how many you own (bought in the Royal Parlor shop, spent when used in a run)
 var gear: Array = []              # owned equipment items (records with rolled affixes)
 var equipped: Dictionary = {}      # slot -> uid of the item worn there (any hero)
 var next_item_uid := 1
 var grants: Array = []             # one-time gifts already given to this save (e.g. "ingots")
-var last_workshop: Dictionary = {}  # what the hopper did when the last run ended (not saved)
 # Tutorial progress (scripts/story/tutorial.gd): the checkpoint a new session resumes from, or
 # "done". A fresh save starts at the first step; saves from before the tutorial skip it.
 var tutorial := "done"
@@ -38,8 +34,6 @@ var no_tutorial := false  # tests and sims: the tutorial never starts or blocks 
 var tutorials_off := false  # this user turned every tutorial off (saved in their own save, reset with it)
 var salvage_rarity := 0     # Equipment app: the highest rarity "Salvage all" takes (0 R, 1 SR, 2 SSR)
 
-## A building was upgraded. Hook for future building effects (see building_effect()).
-signal building_upgraded(id: String, level: int)
 
 const HERO_RECORD_KEYS := ["runs", "wins", "play_time", "kills", "best_kills", "elite_kills", "boss_kills", "best_level", "best_time", "crystals"]
 # Lifetime records per weapon, from every run that carried it. "traits" maps trait id -> times picked.
@@ -297,14 +291,11 @@ func _reset_state() -> void:
 	weapon_stats = {}
 	selected_stage = "meadow"
 	stages_cleared = {}
-	base_levels = {}
-	workshop = {"hopper": 0, "converted": 0, "made": 0}
-	tools = {}
+	stock = {}
 	gear = []
 	equipped = {}
 	next_item_uid = 1
 	grants = GameData.SAVE_GRANTS.keys()  # catch-up gifts for old saves: a new save never gets them
-	last_workshop = {}
 	pc = {"read": {}, "flags": {}, "posted": []}
 
 
@@ -382,25 +373,17 @@ func load_game() -> void:
 	elif best_time >= GameData.RUN_LENGTH:
 		# Saves from before stages existed: reaching the boss counts as clearing Stage 1.
 		stages_cleared["meadow"] = 1
-	base_levels = {}
-	var raw_base = data.get("base_levels", null)
-	if raw_base is Dictionary:
-		for bid in raw_base:
-			var id: String = "parlor" if bid == "observatory" else str(bid)  # renamed building
-			if GameData.BASE_BUILDINGS.has(id):
-				base_levels[id] = clampi(int(raw_base[bid]), 1, GameData.BASE_MAX_LEVEL)
-	workshop = {"hopper": 0, "converted": 0, "made": 0}
+	# The Workshop hopper and building upgrades were dropped: crystals left in an old save's
+	# hopper go back to the wallet (its "base_levels" and Materials are simply not loaded).
 	var raw_ws = data.get("workshop", null)
 	if raw_ws is Dictionary:
-		for k in workshop:
-			workshop[k] = maxi(0, int(raw_ws.get(k, 0)))
-	tools = _clean_tools(data.get("tools", {}))
-	# Older saves had crafted stock ("consumables"): any tool you had some of is built, at 1 charge
-	var old_stock = data.get("consumables", {})
-	if old_stock is Dictionary:
-		for id in old_stock:
-			if GameData.CONSUMABLES.has(id) and int(old_stock[id]) > 0 and not tools.has(id):
-				tools[id] = 1
+		crystals += maxi(0, int(raw_ws.get("hopper", 0)))
+	# Consumables you own. Older saves had Workshop tools ("tools": charges every run) or, before
+	# that, crafted stock ("consumables"): either becomes that many in stock.
+	var raw_stock = data.get("stock", null)
+	if raw_stock == null:
+		raw_stock = data.get("tools", data.get("consumables", {}))
+	stock = _clean_stock(raw_stock)
 	# Equipment (older saves, including the old per-hero test items, start with none)
 	gear = _clean_gear(data.get("gear", []))
 	next_item_uid = maxi(1, int(data.get("next_item_uid", 1)))
@@ -413,7 +396,6 @@ func load_game() -> void:
 		for g in raw_grants:
 			grants.append(str(g))
 	_give_grants()
-	last_workshop = {}
 	tutorial = str(data.get("tutorial", "done"))  # saves from before the tutorial skip it
 	tutorials_off = bool(data.get("tutorials_off", false))  # (per user; settings.json held it before)
 	salvage_rarity = clampi(int(data.get("salvage_rarity", 0)), 0, 2)
@@ -455,9 +437,7 @@ func save_game() -> void:
 		"weapon_stats": weapon_stats,
 		"selected_stage": selected_stage,
 		"stages_cleared": stages_cleared,
-		"base_levels": base_levels,
-		"workshop": workshop,
-		"tools": tools,
+		"stock": stock,
 		"gear": gear,
 		"equipped": equipped,
 		"next_item_uid": next_item_uid,
@@ -484,13 +464,13 @@ func _clean_collection(raw, defs: Dictionary, max_copies: int) -> Dictionary:
 	return out
 
 
-## Tool charges from the save: known tools only, 1..TOOL_MAX_CHARGES.
-func _clean_tools(raw) -> Dictionary:
+## Consumable stock from the save: known ids only, 1..CONSUMABLE_MAX_STOCK.
+func _clean_stock(raw) -> Dictionary:
 	var out := {}
 	if raw is Dictionary:
 		for id in raw:
 			if GameData.CONSUMABLES.has(id) and int(raw[id]) > 0:
-				out[id] = mini(int(raw[id]), GameData.TOOL_MAX_CHARGES)
+				out[id] = mini(int(raw[id]), GameData.CONSUMABLE_MAX_STOCK)
 	return out
 
 
@@ -508,170 +488,40 @@ func select_stage(stage_id: String) -> void:
 		changed.emit()
 
 
-# --- Haven buildings ---------------------------------------------------------------------
+# --- Consumables ----------------------------------------------------------------------------
+# Reroll Token, Banish Seal and Echo Charm: bought one at a time in the Royal Parlor shop
+# (GameData.CONSUMABLES "price"), kept between runs, and used up one per use in a run.
 
-func building_level(id: String) -> int:
-	return clampi(int(base_levels.get(id, 1)), 1, GameData.BASE_MAX_LEVEL)
-
-
-## Sets a Haven building's level (clamped), free of charge. Used by the debug menu to preview
-## levels; real upgrades go through upgrade_building().
-func set_building_level(id: String, level: int) -> void:
-	if not GameData.BASE_BUILDINGS.has(id):
-		return
-	base_levels[id] = clampi(level, 1, GameData.BASE_MAX_LEVEL)
-	save_game()
-	changed.emit()
+func consumable_count(id: String) -> int:
+	return int(stock.get(id, 0))
 
 
-## Materials needed to take a building to its next level, or -1 when it is fully upgraded.
-func upgrade_cost(id: String) -> int:
-	var lv := building_level(id)
-	var costs: Array = GameData.BASE_BUILDINGS[id].get("upgrade_cost", GameData.BASE_UPGRADE_COST)
-	if lv >= GameData.BASE_MAX_LEVEL or lv - 1 >= costs.size():
-		return -1
-	return int(costs[lv - 1])
-
-
-func can_upgrade_building(id: String) -> bool:
-	var cost := upgrade_cost(id)
-	return cost >= 0 and currency(GameData.MATERIALS) >= cost
-
-
-## Pays Materials and raises the building one level (saved at once). False if not possible.
-func upgrade_building(id: String) -> bool:
-	if not GameData.BASE_BUILDINGS.has(id) or not can_upgrade_building(id):
+## True if one more can be bought now: affordable and under CONSUMABLE_MAX_STOCK.
+func can_buy_consumable(id: String) -> bool:
+	if not GameData.CONSUMABLES.has(id) or consumable_count(id) >= GameData.CONSUMABLE_MAX_STOCK:
 		return false
-	add_currency(GameData.MATERIALS, -upgrade_cost(id))
-	base_levels[id] = building_level(id) + 1
+	return crystals >= int(GameData.CONSUMABLES[id]["price"])
+
+
+## Buys one for crystals. False if it can't.
+func buy_consumable(id: String) -> bool:
+	if not can_buy_consumable(id):
+		return false
+	crystals -= int(GameData.CONSUMABLES[id]["price"])
+	stock[id] = consumable_count(id) + 1
 	save_game()
-	building_upgraded.emit(id, building_level(id))
 	changed.emit()
 	return true
 
 
-## Hook for what a building's level does: the Workshop's hopper rates (WORKSHOP_* tables) and
-## nothing else yet; give other buildings an entry here, or
-## connect to building_upgraded, when their levels start to matter.
-func building_effect(id: String) -> Dictionary:
-	var lv := building_level(id)
-	match id:
-		"workshop":
-			return {"throughput": int(GameData.WORKSHOP_THROUGHPUT[lv - 1]), "ratio": int(GameData.WORKSHOP_RATIO[lv - 1])}
-	return {}
-
-
-# --- Workshop: hopper ----------------------------------------------------------------------
-
-func hopper() -> int:
-	return int(workshop.get("hopper", 0))
-
-
-## Moves crystals from the wallet into the hopper (as many as you have, up to amount).
-func hopper_deposit(amount: int) -> int:
-	var n := clampi(amount, 0, crystals)
-	crystals -= n
-	workshop["hopper"] = hopper() + n
-	save_game()
-	changed.emit()
-	return n
-
-
-## Takes every crystal back out of the hopper.
-func hopper_withdraw() -> int:
-	var n := hopper()
-	crystals += n
-	workshop["hopper"] = 0
-	save_game()
-	changed.emit()
-	return n
-
-
-## What one run's conversion would do with `amount` crystals at a Workshop level:
-## {"crystals": spent, "materials": made}. Only whole Materials; the rest stays in the hopper.
-func workshop_conversion(amount: int, level: int) -> Dictionary:
-	var lv := clampi(level, 1, GameData.BASE_MAX_LEVEL)
-	var ratio: int = GameData.WORKSHOP_RATIO[lv - 1]
-	var cap: int = GameData.WORKSHOP_THROUGHPUT[lv - 1]
-	@warning_ignore("integer_division")
-	var made := mini(amount, cap) / ratio
-	return {"crystals": made * ratio, "materials": made}
-
-
-## Runs until the hopper can't make another Material at the current Workshop level.
-func hopper_runs_left() -> int:
-	var lv := building_level("workshop")
-	var left := hopper()
-	var n := 0
-	var c := workshop_conversion(left, lv)
-	while int(c["materials"]) > 0:
-		left -= int(c["crystals"])
-		n += 1
-		c = workshop_conversion(left, lv)
-	return n
-
-
-## Called when a run ends: converts hopper crystals into Materials. Result kept in last_workshop.
-func process_workshop() -> Dictionary:
-	var c := workshop_conversion(hopper(), building_level("workshop"))
-	workshop["hopper"] = hopper() - int(c["crystals"])
-	workshop["converted"] = int(workshop.get("converted", 0)) + int(c["crystals"])
-	workshop["made"] = int(workshop.get("made", 0)) + int(c["materials"])
-	add_currency(GameData.MATERIALS, int(c["materials"]))
-	last_workshop = {"materials": int(c["materials"]), "crystals": int(c["crystals"]), "hopper": hopper()}
-	return last_workshop
-
-
-# --- Workshop: tools --------------------------------------------------------------------------
-# Built once, kept for good. tool_charges() is how many uses every run starts with; a run spends
-# its own copy (World.consumable_left), so they refill by themselves when the next run starts.
-
-func tool_charges(id: String) -> int:
-	return int(tools.get(id, 0))
-
-
-func is_tool_built(id: String) -> bool:
-	return tool_charges(id) > 0
-
-
-func is_consumable_unlocked(id: String) -> bool:
-	return building_level("workshop") >= int(GameData.CONSUMABLES[id]["unlock"])
-
-
-## What the next step costs: building it (at 0 charges) or its next upgrade. {} when maxed.
-func tool_next_cost(id: String) -> Dictionary:
-	var c := tool_charges(id)
-	if c <= 0:
-		return GameData.CONSUMABLES[id]["cost"]
-	var ups: Array = GameData.CONSUMABLES[id]["upgrades"]
-	if c >= GameData.TOOL_MAX_CHARGES or c - 1 >= ups.size():
-		return {}
-	return ups[c - 1]
-
-
-## True if the tool can be built or upgraded now: unlocked, not maxed, and affordable.
-func can_craft(id: String) -> bool:
-	if not GameData.CONSUMABLES.has(id) or not is_consumable_unlocked(id):
+## Spends one (a use in a run). Saved straight away so quitting a run doesn't give it back.
+func use_consumable(id: String) -> bool:
+	if consumable_count(id) <= 0:
 		return false
-	var cost := tool_next_cost(id)
-	if cost.is_empty():
-		return false
-	for cur in cost:
-		if currency(cur) < int(cost[cur]):
-			return false
-	return true
-
-
-## Builds the tool (1 charge) or upgrades it (+1 charge). False if it can't.
-func craft(id: String) -> bool:
-	if not can_craft(id):
-		return false
-	var cost := tool_next_cost(id)
-	for cur in cost:
-		add_currency(cur, -int(cost[cur]))
-	tools[id] = tool_charges(id) + 1
+	stock[id] = consumable_count(id) - 1
+	if stock[id] <= 0:
+		stock.erase(id)
 	save_game()
-	changed.emit()
 	return true
 
 # --- Currencies ----------------------------------------------------------------
@@ -691,7 +541,7 @@ func add_currency(id: String, amount: int) -> void:
 
 func pull_cost(banner_id: String, count: int) -> int:
 	var b: Dictionary = GameData.BANNERS[banner_id]
-	return int(b["cost"]) if count == 1 else int(b["cost10"])
+	return int(b["cost"]) * count
 
 
 func can_pull(banner_id: String, count: int) -> bool:
@@ -1102,7 +952,6 @@ func record_run(reward: int, s: Dictionary) -> void:
 		add_currency(id, earned[id])
 	if s["victory"] and s.has("stage"):
 		stages_cleared[s["stage"]] = int(stages_cleared.get(s["stage"], 0)) + 1
-	process_workshop()
 	save_game()
 	changed.emit()
 
@@ -1124,7 +973,7 @@ func _record_weapon(w: Dictionary, victory: bool) -> void:
 	r["best_hit"] = maxf(float(r["best_hit"]), float(w["best_hit"]))
 	r["best_run_kills"] = maxi(int(r["best_run_kills"]), int(w["kills"]))
 	r["best_run_damage"] = maxf(float(r["best_run_damage"]), float(w["damage"]))
-	if int(w["level"]) >= GameData.WEAPON_MAX_LEVEL:
+	if bool(w.get("maxed", int(w["level"]) >= GameData.WEAPON_MAX_LEVEL)):  # (its mode's cap)
 		r["maxed"] += 1
 	var picks: Dictionary = r["traits"]
 	for t in w["traits"]:

@@ -1,6 +1,6 @@
 extends Control
-## Small icon for a currency: a pink crystal, a star sigil (hero banners), a key (Mystery Boxes)
-## or bronze ingots with a cog (Materials, for Haven upgrades).
+## Small icon for a currency: a pink crystal, a star sigil (hero banners), a key (Mystery Boxes),
+## an ingot (equipment banners) or Scrap.
 ## draw_icon() is static so in-run pickups can draw the same picture.
 
 var currency := "crystals"
@@ -55,18 +55,3 @@ static func draw_icon(ci: CanvasItem, id: String, c: Vector2, r: float) -> void:
 				hexagon.append(c + Vector2(r * 0.55, -r * 0.62) + Vector2.from_angle(i * TAU / 6.0) * r * 0.3)
 			ci.draw_colored_polygon(hexagon, col)
 			ci.draw_circle(c + Vector2(r * 0.55, -r * 0.62), r * 0.12, col.darkened(0.6))
-		"materials":  # GameData.MATERIALS (match needs a literal)
-			# Two stacked bronze ingots with a small cog on top: town-building stock.
-			var ingot := func(y: float, sh: float):
-				var top := PackedVector2Array([c + Vector2(-r * 0.62, y - r * 0.24), c + Vector2(r * 0.62, y - r * 0.24), c + Vector2(r * 0.88, y + r * 0.2), c + Vector2(-r * 0.88, y + r * 0.2)])
-				ci.draw_colored_polygon(top, col.darkened(sh))
-				ci.draw_line(top[0], top[1], col.lightened(0.45), maxf(1.0, r * 0.1))
-			ingot.call(r * 0.62, 0.15)
-			ingot.call(r * 0.12, 0.0)
-			var g := c + Vector2(r * 0.05, -r * 0.5)
-			var gr := r * 0.34
-			for i in 6:
-				var d := Vector2.from_angle(i * TAU / 6.0)
-				ci.draw_line(g + d * gr * 0.7, g + d * gr * 1.25, col.lightened(0.25), maxf(1.5, r * 0.2))
-			ci.draw_circle(g, gr, col.lightened(0.25))
-			ci.draw_circle(g, gr * 0.42, col.darkened(0.55))

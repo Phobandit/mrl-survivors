@@ -144,10 +144,11 @@ func update(delta: float) -> void:
 func _roll() -> void:
 	rolled = true
 	var g: Array = def["guards"]
+	var t := maxf(world.time, float(def.get("min_time", 0.0)))
 	for i in randi_range(int(g[0]), int(g[1])):
-		roster.append({"type": world._pick_type(), "elite": false, "chief": false, "hp": 1.0})
+		roster.append({"type": world._pick_type(false, t), "elite": false, "chief": false, "hp": 1.0})
 	if def.get("elite", false):
-		roster.append({"type": world._pick_type(true), "elite": true, "chief": false, "hp": 1.0})
+		roster.append({"type": world._pick_type(true, t), "elite": true, "chief": false, "hp": 1.0})
 	if def.get("chief", false):
 		roster.append({"type": "", "elite": false, "chief": true, "hp": 1.0})
 
@@ -176,7 +177,12 @@ func _wake() -> void:
 			world.enemy_layer.add_child(e)
 			world.enemies.append(e)
 		else:
-			e = world.spawn_enemy(r["type"], position + spot, r["elite"])
+			var m: float = world._hp_mult(maxf(world.time, float(def.get("min_time", 0.0)))) * float(def.get("hp_k", 1.0))
+			if r["elite"]:
+				m *= float(def.get("elite_k", 1.0))
+			e = world.spawn_enemy(r["type"], position + spot, r["elite"], m)
+			if r["elite"]:
+				e.radius *= float(def.get("captain_size", 1.0))
 		e.camp = self
 		e.home = spot
 		e.guard_t = randf_range(0.5, 4.0)

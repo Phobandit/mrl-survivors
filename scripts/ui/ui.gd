@@ -90,8 +90,7 @@ static func currency_chip(id: String, text: String, font_size: int = 17) -> HBox
 	return h
 
 
-## Every currency the player holds, in a row: crystals, sigils, keys, then any `extra` ones
-## (Haven passes GameData.TOWN_CURRENCIES to add Materials).
+## Every currency the player holds, in a row: crystals, sigils, keys, then any `extra` ones.
 static func wallet(font_size: int = 17, extra: Array = []) -> HBoxContainer:
 	var h := hbox(16)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE

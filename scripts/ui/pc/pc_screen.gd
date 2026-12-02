@@ -1,9 +1,10 @@
 extends Control
-## The PC (Main.show_pc), where the game starts: boot -> Select User -> desktop, as one screen
+## The PC (Main.show_pc), where the game starts: disclaimer -> boot -> Select User -> desktop, as one screen
 ## that swaps its own page. Desktop icons open other screens through Main (pc_apps.gd); those
 ## screens come back with Main.show_pc("desktop"), which skips the boot and login while a user
 ## is logged in. Log Off returns to Select User; Shut Down (desktop or Select User) quits.
 
+const Disclaimer = preload("res://scripts/ui/pc/pc_disclaimer.gd")
 const Boot = preload("res://scripts/ui/pc/pc_boot.gd")
 const Login = preload("res://scripts/ui/pc/pc_login.gd")
 const Desktop = preload("res://scripts/ui/pc/pc_desktop.gd")
@@ -11,14 +12,16 @@ const Apps = preload("res://scripts/ui/pc/pc_apps.gd")
 const SaveSlots = preload("res://scripts/ui/pc/save_slot_manager.gd")
 
 var main
-var stage := "boot"  # where to start: "boot", "login" or "desktop"
-var page: Control = null  # the shown page (boot, login or desktop)
+var stage := "boot"  # where to start: "disclaimer", "boot", "login" or "desktop"
+var page: Control = null  # the shown page (disclaimer, boot, login or desktop)
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if stage == "desktop" and SaveSlots.is_logged_in():
 		show_desktop()
+	elif stage == "disclaimer":
+		show_disclaimer()
 	elif stage == "boot":
 		show_boot()
 	else:
@@ -30,6 +33,13 @@ func _set_page(node: Control) -> void:
 		page.queue_free()
 	page = node
 	add_child(node)
+
+
+## The fan-project disclaimer (game start only), then the boot screen.
+func show_disclaimer() -> void:
+	var d := Disclaimer.new()
+	d.finished.connect(show_boot)
+	_set_page(d)
 
 
 func show_boot() -> void:

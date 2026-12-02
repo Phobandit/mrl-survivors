@@ -111,7 +111,7 @@ func _slam() -> void:
 		var diff: Vector2 = e.position - player.position
 		if e.dead or diff.length() > r + e.radius:
 			continue
-		_hit(e, dmg() * 2.0, diff.normalized() * 420.0)
+		_hit(e, dmg() * 2.0 * area_dmg(), diff.normalized() * 420.0)
 		if not e.dead:
 			e.apply_stun(1.0)
 

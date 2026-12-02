@@ -89,7 +89,7 @@ func _run() -> void:
 
 func _placement() -> void:
 	for rng in [1, 2, 3, 4, 5]:
-		var w = await _start("test", rng)
+		var w = await _start("standard", rng)
 		var origin: Vector2 = w.player.position
 		var by := {"small": [], "medium": [], "large": []}
 		for c in w.camps.camps:
@@ -140,7 +140,7 @@ func _placement() -> void:
 ## A Camp far from the others: the hero bumps into its palisade (walking and dodging) and gets
 ## in through a gate.
 func _walls() -> void:
-	var w = await _start("test", 7)
+	var w = await _start("standard", 7)
 	for e in w.enemies:
 		e.dead = true
 		e.visible = false
@@ -182,7 +182,7 @@ func _walls() -> void:
 
 ## An enemy outside the walls, the hero inside: it finds a gate and reaches the hero.
 func _steering() -> void:
-	var w = await _start("test", 8)
+	var w = await _start("standard", 8)
 	w.spawn_acc = -1e9  # no wave spawns
 	w.next_swarm = 1e9
 	w.next_elite = 1e9
@@ -232,7 +232,7 @@ func _sim(w, secs: float) -> void:
 
 
 func _quiet_run(rng: int):
-	var w = await _start("test", rng)
+	var w = await _start("standard", rng)
 	w.spawn_acc = -1e9  # no wave spawns: only the camp's guards
 	w.next_swarm = 1e9
 	w.next_elite = 1e9
@@ -417,6 +417,38 @@ func _guards() -> void:
 	_check(c.state == "idle", "the camp wakes when you come within %d of its walls" % int(GameData.CAMP_WAKE_DIST))
 	_check(n >= int(g[0]) + 1 and n <= int(g[1]) + 1, "Camp guards: %d (+1 elite)" % (n - 1))
 	_check(c.guards.filter(func(e): return e.elite).size() == 1, "a Camp has one elite guard")
+	var cap = c.guards.filter(func(e): return e.elite)[0]
+	var plain = w.spawn_enemy(cap.type_id, c.position, true)
+	_check(cap.max_hp >= plain.max_hp * 1.6 * 3.0 * 0.99, "the Captain is %.1fx a wave elite's HP" % (cap.max_hp / plain.max_hp))
+	plain.dead = true
+	plain.visible = false
+	# An early raid: guards are built as if it were min_time, not the run clock.
+	# Area Damage: x damage on aoe hits, nothing on direct ones.
+	var wp = w.player.weapons.values()[0]
+	var dummy = w.spawn_enemy("slime", c.position + Vector2(0, 5000), false, 1e6)
+	await _frames(2)
+	var h0: float = dummy.hp
+	wp.aoe(dummy.position, 50.0, 100.0)
+	var base_loss: float = h0 - dummy.hp
+	w.player.generic_mods["area_damage_pct"] = 1.0
+	w.player._recalc()
+	h0 = dummy.hp
+	wp.aoe(dummy.position, 50.0, 100.0)
+	_check(absf((h0 - dummy.hp) - base_loss * 2.0) < base_loss * 0.05 + 0.01 and base_loss > 0.0, "Area Damage +100%% doubles an area hit (%.0f -> %.0f)" % [base_loss, h0 - dummy.hp])
+	w.player.generic_mods.erase("area_damage_pct")
+	w.player._recalc()
+	dummy.dead = true
+	dummy.visible = false
+	var early = w.camps.spawn_camp("medium", w.player.position + Vector2(0, 20000))
+	w.time = 47.0
+	early._roll()
+	early._wake()
+	var guard = early.guards.filter(func(e): return not e.elite)[0]
+	var base: float = float(GameData.ENEMIES[guard.type_id]["hp"]) * w._hp_mult()
+	_check(guard.max_hp >= base * 2.0, "a Camp raided at 0:47 has guards %.1fx a wave enemy's HP" % (guard.max_hp / base))
+	early._pack()
+	await _frames(3)
+	w.time = 200.0
 	var all_guards := 0
 	for cc in w.camps.camps:
 		all_guards += cc.guards.size()
@@ -573,8 +605,8 @@ func _rewards() -> void:
 ## The Camp Chest: a camp trait for a gun you carry, Banish / Reroll, and the fallback.
 func _chest() -> void:
 	var w = await _quiet_run(12)
-	w.charges["banish"] = 2
-	w.charges["reroll"] = 2
+	Meta.stock["banish"] = 2
+	Meta.stock["reroll"] = 2
 	_check(w.camp_trait_pool().size() == 1, "the camp pool holds the pistol's camp trait")
 	w.open_camp_chest()
 	await _frames(2)

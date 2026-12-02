@@ -131,3 +131,54 @@ Notes written in-game with F5 (scripts/dev/feedback_notes.gd), newest session la
 - [12:52:24] Medium sized camps feel too easy, even for a low level player.
   Screen: Run - MRL-Survivors, Moonlit Meadow, 00:47, level 4 - tutorial step eq_wait - language en
   Screenshot: shots/2026-12-01_125224.png
+
+## Session 2026-12-02 03:49:59
+
+- [02:41:59] Details and records should be split into to separate buttons on the character select window of start run. The details and records page should have a button you can press to toggle between the two.
+  Screen: Run setup - MRL-Survivors - language en
+  Screenshot: shots/2026-12-02_024159.png
+- [02:51:03] Add a stat called "Area Damage" that scales area damage.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 03:32, level 17 - level-up menu open - at a Camp (alert) - language en
+  Screenshot: shots/2026-12-02_025103.png
+- [02:58:16] Status effects need to be planned out before making major changes to how weapon traits.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 01:35, level 7 - level-up menu open - event Champion Hunt (active) - language en
+  Screenshot: shots/2026-12-02_025816.png
+- [03:01:18] Remove the reduced costs for opening multiple banners.
+  Screen: PC - desktop - window: Royal Parlor - language en
+  Screenshot: shots/2026-12-02_030118.png
+- [03:02:14] When opening a mystery box, make a hoverable tooltip for the toys.
+  Screen: PC - desktop - window: Royal Parlor - language en
+  Screenshot: shots/2026-12-02_030214.png
+- [03:03:38] You should be able to see your relevant currency when you summon a toy from a mystery box.
+  Screen: PC - desktop - window: Royal Parlor - language en
+  Screenshot: shots/2026-12-02_030338.png
+
+## Session 2026-12-02 05:29:58
+
+- [04:39:11] I need a way to see what weapon traits I've chosen in a run.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 02:10, level 10 - pause menu open - language en
+  Screenshot: shots/2026-12-02_043911.png
+- [04:42:47] Light the beacon should be in a larger area.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 04:15, level 22 - level-up menu open - event Light the Beacon (active) - language en
+  Screenshot: shots/2026-12-02_044247.png
+
+## Session 2026-12-02 08:03:13
+
+- [07:50:57] Ideas for weapon effects:
+  - some form of damage scaling based on armor
+  - some form of damage scaling based on projectile speed
+  - on crit triggers
+  Screen: Run - Test Lab, Moonlit Meadow, 02:13, level 11 - level-up menu open - event Champion Hunt (idle) - language en
+  Screenshot: shots/2026-12-02_075057.png
+- [07:52:44] weapon traits on level up should go away entirely and be only rewarded for completing content
+  Screen: Run - Test Lab, Moonlit Meadow, 02:25, level 12 - level-up menu open - event Champion Hunt (idle) - language en
+  Screenshot: shots/2026-12-02_075244.png
+- [07:58:53] Event chest shouldn't allow banish
+  Screen: Run - Test Lab, Moonlit Meadow, 04:31, level 24 - chest reward window open - language en
+  Screenshot: shots/2026-12-02_075853.png
+- [08:00:31] figure out what's happening when i click spacebar during a level up screen
+  Screen: Run - Test Lab, Moonlit Meadow, 05:02, level 28 - pause menu open - event Light the Beacon (idle) - language en
+  Screenshot: shots/2026-12-02_080031.png
+- [08:03:06] the monster density feels way too high still
+  Screen: Run - Test Lab, Moonlit Meadow, 06:17, level 36 - results screen - event Light the Beacon (idle) - at a Camp (alert) - language en
+  Screenshot: shots/2026-12-02_080306.png

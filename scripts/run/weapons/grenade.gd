@@ -123,6 +123,7 @@ func on_projectile_expire(p) -> void:
 
 
 func _blast(pos: Vector2, r: float, damage: float, full: bool) -> void:
+	damage *= area_dmg()
 	Sfx.play("explode_small", -1.0, 1.1 if full else 1.4)
 	world.spawn_effect("ring", pos, COLOR, r, 0.3)
 	var hit: Array = []

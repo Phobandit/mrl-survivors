@@ -62,8 +62,8 @@ func _ready() -> void:
 	main = MainScript.new()
 	main.no_quit = true  # PC Shut Down must not end the test
 	add_child(main)
-	# The game opens on the PC's boot screen (there is no main menu any more)
-	startup_ok = main.current != null and main.current.get_script() == main.PcScreen and main.current.stage == "boot"
+	# The game opens on the PC's disclaimer, then its boot screen (there is no main menu any more)
+	startup_ok = main.current != null and main.current.get_script() == main.PcScreen and main.current.stage == "disclaimer"
 	Engine.time_scale = 4.0
 	Engine.max_physics_steps_per_frame = 16
 	var args := OS.get_cmdline_user_args()
@@ -514,7 +514,7 @@ func _check_equipment_rolls() -> void:
 
 ## The PC Equipment app (it replaced the Armory's Equipment tab): equip / unequip through the
 ## buttons, the slot filter, lock, salvage refunds (locked and worn items are skipped), "Salvage
-## all unlocked R", and the Barracks line. (Drag and drop: tests/equipment_test.tscn.)
+## all unlocked R", and the run setup hero popup's equipment line. (Drag and drop: tests/equipment_test.tscn.)
 func _check_equipment_menus() -> void:
 	Meta.gear.clear()
 	Meta.equipped.clear()
@@ -579,18 +579,20 @@ func _check_equipment_menus() -> void:
 		bad.append("unequip")
 	var gear_left: int = Meta.gear.size()
 	arm.queue_free()
-	# Barracks: the hero page lists the equipment bonuses
-	main.show_barracks()
+	# Run setup's hero popup lists the equipment bonuses
+	main.show_run_setup()
 	await get_tree().process_frame
-	var br = main.current
+	main.current.show_details()
+	await get_tree().process_frame
 	var found := false
-	for ch in br.detail.get_children():
-		if ch is Label and ch.text.begins_with("Equipment (1 / 6 slots"):
+	for ch in main.current.details_overlay.find_children("*", "Label", true, false):
+		if ch.text.begins_with("Equipment (1 / 6 slots"):
 			found = true
+	main.current.close_details()
 	if not found:
-		bad.append("barracks line")
-	_report("EQUIP MENUS", bad.is_empty(), "%d items, helmet worn, salvage SSR +%d SR +%d, all R %s, %d left, barracks line %s%s" % [made.size(), got_ssr, got_sr, str(res), gear_left, found, (", bad: " + ", ".join(bad)) if not bad.is_empty() else ""])
-	main.show_town()
+		bad.append("hero popup line")
+	_report("EQUIP MENUS", bad.is_empty(), "%d items, helmet worn, salvage SSR +%d SR +%d, all R %s, %d left, hero popup line %s%s" % [made.size(), got_ssr, got_sr, str(res), gear_left, found, (", bad: " + ", ".join(bad)) if not bad.is_empty() else ""])
+	main.show_pc("desktop")
 	await get_tree().process_frame
 
 
@@ -785,139 +787,57 @@ func _report(tag: String, ok: bool, detail: String) -> void:
 	print("%s: %s%s" % [tag, detail, "" if ok else "  FAIL"])
 
 
-## Workshop, Materials, building upgrades and consumables (all inside the save sandbox).
+## Consumables (all inside the save sandbox).
 func _check_workshop() -> void:
-	var M := GameData.MATERIALS
-	# --- Hopper conversion at every Workshop level, full and partial ---------------------
-	var conv_ok := true
-	var conv_lines: PackedStringArray = []
-	for lv in range(1, GameData.BASE_MAX_LEVEL + 1):
-		Meta.set_building_level("workshop", lv)
-		var cap: int = GameData.WORKSHOP_THROUGHPUT[lv - 1]
-		var ratio: int = GameData.WORKSHOP_RATIO[lv - 1]
-		for start in [1203, 13, ratio - 1, 0]:
-			Meta.tokens[M] = 0
-			Meta.workshop["hopper"] = start
-			var r := Meta.process_workshop()
-			@warning_ignore("integer_division")
-			var want_made: int = mini(start, cap) / ratio
-			var want_left: int = start - want_made * ratio
-			var ok: bool = r["materials"] == want_made and Meta.hopper() == want_left and Meta.currency(M) == want_made
-			conv_ok = conv_ok and ok
-			conv_lines.append("Lv%d %d->+%d left %d" % [lv, start, r["materials"], Meta.hopper()])
-	_report("WORKSHOP CONVERT", conv_ok, ", ".join(conv_lines))
-	# Deposit / withdraw move crystals between wallet and hopper; runs-left counts down to empty.
-	Meta.set_building_level("workshop", 1)
-	Meta.crystals = 1000
-	Meta.workshop["hopper"] = 0
-	var d1 := Meta.hopper_deposit(100)
-	var d2 := Meta.hopper_deposit(5000)  # more than you have: only what's in the wallet
-	var runs_left := Meta.hopper_runs_left()  # 1000 crystals at 200 per run = 5 runs
-	var back := Meta.hopper_withdraw()
-	_report("WORKSHOP HOPPER", d1 == 100 and d2 == 900 and runs_left == 5 and back == 1000 and Meta.crystals == 1000 and Meta.hopper() == 0,
-		"deposit 100 -> %d, deposit 5000 -> %d, runs left %d, withdraw %d, wallet %d" % [d1, d2, runs_left, back, Meta.crystals])
+	# Consumables are bought one at a time in the Royal Parlor shop, for crystals only.
+	Meta.crystals = 100
+	Meta.stock = {}
+	var shop = preload("res://scripts/ui/pc/parlor/parlor_shop.gd").new()
+	get_tree().root.add_child(shop)
+	await get_tree().process_frame
+	var buy_r: Button = shop.find_child("Buy_reroll", true, false)
+	var buy_e: Button = shop.find_child("Buy_echo", true, false)
+	var shop_ok: bool = buy_r != null and buy_e != null and not buy_e.disabled
+	if buy_r != null:
+		buy_r.pressed.emit()
+	var reroll_price := int(GameData.CONSUMABLES["reroll"]["price"])
+	var echo_price := int(GameData.CONSUMABLES["echo"]["price"])
+	var bought_one: bool = Meta.consumable_count("reroll") == 1 and Meta.crystals == 100 - reroll_price
+	shop.queue_free()
+	Meta.crystals = echo_price - 1
+	var poor_refused := not Meta.buy_consumable("echo") and Meta.consumable_count("echo") == 0 and Meta.crystals == echo_price - 1
+	Meta.crystals = echo_price * 2
+	var two_ok := Meta.buy_consumable("echo") and Meta.buy_consumable("echo") and Meta.consumable_count("echo") == 2 and Meta.crystals == 0
+	Meta.crystals = 100000
+	Meta.stock["banish"] = GameData.CONSUMABLE_MAX_STOCK
+	var max_refused := not Meta.buy_consumable("banish") and Meta.crystals == 100000
+	_report("SHOP CONSUMABLES", shop_ok and bought_one and poor_refused and two_ok and max_refused,
+		"shop buttons=%s, Buy Reroll -> 1 owned, -%d crystals=%s, unaffordable refused=%s, bought 2 Echo=%s, past %d refused=%s" % [shop_ok, reroll_price, bought_one, poor_refused, two_ok, GameData.CONSUMABLE_MAX_STOCK, max_refused])
 
-	# --- Upgrades: costs charged, levels clamp at 3 ------------------------------------
-	Meta.set_building_level("barracks", 1)
-	Meta.tokens[M] = 119
-	var fail_poor := not Meta.upgrade_building("barracks")
-	Meta.tokens[M] = 120
-	var up1 := Meta.upgrade_building("barracks")
-	var after1 := Meta.currency(M)
-	Meta.tokens[M] = 350
-	var up2 := Meta.upgrade_building("barracks")
-	var after2 := Meta.currency(M)
-	var up3 := Meta.upgrade_building("barracks")  # already level 3
-	var lv_now := Meta.building_level("barracks")
-	_report("UPGRADES", fail_poor and up1 and after1 == 0 and up2 and after2 == 50 and not up3 and lv_now == 3 and Meta.currency(M) == 50 and Meta.upgrade_cost("barracks") == -1,
-		"119 refused=%s, 1->2 ok=%s left %d, 2->3 ok=%s left %d, past 3 refused=%s, level %d" % [fail_poor, up1, after1, up2, after2, not up3, lv_now])
-
-	# --- Haven UI: Workshop panel deposits and crafts; Upgrades panel upgrades ------------
-	Meta.set_building_level("workshop", 1)
-	Meta.crystals = 2000
-	Meta.tokens[M] = 500
-	Meta.tools = {}
-	main.show_town()
-	await get_tree().process_frame
-	var town = main.current
-	town.buildings["workshop"]._activate()
-	await get_tree().process_frame
-	var dep: Button = town.modal.find_child("Deposit_100", true, false)
-	if dep != null:
-		dep.pressed.emit()
-	await get_tree().process_frame
-	var hop_ui := Meta.hopper()
-	var tab: Button = town.modal.find_child("Tab_craft", true, false)
-	if tab != null:
-		tab.pressed.emit()
-	await get_tree().process_frame
-	var craft_r: Button = town.modal.find_child("Craft_reroll", true, false)
-	var craft_e: Button = town.modal.find_child("Craft_echo", true, false)
-	var echo_locked: bool = craft_e != null and craft_e.disabled
-	if craft_r != null:
-		craft_r.pressed.emit()
-	await get_tree().process_frame
-	var crafted := Meta.tool_charges("reroll")
-	var wup: Button = town.modal.find_child("Upgrade_workshop", true, false)
-	if wup != null:
-		wup.pressed.emit()  # 120 Materials: Workshop to level 2
-	await get_tree().process_frame
-	var ws_lv := Meta.building_level("workshop")
-	town._close_placeholder()
-	town._show_upgrades()
-	await get_tree().process_frame
-	var ups: Button = town.modal.find_child("Upgrade_armory", true, false)
-	if ups != null:
-		ups.pressed.emit()
-	await get_tree().process_frame
-	var armory_lv := Meta.building_level("armory")
-	town._close_placeholder()
-	_report("HAVEN UI", hop_ui == 100 and crafted == 1 and echo_locked and ws_lv == 2 and armory_lv == 2 and Meta.crystals == 2000 - 100 - 150,
-		"deposit button -> hopper %d, build Reroll -> %d charge, Echo locked at Lv1=%s, Workshop upgrade -> Lv%d, Upgrades panel Armory -> Lv%d, crystals %d" % [hop_ui, crafted, echo_locked, ws_lv, armory_lv, Meta.crystals])
-	# Tool rules: locked below the unlock level; building gives 1 charge, each upgrade +1 (at its
-	# own price) up to the max; both currencies are spent.
-	Meta.set_building_level("workshop", 2)
-	var echo_refused := not Meta.craft("echo")
-	Meta.set_building_level("workshop", 3)
-	Meta.crystals = 400
-	Meta.tokens[M] = 20
-	var echo_made := Meta.craft("echo") and Meta.tool_charges("echo") == 1
-	var poor_refused := not Meta.craft("echo")  # the first upgrade costs more than is left
-	var echo_ups: Array = GameData.CONSUMABLES["echo"]["upgrades"]
-	Meta.crystals = int(echo_ups[0]["crystals"]) + int(echo_ups[1]["crystals"])
-	Meta.tokens[M] = int(echo_ups[0][M]) + int(echo_ups[1][M])
-	var upgraded := Meta.craft("echo") and Meta.craft("echo") and Meta.tool_charges("echo") == GameData.TOOL_MAX_CHARGES
-	var max_refused := not Meta.craft("echo") and Meta.tool_next_cost("echo").is_empty()
-	_report("CRAFT", echo_refused and echo_made and poor_refused and upgraded and max_refused and Meta.crystals == 0 and Meta.currency(M) == 0,
-		"Echo at Lv2 refused=%s, at Lv3 built (1 charge)=%s, upgrade unaffordable refused=%s, upgraded to %d=%s, past max refused=%s, crystals %d, %s %d" % [echo_refused, echo_made, poor_refused, GameData.TOOL_MAX_CHARGES, upgraded, max_refused, Meta.crystals, GameData.MATERIALS_NAME, Meta.currency(M)])
-
-	# --- The pre-run screen lists every tool with its charges ------------------------------
-	Meta.tools = {"reroll": 3, "banish": 3, "echo": 2}
+	# --- The pre-run screen lists every consumable with how many you own ---------------------
+	Meta.stock = {"reroll": 3, "banish": 3, "echo": 2}
 	main.show_run_setup()
 	await get_tree().process_frame
 	var rs = main.current
 	var tool_texts: Array = rs.tools_row.find_children("*", "Label", true, false).map(func(l): return l.text)
-	_report("RUN TOOLS", rs.tools_row.get_child_count() == GameData.CONSUMABLE_ORDER.size() and "2 charges per run" in tool_texts and "3 charges per run" in tool_texts, str(tool_texts))
+	_report("RUN TOOLS", rs.tools_row.get_child_count() == GameData.CONSUMABLE_ORDER.size() and "x2 owned" in tool_texts and "x3 owned" in tool_texts, str(tool_texts))
 
 	# --- In a run: Reroll, Banish and Echo on a level-up offer, then the Event Chest --------
-	Meta.workshop["hopper"] = 1000
-	Meta.set_building_level("workshop", 1)
-	Meta.tokens[M] = 0
 	main.start_run()
 	for i in 5:
 		await get_tree().process_frame
 	var w = main.current
-	var packed_ok: bool = w.charges == {"reroll": 3, "banish": 3, "echo": 2}  # every run starts full
+	var packed_ok: bool = w.consumable_left("reroll") == 3 and w.consumable_left("banish") == 3 and w.consumable_left("echo") == 2
 	w.request_level_up()
 	await get_tree().process_frame
-	# Reroll through its R shortcut: the cards change, one of this run's charges is spent (the tool stays).
+	# Reroll through its R shortcut: the cards change and one Reroll Token is used up for good.
 	var sig_before: String = w._offer_sig(w.offer)
 	var key_r := InputEventKey.new()
 	key_r.keycode = KEY_R
 	key_r.pressed = true
 	w.hud._unhandled_input(key_r)
 	await get_tree().process_frame
-	var reroll_ok: bool = w._offer_sig(w.offer) != sig_before and Meta.tool_charges("reroll") == 3 and w.consumable_left("reroll") == 2
+	var reroll_ok: bool = w._offer_sig(w.offer) != sig_before and Meta.consumable_count("reroll") == 2
 	# Banish (Shift+N) a generic trait card: it never appears again this run.
 	var bi := -1
 	for i in w.offer.size():
@@ -943,7 +863,7 @@ func _check_workshop() -> void:
 			if w.player.option_key(o) == banned_key:
 				reappeared += 1
 	var banish_ok: bool = w.player.banished.has(banned_key) and w.offer.size() == size_before and reappeared == 0 \
-		and not banned_key in w.offer.map(func(o): return w.player.option_key(o)) and w.consumable_left("banish") == 2 and Meta.tool_charges("banish") == 3
+		and not banned_key in w.offer.map(func(o): return w.player.option_key(o)) and Meta.consumable_count("banish") == 2
 	# Banish refuses what the game requires, and Echo refuses what can't be applied twice.
 	var refuse_ok: bool = not w.player.banish_check({"kind": "trait", "id": w.player.weapons.keys()[0], "tier": 0})[0] \
 		and not w.player.banish_check({"kind": "weapon", "id": w.player.weapons.keys()[0], "level": 2})[0] \
@@ -989,45 +909,43 @@ func _check_workshop() -> void:
 	var used: Dictionary = w.consumables_used.duplicate()
 	w.abandon_run()
 	await get_tree().process_frame
-	# Using charges never touches the tools themselves: the next run starts full again.
-	var return_ok: bool = Meta.tools == {"reroll": 3, "banish": 3, "echo": 2} and used == {"reroll": 1, "banish": 2, "echo": 2}
+	# Uses come out of what you own (spent Echo Charms leave no entry), and it's saved at once.
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Meta.save_path)).get("stock", {})
+	var return_ok: bool = Meta.stock == {"reroll": 2, "banish": 1} and used == {"reroll": 1, "banish": 2, "echo": 2} 		and int(saved.get("reroll", 0)) == 2 and int(saved.get("banish", 0)) == 1 and not saved.has("echo")
 	var end_texts: Array = w.hud.modal.find_children("*", "Label", true, false).map(func(l): return l.text) if w.hud.modal != null else []
-	var ws_line := ""
-	for t in end_texts:
-		if t.begins_with("Workshop:"):
-			ws_line = t
-	var run_ws_ok: bool = Meta.currency(M) == 40 and Meta.hopper() == 800 and ws_line == "Workshop: +40 %s (800 crystals left in hopper)" % GameData.MATERIALS_NAME
+	var no_ws_line: bool = not end_texts.any(func(t): return t.begins_with("Workshop:"))
 	_report("CONSUMABLES", packed_ok and reroll_ok and banish_ok and refuse_ok and echo_ok and echo_p_ok and ev_ok and return_ok,
-		"started full=%s reroll=%s banish=%s (%s, reappeared %d) refusals=%s echo generic=%s echo weapon=%s event chest=%s used=%s tools after=%s" % [packed_ok, reroll_ok, banish_ok, banned_key, reappeared, refuse_ok, echo_ok, echo_p_ok, ev_ok, str(used), str(Meta.tools)])
-	_report("RUN END WORKSHOP", run_ws_ok, "%s, now %d %s, hopper %d" % [ws_line, Meta.currency(M), GameData.MATERIALS_NAME, Meta.hopper()])
+		"started full=%s reroll=%s banish=%s (%s, reappeared %d) refusals=%s echo generic=%s echo weapon=%s event chest=%s used=%s owned after=%s" % [packed_ok, reroll_ok, banish_ok, banned_key, reappeared, refuse_ok, echo_ok, echo_p_ok, ev_ok, str(used), str(Meta.stock)])
+	_report("RUN END", no_ws_line and not w.hud.modal == null, "results screen shown, no Workshop line=%s" % no_ws_line)
 
-	# --- Save and reload; older saves load with zero defaults; Reset clears it all -------
-	Meta.set_building_level("workshop", 2)
-	Meta.workshop["hopper"] = 777
-	var before := [Meta.currency(M), Meta.hopper(), Meta.tools.duplicate(), int(Meta.workshop["made"]), Meta.building_level("workshop"), Meta.building_level("barracks")]
+	# --- Save and reload; old saves: tools become stock, hopper crystals come back, levels and
+	# Materials are dropped; Reset clears it all ---------------------------------------------
+	var before := Meta.stock.duplicate()
 	Meta.save_game()
 	Meta.load_game()
-	var after := [Meta.currency(M), Meta.hopper(), Meta.tools, int(Meta.workshop["made"]), Meta.building_level("workshop"), Meta.building_level("barracks")]
-	var reload_ok: bool = _sorted_str(before) == _sorted_str(after)  # the save writes keys sorted
-	# An older save without any of the new fields
+	var reload_ok: bool = _sorted_str([before]) == _sorted_str([Meta.stock])
 	var f := FileAccess.open(Meta.save_path, FileAccess.READ)
 	var data: Dictionary = JSON.parse_string(f.get_as_text())
 	f.close()
-	for k in ["workshop", "tools"]:
-		data.erase(k)
-	data["consumables"] = {"banish": 2}  # the old crafted stock: becomes a built tool at 1 charge
-	data["tokens"].erase(M)
+	var no_keys: bool = not data.has("workshop") and not data.has("base_levels") and not data["tokens"].has("materials")
+	data.erase("stock")
+	data["tools"] = {"banish": 2}  # old Workshop tool charges: become that many in stock
+	data["workshop"] = {"hopper": 300, "converted": 50, "made": 10}
+	data["base_levels"] = {"armory": 3}
+	data["tokens"]["materials"] = 77
+	var wallet_before := int(data["crystals"])
 	f = FileAccess.open(Meta.save_path, FileAccess.WRITE)
 	f.store_string(JSON.stringify(data))
 	f.close()
 	Meta.load_game()
-	var old_ok: bool = Meta.currency(M) == 0 and Meta.hopper() == 0 and Meta.tools == {"banish": 1} and int(Meta.workshop["made"]) == 0
-	Meta.workshop["hopper"] = 50
-	Meta.tools = {"reroll": 1}
-	Meta.tokens[M] = 9
+	var old_ok: bool = Meta.stock == {"banish": 2} and Meta.crystals == wallet_before + 300 and Meta.currency("materials") == 0
+	Meta.save_game()
+	var resaved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Meta.save_path))
+	var cleaned: bool = not resaved.has("workshop") and not resaved.has("base_levels") and not resaved.has("tools") and not resaved["tokens"].has("materials")
+	Meta.stock = {"reroll": 1}
 	Meta.reset()
-	var reset_ok: bool = Meta.currency(M) == 0 and Meta.hopper() == 0 and Meta.tools.is_empty() and Meta.building_level("workshop") == 1
-	_report("WORKSHOP SAVE", reload_ok and old_ok and reset_ok, "reload same=%s (%s), old save defaults=%s, reset clears=%s" % [reload_ok, str(after), old_ok, reset_ok])
+	var reset_ok: bool = Meta.stock.is_empty()
+	_report("CONSUMABLE SAVE", reload_ok and no_keys and old_ok and cleaned and reset_ok, "reload same=%s, no hopper/levels/Materials saved=%s, old save (tools -> stock, +300 hopper crystals, Materials dropped)=%s, cleaned on save=%s, reset clears=%s" % [reload_ok, no_keys, old_ok, cleaned, reset_ok])
 	main.show_menu()
 	await get_tree().process_frame
 	await _check_equipment_save()
@@ -1096,20 +1014,17 @@ func _check_equipment_save() -> void:
 func _drive_menus() -> void:
 	Engine.time_scale = 1.0
 	phase = "done"
-	main.show_gacha()
+	main.show_pc("desktop")
 	await get_tree().process_frame
 	print("WALLET after run: %s" % str(GameData.CURRENCY_ORDER.map(func(c): return "%s=%d" % [c, Meta.currency(c)])))
-	var g = main.current
-	# Summon x1 and x10 on every banner through the screen, funding each one first.
+	# Summon x1 and x10 on every banner through Meta, funding each one first.
 	for cat in GameData.banner_categories():
-		g._select_category(cat)
 		for bid in GameData.BANNER_ORDER[cat]:
 			var b: Dictionary = GameData.BANNERS[bid]
-			Meta.add_currency(b["currency"], int(b["cost"]) + int(b["cost10"]))
-			g._select_banner(bid)
+			Meta.add_currency(b["currency"], int(b["cost"]) * 11)
 			var meter_before := Meta.starlight_value(cat)
-			g._do_pull(10)
-			g._do_pull(1)
+			Meta.pull(bid, 10)
+			Meta.pull(bid, 1)
 			print("BANNER %s: wallet %s=%d, starlight %s %d -> %d, items %d" % [bid, b["currency"], Meta.currency(b["currency"]), cat, meter_before, Meta.starlight_value(cat), Meta.gear.size()])
 			await get_tree().process_frame
 	print("GACHA: heroes=%s relics=%s" % [str(Meta.heroes), str(Meta.relics)])
@@ -1117,32 +1032,29 @@ func _drive_menus() -> void:
 	if not GameData.RELICS_ENABLED:  # relics off: their banners refuse, and they give no bonuses
 		Meta.relics["hourglass"] = 5
 		Meta.add_currency("crystals", 1000)
-		var tabs_ok: bool = not g.tab_buttons.has("relic")
+		var tabs_ok: bool = not GameData.banner_categories().has("relic")
 		var refused: bool = Meta.pull("relic_common", 1).is_empty() and not Meta.can_open_starlight("relic")
 		var no_mods: bool = Meta.get_relic_mods().is_empty()
 		var no_keys: bool = GameData.ELITE_TOKENS.filter(GameData.drops_currency) == ["silver_sigil", "silver_ingot"] and not GameData.drops_currency("gold_key") and GameData.drops_currency("gold_ingot")
 		print("RELICS OFF: no relic tab %s, relic summons refused %s, no relic bonuses %s, no Key drops %s%s" % [tabs_ok, refused, no_mods, no_keys, "" if tabs_ok and refused and no_mods and no_keys else "  FAIL"])
 		Meta.relics.erase("hourglass")
 	for cat in (["hero", "relic"] if GameData.RELICS_ENABLED else ["hero"]):
-		g._select_category(cat)
 		Meta.starlight[cat] = GameData.STARLIGHT_MAX
-		g._select_banner("starlight")
 		var store: Dictionary = Meta.heroes if cat == "hero" else Meta.relics
 		var before_copies := store.duplicate()
-		g._do_pull(1)
+		Meta.open_starlight(cat)
 		var got := ""
 		for id in store:
 			if int(store[id]) != int(before_copies.get(id, 0)):
 				got = id
 		var defs: Dictionary = GameData.HEROES if cat == "hero" else GameData.RELICS
-		print("STARLIGHT %s: got %s (rarity %d, %d/%d copies), meter now %d, button disabled=%s" % [cat, got, defs[got]["rarity"] if got != "" else -1, int(store.get(got, 0)), GameData.max_copies(cat), Meta.starlight_value(cat), g.pull1.disabled])
+		print("STARLIGHT %s: got %s (rarity %d, %d/%d copies), meter now %d" % [cat, got, defs[got]["rarity"] if got != "" else -1, int(store.get(got, 0)), GameData.max_copies(cat), Meta.starlight_value(cat)])
 		for id in defs:  # max out every SSR, refill: opening must be refused
 			if defs[id]["rarity"] == 2:
 				store[id] = GameData.max_copies(cat)
 		Meta.starlight[cat] = GameData.STARLIGHT_MAX
-		g._select_banner("starlight")
 		var refused := Meta.open_starlight(cat).is_empty()
-		print("STARLIGHT %s all SSR maxed: can_open=%s refused=%s button disabled=%s meter kept=%d" % [cat, Meta.can_open_starlight(cat), refused, g.pull1.disabled, Meta.starlight_value(cat)])
+		print("STARLIGHT %s all SSR maxed: can_open=%s refused=%s meter kept=%d" % [cat, Meta.can_open_starlight(cat), refused, Meta.starlight_value(cat)])
 		await get_tree().process_frame
 	# Statistical check of each banner's rates (10x guarantee included).
 	for bid in GameData.BANNERS:
@@ -1163,117 +1075,55 @@ func _drive_menus() -> void:
 		for k in 3:  # within 2 points of the listed rate (the 10x guarantee lifts SR / SSR a little)
 			rates_ok = rates_ok and absf(counts[k] / 20000.0 - float(rates[k])) < 0.02
 		print("RATES %s over 20000 (in 10x): R=%.1f%% SR=%.1f%% SSR=%.1f%% (listed %d/%d/%d)  guarantee met %d/2000%s" % [bid, counts[0] / 200.0, counts[1] / 200.0, counts[2] / 200.0, roundi(rates[0] * 100), roundi(rates[1] * 100), roundi(rates[2] * 100), guaranteed, "" if rates_ok else "  FAIL"])
-	await _check_equipment_banners(g)
+	await _check_equipment_banners()
 	await get_tree().create_timer(0.5).timeout
 	print("RECORD %s: %s" % [Meta.selected_hero, str(Meta.get_hero_record(Meta.selected_hero))])
 	for wid in Meta.weapon_stats:
 		print("WEAPON RECORD %s: %s" % [wid, str(Meta.get_weapon_record(wid))])
-	# Haven: buildings without a screen open (and close) their placeholder menu; levels save
-	# and clamp
-	main.show_town()
-	await get_tree().process_frame
-	await get_tree().process_frame
-	var town = main.current
-	var opened := 0
-	var placeholders := 0
-	for bid in GameData.BASE_BUILDINGS:
-		if GameData.BASE_BUILDINGS[bid]["screen"] != "":
-			continue
-		placeholders += 1
-		town.buildings[bid]._activate()
-		await get_tree().process_frame
-		if town.modal != null and town.open_id == bid:
-			opened += 1
-		town._close_placeholder()
-		await get_tree().process_frame
-	Meta.set_building_level("workshop", 99)
-	var clamped := Meta.building_level("workshop")
-	Meta.load_game()
-	var reloaded := Meta.building_level("workshop")
-	Meta.set_building_level("workshop", 1)
-	var bad: bool = town.buildings.size() != 5 or opened != placeholders or town.modal != null or clamped != GameData.BASE_MAX_LEVEL or reloaded != GameData.BASE_MAX_LEVEL or not town.buildings.has("parlor")
-	print("TOWN: %d buildings, %d / %d placeholder menus opened, level clamp %d, after reload %d%s" % [town.buildings.size(), opened, placeholders, clamped, reloaded, "  FAIL" if bad else ""])
-	# Armory: opened from its building; weapons only (toys live in the PC Collection app,
-	# equipment in the PC Equipment app); view every weapon
-	town.buildings["armory"]._activate()
-	await get_tree().process_frame
-	await get_tree().process_frame
-	var ar = main.current
-	var is_armory: bool = ar.get_script() == main.ArmoryScreen
-	var ar_tabs: Array = []
-	var ar_viewed := 0
-	if is_armory:
-		ar_tabs = ar.tab_buttons.keys()
-		ar._set_tab("weapons")
-		for id in GameData.WEAPONS:
-			ar._view(id)
-			ar_viewed += 1
-			await get_tree().process_frame
-		ar._back()
-		await get_tree().process_frame
-	var ar_back_ok: bool = main.current.get_script() == main.TownScreen
-	var want_tabs: Array = []  # one tab (weapons): no tab bar is shown
-	var want_viewed: int = GameData.WEAPONS.size()
-	var bad_a: bool = not is_armory or ar_tabs != want_tabs or ar_viewed != want_viewed or not ar_back_ok
-	print("ARMORY: opened=%s, tabs %s, viewed %d weapons, back to Haven %s%s" % [is_armory, str(ar_tabs), ar_viewed, ar_back_ok, "  FAIL" if bad_a else ""])
-	# The Royal Parlor: opens the summon screen; Esc returns to Haven
-	town = main.current
-	town.buildings["parlor"]._activate()
-	await get_tree().process_frame
-	await get_tree().process_frame
-	var is_gacha: bool = main.current.get_script() == main.GachaScreen
-	var esc := InputEventAction.new()
-	esc.action = "ui_cancel"
-	esc.pressed = true
-	if is_gacha:
-		main.current._unhandled_input(esc)
-		await get_tree().process_frame
-	var parlor_back: bool = main.current.get_script() == main.TownScreen
-	print("PARLOR: opens summon=%s, Esc back to Haven=%s%s" % [is_gacha, parlor_back, "" if is_gacha and parlor_back else "  FAIL"])
-	# Barracks: opened from its building; heroes only; view every hero; choose another owned hero
-	town = main.current
-	town.buildings["barracks"]._activate()
-	await get_tree().process_frame
-	await get_tree().process_frame
-	var br = main.current
-	var is_barracks: bool = br.get_script() == main.BarracksScreen
-	var viewed := 0
-	var tabs_seen: Array = []
-	if is_barracks:
-		tabs_seen = br._tabs()
-		for id in br.roster():
-			br._view(id)
-			viewed += 1
-			await get_tree().process_frame
-	Meta.heroes["solenne"] = maxi(1, int(Meta.heroes.get("solenne", 0)))
-	var before_hero := Meta.selected_hero
-	var target := "solenne" if before_hero != "solenne" else "wren"
-	Meta.heroes[target] = maxi(1, int(Meta.heroes.get(target, 0)))
-	if is_barracks:
-		br.choose(target)
-		br.choose("__nobody__")  # unknown ids are ignored
-	var locked_id := ""
-	for id in GameData.HEROES:
-		if not Meta.heroes.has(id):
-			locked_id = id
-	if is_barracks and locked_id != "":
-		br.choose(locked_id)  # locked heroes can't be chosen
-	var picked := Meta.selected_hero
-	var bad_b: bool = not is_barracks or viewed != GameData.HEROES.size() or picked != target or tabs_seen != ["main"] or br.tab_buttons.size() != 0
-	print("BARRACKS: opened=%s, tabs %s, viewed %d heroes, chose %s (was %s)%s" % [is_barracks, str(tabs_seen), viewed, picked, before_hero, "  FAIL" if bad_b else ""])
+	# Haven, Barracks and the old summon screen are gone: heroes are chosen on the run setup
+	# screen, summons are the PC Royal Parlor's
+	var no_haven: bool = not main.has_method("show_town") and not main.has_method("show_gacha") and not main.has_method("show_barracks") \
+		and not ResourceLoader.exists("res://scripts/ui/town_screen.gd") and not ResourceLoader.exists("res://scripts/ui/gacha_screen.gd") \
+		and not ResourceLoader.exists("res://scripts/ui/barracks_screen.gd")
+	print("HAVEN: removed=%s%s" % [no_haven, "" if no_haven else "  FAIL"])
 	await _check_equipment_menus()
-	main.show_town()
+	main.show_pc("desktop")
 	await get_tree().process_frame
-	# Run setup: shows the active hero; Change hero goes to the Barracks and Back returns here
+	# Run setup: owned heroes are picked right on the screen (arrows cycle, roster strip picks)
 	main.show_run_setup()
 	await get_tree().process_frame
-	main.show_barracks("run_setup")
+	var rs = main.current
+	var owned_n := 0
+	for hid in GameData.HEROES:
+		if Meta.heroes.has(hid):
+			owned_n += 1
+	var hero_before := Meta.selected_hero
+	rs.cycle_hero(1)
 	await get_tree().process_frame
-	main.current._back()
+	var cycled_ok: bool = owned_n < 2 or Meta.selected_hero != hero_before
+	rs.cycle_hero(-1)
 	await get_tree().process_frame
-	var back_ok: bool = main.current.get_script() == main.RunSetup
-	print("RUN SETUP: Barracks back returns to run setup: %s%s" % [back_ok, "" if back_ok else "  FAIL"])
-	_report("STARTUP", startup_ok, "the game opens on the PC boot screen")
+	var back_ok: bool = Meta.selected_hero == hero_before and rs.roster_row.get_child_count() == GameData.HEROES.size()
+	rs.show_details()
+	await get_tree().process_frame
+	var det_ok: bool = rs.details_overlay != null
+	var page_ok: bool = rs.details_page == "details" and rs.details_overlay.find_child("Flip", true, false).text == "Records"
+	rs.details_overlay.find_child("Flip", true, false).pressed.emit()
+	await get_tree().process_frame
+	page_ok = page_ok and rs.details_page == "records" and rs.details_overlay.find_child("Flip", true, false).text == "Details"
+	rs.browse_details(1)  # browsing keeps the page
+	await get_tree().process_frame
+	page_ok = page_ok and rs.details_page == "records"
+	rs.show_details("", "details")
+	await get_tree().process_frame
+	page_ok = page_ok and rs.details_page == "details"
+	print("RUN SETUP: details/records pages toggle %s%s" % [page_ok, "" if page_ok else "  FAIL"])
+	rs.close_details()
+	await get_tree().process_frame
+	back_ok = back_ok and det_ok and rs.details_overlay == null
+	print("RUN SETUP: hero picker cycles %s, returns %s%s" % [cycled_ok, back_ok, "" if cycled_ok and back_ok else "  FAIL"])
+	await _check_hero_picker_input(rs)
+	_report("STARTUP", startup_ok, "the game opens on the PC disclaimer (then boot)")
 	await _check_pc()
 	await _check_workshop()
 	Meta.end_test_sandbox()
@@ -1281,9 +1131,103 @@ func _drive_menus() -> void:
 	get_tree().quit()
 
 
-## PC: boot (skipped) -> Select User -> desktop -> apps and back -> Log Off -> Select User ->
+## Sends a press and release through the viewport, the way a real key or pad button arrives.
+func _press(e_down: InputEvent, e_up: InputEvent) -> void:
+	get_viewport().push_input(e_down)
+	await get_tree().process_frame
+	get_viewport().push_input(e_up)
+	await get_tree().process_frame
+
+
+func _key_event(code: Key, down: bool) -> InputEventKey:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = down
+	return e
+
+
+func _pad_event(button: JoyButton, down: bool) -> InputEventJoypadButton:
+	var e := InputEventJoypadButton.new()
+	e.button_index = button
+	e.pressed = down
+	return e
+
+
+## Run setup hero picker by real input: Right arrow (with Start Run focused), D, the D-pad and RB
+## each step the hero; Left/Right on a focused stage button stay stage navigation; a locked
+## hero's token opens the details popup on that hero; the popup browses every hero and Choose
+## picks an owned one; Start Run is on screen.
+func _check_hero_picker_input(rs) -> void:
+	for hid in ["vixen", "solenne", "vesper"]:
+		Meta.heroes[hid] = maxi(1, int(Meta.heroes.get(hid, 0)))
+	Meta.select_hero("vixen")
+	main.show_run_setup()
+	for i in 3:
+		await get_tree().process_frame
+	rs = main.current
+	var owned: Array = rs._owned_order().filter(func(i): return Meta.heroes.has(i))
+	var at := func(): return owned.find(Meta.selected_hero)
+	var steps: PackedStringArray = []
+	var start_i: int = at.call()
+	rs.start_button.grab_focus()
+	await get_tree().process_frame
+	await _press(_key_event(KEY_RIGHT, true), _key_event(KEY_RIGHT, false))
+	steps.append("Right %s" % (at.call() == posmod(start_i + 1, owned.size())))
+	await _press(_key_event(KEY_D, true), _key_event(KEY_D, false))
+	steps.append("D %s" % (at.call() == posmod(start_i + 2, owned.size())))
+	await _press(_pad_event(JOY_BUTTON_DPAD_LEFT, true), _pad_event(JOY_BUTTON_DPAD_LEFT, false))
+	steps.append("D-pad %s" % (at.call() == posmod(start_i + 1, owned.size())))
+	await _press(_pad_event(JOY_BUTTON_RIGHT_SHOULDER, true), _pad_event(JOY_BUTTON_RIGHT_SHOULDER, false))
+	var keys_ok: bool = at.call() == posmod(start_i + 2, owned.size())
+	steps.append("RB %s" % keys_ok)
+	keys_ok = keys_ok and not steps.has("Right false") and not steps.has("D false") and not steps.has("D-pad false")
+	# Left/Right on a stage button: focus moves, the hero doesn't change
+	var hero_now: String = Meta.selected_hero
+	rs.stage_buttons[GameData.STAGE_ORDER[0]].grab_focus()
+	await get_tree().process_frame
+	await _press(_key_event(KEY_RIGHT, true), _key_event(KEY_RIGHT, false))
+	var stage_nav_ok: bool = Meta.selected_hero == hero_now
+	# A locked hero's token: the popup on that hero, Choose disabled; browsing reaches an owned
+	# one, and Choose makes it the active hero.
+	var locked_id := ""
+	for hid in rs._owned_order():
+		if not Meta.heroes.has(hid):
+			locked_id = hid
+			break
+	var locked_ok := true
+	if locked_id != "":
+		var tok: Button = rs.roster_row.get_child(rs._owned_order().find(locked_id))
+		tok.pressed.emit()
+		await get_tree().process_frame
+		var ch: Button = rs.details_overlay.find_child("Choose", true, false) if rs.details_overlay != null else null
+		locked_ok = rs.details_id == locked_id and ch != null and ch.disabled
+	var target := ""
+	for hid in owned:
+		if hid != Meta.selected_hero:
+			target = hid
+	rs.show_details(target)
+	await get_tree().process_frame
+	await _press(_key_event(KEY_D, true), _key_event(KEY_D, false))
+	var browsed: bool = rs.details_id != target
+	await _press(_key_event(KEY_A, true), _key_event(KEY_A, false))
+	browsed = browsed and rs.details_id == target
+	var choose: Button = rs.details_overlay.find_child("Choose", true, false)
+	choose.pressed.emit()
+	await get_tree().process_frame
+	var chose_ok: bool = Meta.selected_hero == target and rs.details_overlay != null
+	rs.close_details()
+	await get_tree().process_frame
+	var vp := get_viewport().get_visible_rect()
+	var on_screen: bool = vp.encloses(rs.start_button.get_global_rect()) and vp.encloses(rs.tools_row.get_global_rect())
+	var ok: bool = keys_ok and stage_nav_ok and locked_ok and browsed and chose_ok and on_screen
+	_report("HERO PICKER INPUT", ok, "%s, stage buttons keep Left/Right=%s, locked token -> popup (Choose off)=%s, popup browses=%s, Choose picks=%s, Start Run and consumables on screen=%s" % [", ".join(steps), stage_nav_ok, locked_ok, browsed, chose_ok, on_screen])
+
+
+## PC: disclaimer (unskippable until its prompt) -> boot (skipped) -> Select User -> desktop -> apps and back -> Log Off -> Select User ->
 ## log in -> Shut Down (quits) ; Select User's Shut Down quits too, its Esc does nothing.
 func _check_pc() -> void:
+	const PcDisclaimer = preload("res://scripts/ui/pc/pc_disclaimer.gd")
 	const PcBoot = preload("res://scripts/ui/pc/pc_boot.gd")
 	const PcLogin = preload("res://scripts/ui/pc/pc_login.gd")
 	const PcDesktop = preload("res://scripts/ui/pc/pc_desktop.gd")
@@ -1297,8 +1241,28 @@ func _check_pc() -> void:
 		return main.current.get_script() == main.PcScreen and main.current.page != null and main.current.page.get_script() == script
 	var quits := [0]
 	main.quit_requested.connect(func(): quits[0] += 1)
-	main.show_pc("boot")
+	main.show_pc("disclaimer")
 	await get_tree().process_frame
+	if not page_is.call(PcDisclaimer):
+		bad.append("no disclaimer at game start")
+	else:
+		var disc = main.current.page
+		var key := InputEventKey.new()
+		key.keycode = KEY_SPACE
+		key.pressed = true
+		disc._unhandled_input(key)  # before the prompt: ignored
+		await get_tree().process_frame
+		if not page_is.call(PcDisclaimer):
+			bad.append("disclaimer skipped before its prompt")
+		elif disc.prompt_time() < 5.0:
+			bad.append("disclaimer types too fast (%.1f s)" % disc.prompt_time())
+		else:
+			disc._t = disc.prompt_time() + 0.3  # the prompt has started fading in
+			disc._process(0.0)
+			if disc._text.visible_characters != disc._text.get_total_character_count() or disc._prompt.modulate.a <= 0.0:
+				bad.append("disclaimer text/prompt not shown at the end")
+			disc._unhandled_input(key)  # after the prompt: continues
+			await get_tree().process_frame
 	if not page_is.call(PcBoot):
 		bad.append("PC did not boot")
 	else:
@@ -1410,22 +1374,13 @@ func _check_pc() -> void:
 			if not page_is.call(PcDesktop):
 				bad.append("run setup Esc did not return to the desktop")
 		desk = main.current.page
-		# Haven: opens the town; its Esc returns to the desktop
 		icon_for = func(id: String):
 			for ic in desk.icons:
 				if ic.app["id"] == id:
 					return ic
 			return null
-		icon_for.call("haven")._gui_input(confirm)
-		await get_tree().process_frame
-		if main.current.get_script() != main.TownScreen:
-			bad.append("Haven icon did not open Haven")
-		else:
-			main.current._unhandled_input(esc)
-			await get_tree().process_frame
-			if not page_is.call(PcDesktop):
-				bad.append("Haven Esc did not return to the desktop")
-		desk = main.current.page
+		if icon_for.call("haven") != null:
+			bad.append("The desktop still has a Haven icon")
 		# Start > Debug opens the debug panel (debug builds); Close shuts it
 		var dbg_buttons: Array = desk.start_menu.find_children("*", "Button", true, false).filter(func(b): return b.text == "Debug")
 		if dbg_buttons.size() != (1 if OS.is_debug_build() else 0):
@@ -1482,7 +1437,7 @@ func _check_pc() -> void:
 		await get_tree().process_frame
 		if quits[0] != 2:
 			bad.append("Select User Shut Down did not quit")
-	_report("PC MENU", bad.is_empty(), "boot, login, desktop, settings window, Parlor and back, log off, shut down" if bad.is_empty() else ", ".join(bad))
+	_report("PC MENU", bad.is_empty(), "disclaimer, boot, login, desktop, settings window, Parlor and back, log off, shut down" if bad.is_empty() else ", ".join(bad))
 
 
 ## Delete User on Select User: unavailable for an empty slot; Cancel keeps the save; Delete
@@ -1645,8 +1600,16 @@ func _check_parlor_app(desk, bad: PackedStringArray) -> void:
 	await get_tree().process_frame
 	pw.summon("hero_common", 10)
 	await get_tree().process_frame
+	# Toy result cards: hovering shows the toy's numbers (custom tooltip, not just a name)
+	var toy_card = ParlorResults.ToyCard.new()
+	toy_card.toy_id = GameData.RELICS.keys()[0]
+	var toy_tip = toy_card._make_custom_tooltip("x")
+	var toy_tip_ok: bool = toy_tip is PanelContainer and toy_tip.find_children("*", "GridContainer", true, false).size() == 1
+	print("TOY TOOLTIP: %s%s" % [toy_tip_ok, "" if toy_tip_ok else "  FAIL"])
+	toy_tip.free()
+	toy_card.free()
 	var res_page = pw.page
-	var cost: int = GameData.BANNERS["hero_common"]["cost10"]
+	var cost: int = GameData.BANNERS["hero_common"]["cost"] * 10
 	var refunds := 0
 	if res_page != null and res_page.get_script() == ParlorResults:
 		for r in res_page.results:
@@ -1797,7 +1760,7 @@ func _check_story_daisy(desk, bad: PackedStringArray) -> void:
 ## Equipment banners through Meta.pull: rarity and slot spread over real summons, the 10x
 ## guarantee, a full inventory blocking summons (with the Salvage hint), Ingot drops and the
 ## one-time Ingot gift for older saves.
-func _check_equipment_banners(g) -> void:
+func _check_equipment_banners() -> void:
 	var bad: PackedStringArray = []
 	var rows: PackedStringArray = []
 	# Locked until Daisy's equipment tutorial is done (or skipped): nothing can be summoned.
@@ -1806,9 +1769,6 @@ func _check_equipment_banners(g) -> void:
 	var tut_before := Meta.tutorial
 	Meta.tutorial = "eq_parlor"
 	var closed: bool = not Meta.equipment_summons_open() and not Meta.can_pull("equip_common", 1) and Meta.pull("equip_common", 1).is_empty()
-	g._select_category("equipment")
-	g._select_banner("equip_common")
-	closed = closed and g.pull1.disabled and g.hint.visible and g.hint.text.begins_with("Locked:")
 	Meta.tutorial = "done"
 	closed = closed and Meta.equipment_summons_open() and Meta.can_pull("equip_common", 1)
 	if not closed:
@@ -1823,7 +1783,7 @@ func _check_equipment_banners(g) -> void:
 		for i in 300:  # 3000 real summons per tier
 			Meta.gear.clear()
 			Meta.equipped.clear()
-			Meta.add_currency(b["currency"], int(b["cost10"]))
+			Meta.add_currency(b["currency"], int(b["cost"]) * 10)
 			var res: Array = Meta.pull(bid, 10)
 			if res.size() != 10:
 				bad.append("%s pull %d gave %d" % [bid, i, res.size()])
@@ -1855,11 +1815,8 @@ func _check_equipment_banners(g) -> void:
 	for i in 5:
 		Meta.add_item(GameData.roll_equipment("ring", 0))
 	var full_blocked := Meta.inventory_full() and not Meta.can_pull("equip_common", 1) and Meta.pull("equip_common", 1).is_empty() and Meta.gear.size() == GameData.EQUIP_INVENTORY_CAP
-	g._select_category("equipment")
-	g._select_banner("equip_common")
-	var ui_blocked: bool = g.pull1.disabled and g.pull10.disabled and g.hint.visible and "Salvage" in g.hint.text
-	if not (x1_ok and x10_blocked and full_blocked and ui_blocked):
-		bad.append("cap: x1 at 195 %s, x10 blocked %s, full blocked %s, screen %s" % [x1_ok, x10_blocked, full_blocked, ui_blocked])
+	if not (x1_ok and x10_blocked and full_blocked):
+		bad.append("cap: x1 at 195 %s, x10 blocked %s, full blocked %s" % [x1_ok, x10_blocked, full_blocked])
 	Meta.gear.clear()
 	# Drops: elites pick evenly among Sigil, Key and Ingot; every boss adds a Gold Ingot
 	var drops_ok: bool = GameData.ELITE_TOKENS == ["silver_sigil", "silver_key", "silver_ingot"]
@@ -1877,4 +1834,4 @@ func _check_equipment_banners(g) -> void:
 	var gift_once := Meta.currency("silver_ingot") == 3 and Meta.currency("gold_ingot") == 1 and "ingots" in Meta.grants
 	if not (drops_ok and gift1 and gift_once):
 		bad.append("drops %s, gift %s, once %s" % [drops_ok, gift1, gift_once])
-	_report("EQUIP BANNERS", bad.is_empty(), "locked until the tutorial " + str(closed) + "; %s; cap blocks at %d (x1 at 195 %s, x10 refused %s, screen hint %s); drops %s; old-save Ingot gift %s, once %s%s" % ["; ".join(rows), GameData.EQUIP_INVENTORY_CAP, x1_ok, x10_blocked, ui_blocked, drops_ok, gift1, gift_once, (", bad: " + ", ".join(bad.slice(0, 6))) if not bad.is_empty() else ""])
+	_report("EQUIP BANNERS", bad.is_empty(), "locked until the tutorial " + str(closed) + "; %s; cap blocks at %d (x1 at 195 %s, x10 refused %s); drops %s; old-save Ingot gift %s, once %s%s" % ["; ".join(rows), GameData.EQUIP_INVENTORY_CAP, x1_ok, x10_blocked, drops_ok, gift1, gift_once, (", bad: " + ", ".join(bad.slice(0, 6))) if not bad.is_empty() else ""])

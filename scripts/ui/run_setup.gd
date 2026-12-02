@@ -1,8 +1,11 @@
 extends Control
 ## Pre-run screen (the PC desktop's MRL-Survivors icon): shows the active hero, lets you pick the stage, lists
-## the Workshop tools the run starts with (all their charges), and starts the run. Heroes are chosen in the Barracks (Haven); "Change hero" goes there
-## and comes back here. Every run ends back here; Exit Program (bottom left) or Esc closes the
-## program and returns to the PC desktop.
+## the consumables you own (used up in runs), and starts the run. Heroes are chosen right here: the
+## < > buttons, Left/Right, A/D or a gamepad's D-pad / LB / RB flip through owned heroes, and the
+## roster strip picks one directly. "Details" and "Records" (or a locked hero's token) opens a popup
+## that browses every hero, owned or locked, with a Choose button. Every run ends back here.
+## Start Run sits bottom right; Exit Program (bottom left) or Esc closes the program and returns
+## to the PC desktop.
 
 const UI = preload("res://scripts/ui/ui.gd")
 const Starfield = preload("res://scripts/ui/starfield.gd")
@@ -13,6 +16,11 @@ var start_button: Button
 var exit_button: Button
 var stage_buttons := {}  # stage id -> Button
 var tools_row: HBoxContainer
+var hero_holder: HBoxContainer
+var roster_row: HBoxContainer
+var details_overlay: Control
+var details_page := "details"  # "details" or "records": what the popup shows
+var details_id := ""  # hero shown in the details popup
 
 
 func _ready() -> void:
@@ -39,7 +47,7 @@ func _ready() -> void:
 	var center := CenterContainer.new()
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_child(center)
-	center.add_child(_hero_panel())
+	center.add_child(_hero_stage())
 
 	root.add_child(UI.label("Choose a stage", 18, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var stages := UI.hbox(14)
@@ -50,16 +58,23 @@ func _ready() -> void:
 		stage_buttons[sid] = sb
 		stages.add_child(sb)
 	_style_stages()
-	root.add_child(UI.label("Workshop tools  (every run starts with all their charges)", 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	root.add_child(UI.label("Consumables  (used up when you use them; buy more in the Royal Parlor shop)", 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	tools_row = UI.hbox(14)
 	tools_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	root.add_child(tools_row)
 	_build_tools()
+	# Start Run: bottom right, level with Exit Program, so the hero stage gets the height.
 	start_button = UI.button("Start Run", 26, Color("3a6fd8"))
-	start_button.custom_minimum_size = Vector2(320, 56)
-	start_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	start_button.anchor_left = 1
+	start_button.anchor_right = 1
+	start_button.anchor_top = 1
+	start_button.anchor_bottom = 1
+	start_button.offset_left = -300
+	start_button.offset_right = -20
+	start_button.offset_top = -76
+	start_button.offset_bottom = -20
 	start_button.pressed.connect(func(): main.start_run())
-	root.add_child(start_button)
+	add_child(start_button)
 	start_button.call_deferred("grab_focus")
 	Tutorial.tag(start_button, "start_run")
 
@@ -79,6 +94,137 @@ func _ready() -> void:
 	Tutorial.notify("run_setup_shown")
 
 
+## The hero stage: arrows (or Left/Right, A/D) flip through your owned heroes around the big
+## animated portrait; a roster strip underneath picks one directly. Locked heroes sit in the
+## strip as silhouettes. The pick is saved right away.
+func _hero_stage() -> Control:
+	var box := UI.vbox(6)
+	hero_holder = UI.hbox(14)
+	hero_holder.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(hero_holder)
+	roster_row = UI.hbox(8)
+	roster_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(roster_row)
+	_refresh_hero()
+	return box
+
+
+func _owned_order() -> Array:
+	var ids := GameData.HEROES.keys()
+	ids.sort_custom(func(a, b):
+		var oa := Meta.heroes.has(a)
+		var ob := Meta.heroes.has(b)
+		if oa != ob:
+			return oa
+		return GameData.HEROES[a]["rarity"] > GameData.HEROES[b]["rarity"])
+	return ids
+
+
+func _refresh_hero() -> void:
+	for c in hero_holder.get_children():
+		hero_holder.remove_child(c)
+		c.queue_free()
+	for c in roster_row.get_children():
+		roster_row.remove_child(c)
+		c.queue_free()
+	var multiple := _owned_order().filter(func(i): return Meta.heroes.has(i)).size() > 1
+	var left := _arrow_button("<", -1)
+	left.disabled = not multiple
+	hero_holder.add_child(left)
+	hero_holder.add_child(_hero_panel())
+	var right := _arrow_button(">", 1)
+	right.disabled = not multiple
+	hero_holder.add_child(right)
+	for id in _owned_order():
+		roster_row.add_child(_roster_token(id))
+
+
+## -1 / +1 when `event` steps the hero, else 0: A/D, a gamepad's LB/RB, and Left/Right or the
+## D-pad (ui_left / ui_right), except that those stay keyboard navigation while a stage button
+## has focus, so the stages can still be picked without a mouse.
+func _hero_step(event: InputEvent) -> int:
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus is LineEdit or focus is TextEdit:  # typing (the debug menu, F5 notes) is not a hero key
+		return 0
+	if main != null and main.debug_menu != null:  # the debug panel is on top
+		return 0
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_A, KEY_D]:
+		return -1 if event.keycode == KEY_A else 1
+	if event is InputEventJoypadButton and event.pressed and event.button_index in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]:
+		return -1 if event.button_index == JOY_BUTTON_LEFT_SHOULDER else 1
+	if event.is_action_pressed("ui_left") or event.is_action_pressed("ui_right"):
+		if details_overlay == null and focus != null and stage_buttons.values().has(focus):
+			return 0
+		return -1 if event.is_action_pressed("ui_left") else 1
+	return 0
+
+
+func _arrow_button(text: String, dir: int) -> Button:
+	var b := UI.button(text, 40, UI.GOLD)
+	b.custom_minimum_size = Vector2(60, 120)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(func(): cycle_hero(dir))
+	return b
+
+
+## Steps to the next/previous owned hero (wraps around).
+func cycle_hero(dir: int) -> void:
+	var owned := _owned_order().filter(func(i): return Meta.heroes.has(i))
+	if owned.size() < 2:
+		return
+	var i := owned.find(Meta.selected_hero)
+	pick_hero(owned[posmod(i + dir, owned.size())])
+
+
+func pick_hero(id: String) -> void:
+	if not Meta.heroes.has(id) or Meta.selected_hero == id:
+		return
+	Meta.select_hero(id)
+	Sfx.play("sparkle")
+	_refresh_hero()
+
+
+## One small hero token in the roster strip: rarity border, gold when active, silhouette if locked.
+func _roster_token(id: String) -> Button:
+	var h: Dictionary = GameData.HEROES[id]
+	var owned := Meta.heroes.has(id)
+	var active: bool = id == Meta.selected_hero
+	var col: Color = GameData.RARITY_COLORS[h["rarity"]]
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(70, 76)
+	b.focus_mode = Control.FOCUS_NONE
+	var bg := col.darkened(0.78) if owned else Color(0.08, 0.08, 0.11)
+	var border: Color = UI.GOLD if active else (col.darkened(0.2) if owned else Color(0.25, 0.27, 0.35))
+	b.add_theme_stylebox_override("normal", UI.style(bg, border, 10, 4 if active else 2))
+	b.add_theme_stylebox_override("hover", UI.style(bg.lightened(0.12), UI.GOLD if active else col.lightened(0.3), 10, 4 if active else 2))
+	b.add_theme_stylebox_override("pressed", UI.style(bg.darkened(0.3), border, 10, 2))
+	b.tooltip_text = ("%s  -  %s" % [h["name"], h["title"]]) if owned else Loc.t("Locked  -  click to see this hero")
+	var p := Portrait.new()
+	p.color = h["color"]
+	p.hero_id = id
+	p.locked = not owned
+	p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	p.offset_left = 4
+	p.offset_right = -4
+	p.offset_top = 4
+	p.offset_bottom = -18
+	b.add_child(p)
+	var n := UI.label(h["name"] if owned else "?", 12, Color.WHITE if owned else Color(0.55, 0.55, 0.62), HORIZONTAL_ALIGNMENT_CENTER)
+	n.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	n.offset_top = -20
+	n.offset_bottom = -2
+	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(n)
+	b.pressed.connect(func():
+		if owned:
+			pick_hero(id)
+		else:
+			show_details(id))  # a locked hero: preview its kit
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	return b
+
+
 ## The active hero: portrait, name, rank, effective stats, weapon and perk.
 func _hero_panel() -> Control:
 	var id := Meta.selected_hero
@@ -89,33 +235,205 @@ func _hero_panel() -> Control:
 	var copies: int = Meta.heroes.get(id, 1)
 	var panel := UI.panel(Color(0.07, 0.08, 0.13, 0.96), col.darkened(0.2))
 	panel.custom_minimum_size.x = 760
-	var row := UI.hbox(22)
+	var row := UI.hbox(20)
 	panel.add_child(row)
 	var p := Portrait.new()
 	p.color = h["color"]
 	p.hero_id = id
 	p.animate = true
-	p.custom_minimum_size = Vector2(150, 150)
+	p.custom_minimum_size = Vector2(130, 130)
 	row.add_child(p)
-	var v := UI.vbox(6)
+	var v := UI.vbox(4)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_child(v)
-	v.add_child(UI.label("Your hero", 14, UI.MUTED))
-	v.add_child(UI.label(h["name"], 38, col, HORIZONTAL_ALIGNMENT_LEFT, 4))
+	v.add_child(UI.label(h["name"], 34, col, HORIZONTAL_ALIGNMENT_LEFT, 4))
 	v.add_child(UI.label(Loc.t("%s   -   %s   -   Rank %d / %d") % [h["title"], GameData.RARITY_NAMES[rarity], copies - 1, GameData.MAX_COPIES - 1], 16, UI.GOLD))
 	v.add_child(UI.label(Loc.t("Max HP %d     Move speed %d     Damage %+d%%") % [roundi(s["max_hp"]), roundi(s["speed"]), roundi((s["might"] - 1.0) * 100.0)], 17, Color.WHITE))
 	var w: Dictionary = GameData.WEAPONS[h["weapon"]]
 	var wl := UI.wrap_label(Loc.t("Starting weapon:  %s  -  %s") % [w["name"], w["desc"]], 15, Color(0.88, 0.9, 0.97))
-	wl.custom_minimum_size.x = 520
+	wl.custom_minimum_size.x = 540
 	v.add_child(wl)
 	v.add_child(UI.wrap_label(Loc.t("Perk:  %s") % GameData.describe_mods(h["perk"]), 15, Color("9fe8a0")))
-	var change := UI.button("Change hero  (Barracks)", 17, Color("5f9de0"))
-	change.custom_minimum_size = Vector2(260, 42)
-	change.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	change.pressed.connect(func(): main.show_barracks("run_setup"))
-	v.add_child(change)
+	var btns := UI.hbox(10)
+	v.add_child(btns)
+	for page in ["details", "records"]:
+		var more := UI.button("Details" if page == "details" else "Records", 16, col)
+		more.custom_minimum_size = Vector2(140, 34)
+		more.pressed.connect(func(): show_details("", page))
+		btns.add_child(more)
 	return panel
+
+
+## Popup over the screen: a hero's full stats, gear totals and lifetime records (the active hero
+## by default). < > (or Left/Right, A/D, D-pad, LB/RB) browse every hero, owned or locked, the
+## and Choose makes an owned one the active hero.
+func show_details(id: String = "", page: String = "") -> void:
+	if page == "":  # browsing / choosing keeps the page you are on
+		page = details_page if details_overlay != null and is_instance_valid(details_overlay) else "details"
+	details_page = page
+	if details_overlay != null and is_instance_valid(details_overlay):
+		details_overlay.queue_free()
+	if id == "" or not GameData.HEROES.has(id):
+		id = Meta.selected_hero
+	details_id = id
+	var h: Dictionary = GameData.HEROES[id]
+	var col: Color = GameData.RARITY_COLORS[h["rarity"]]
+	var owned := Meta.heroes.has(id)
+	var copies: int = Meta.heroes.get(id, 0)
+	details_overlay = Control.new()
+	details_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(details_overlay)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.7)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	details_overlay.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	details_overlay.add_child(center)
+	var panel := UI.panel(Color(0.07, 0.08, 0.13, 0.98), col)
+	panel.custom_minimum_size = Vector2(700, 0)  # wide, so the text lines wrap less
+	center.add_child(panel)
+	var d := UI.vbox(5)
+	panel.add_child(d)
+	var head := UI.hbox(16)
+	d.add_child(head)
+	head.add_child(_browse_button("<", -1, col))
+	var p := Portrait.new()
+	p.color = h["color"]
+	p.hero_id = id
+	p.locked = not owned
+	p.animate = owned
+	p.custom_minimum_size = Vector2(84, 84)
+	head.add_child(p)
+	var names := UI.vbox(2)
+	names.alignment = BoxContainer.ALIGNMENT_CENTER
+	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(names)
+	names.add_child(UI.label(h["name"], 32, col, HORIZONTAL_ALIGNMENT_LEFT, 4))
+	names.add_child(UI.label("%s   -   %s" % [h["title"], GameData.RARITY_NAMES[h["rarity"]]], 16, UI.MUTED))
+	if owned:
+		names.add_child(UI.label(Loc.t("Rank %d / %d   (%d copies)") % [copies - 1, GameData.MAX_COPIES - 1, copies], 15, UI.GOLD))
+	else:
+		names.add_child(UI.label("Not owned  -  summon to unlock", 15, Color("ff8a8a")))
+	head.add_child(_browse_button(">", 1, col))
+	d.add_child(HSeparator.new())
+	if page == "details":
+		var s := Meta.get_hero_stats(id)
+		var stat_row := UI.hbox(26)
+		stat_row.tooltip_text = "Stats include rank, perk, toy and equipment bonuses." if GameData.RELICS_ENABLED else "Stats include rank, perk and equipment bonuses."
+		d.add_child(stat_row)
+		for pair in [["Max HP", "%d" % roundi(s["max_hp"])], ["Move speed", "%d" % roundi(s["speed"])], ["Damage", "%+d%%" % roundi((s["might"] - 1.0) * 100.0)]]:
+			var cell := UI.vbox(0)
+			stat_row.add_child(cell)
+			cell.add_child(UI.label(pair[0], 14, UI.MUTED))
+			cell.add_child(UI.label(pair[1], 22, Color.WHITE))
+		var w: Dictionary = GameData.WEAPONS[h["weapon"]]
+		d.add_child(UI.wrap_label(Loc.t("Starting weapon:  %s  -  %s") % [w["name"], w["desc"]], 14, Color.WHITE))
+		d.add_child(UI.wrap_label(Loc.t("Perk:  %s") % GameData.describe_mods(h["perk"]), 14, Color("9fe8a0")))
+		if GameData.RELICS_ENABLED:
+			var relic_text := GameData.describe_mods(Meta.get_relic_mods())
+			d.add_child(UI.wrap_label(Loc.t("Toys:  %s") % (relic_text if relic_text != "" else Loc.t("none yet")), 13))
+		var filled := 0
+		for slot in GameData.EQUIP_SLOTS:
+			if not Meta.equipped_item(slot).is_empty():
+				filled += 1
+		var gear_text := GameData.describe_mods(Meta.get_equipment_mods())
+		d.add_child(UI.wrap_label(Loc.t("Equipment (%d / %d slots, shared by every hero; change it in the Equipment app):  %s") % [filled, GameData.EQUIP_SLOTS.size(), gear_text if gear_text != "" else Loc.t("none")], 13))
+	else:
+		d.add_child(UI.label("Records", 20, UI.GOLD))
+		var r := Meta.get_hero_record(id)
+		var runs := int(r["runs"])
+		if runs == 0:
+			d.add_child(UI.label(Loc.t("No runs yet with %s.") % h["name"] if owned else "Unlock this hero to start tracking records.", 15, UI.MUTED))
+		else:
+			var wins := int(r["wins"])
+			var g := GridContainer.new()
+			g.columns = 4
+			g.add_theme_constant_override("h_separation", 22)
+			g.add_theme_constant_override("v_separation", 1)
+			d.add_child(g)
+			for row in [
+				["Runs played", str(runs)],
+				["Victories", "%d  (%d%%)" % [wins, roundi(100.0 * wins / runs)]],
+				["Play time", _fmt_duration(float(r["play_time"]))],
+				["Longest run", UI.fmt_time(float(r["best_time"]))],
+				["Highest kills", str(int(r["best_kills"]))],
+				["Total kills", str(int(r["kills"]))],
+				["Elite kills", str(int(r["elite_kills"]))],
+				["Boss kills", str(int(r["boss_kills"]))],
+				["Highest level", str(int(r["best_level"]))],
+				["Crystals earned", str(int(r["crystals"]))],
+			]:
+				g.add_child(UI.label(row[0], 15, UI.MUTED))
+				g.add_child(UI.label(row[1], 15, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT))
+	var buttons := UI.hbox(12)
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	d.add_child(buttons)
+	var choose := UI.button("", 18, col.darkened(0.2))
+	choose.name = "Choose"
+	choose.custom_minimum_size = Vector2(280, 42)
+	if not owned:
+		choose.text = "Locked  -  summon to unlock"
+		choose.disabled = true
+	elif id == Meta.selected_hero:
+		choose.text = Loc.t("%s is your active hero") % h["name"]
+		choose.disabled = true
+	else:
+		choose.text = Loc.t("Choose %s") % h["name"]
+	choose.pressed.connect(func():
+		pick_hero(id)
+		show_details(id))
+	buttons.add_child(choose)
+	var close := UI.button("Close", 18, Color("5f9de0"))
+	close.name = "Close"
+	close.custom_minimum_size = Vector2(160, 42)
+	close.pressed.connect(close_details)
+	buttons.add_child(close)
+	var flip := UI.button("Records" if page == "details" else "Details", 18, col.darkened(0.2))
+	flip.name = "Flip"
+	flip.custom_minimum_size = Vector2(160, 42)
+	flip.pressed.connect(func(): show_details(id, "records" if page == "details" else "details"))
+	buttons.add_child(flip)
+	buttons.move_child(flip, 1)
+	(close if choose.disabled else choose).call_deferred("grab_focus")
+	d.add_child(UI.label("< >  A / D  LB / RB: other heroes      Esc: close", 12, Color(0.5, 0.53, 0.65), HORIZONTAL_ALIGNMENT_CENTER))
+
+
+func _browse_button(text: String, dir: int, col: Color) -> Button:
+	var b := UI.button(text, 26, col.darkened(0.3))
+	b.custom_minimum_size = Vector2(44, 80)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(func(): browse_details(dir))
+	return b
+
+
+## Shows the next / previous hero in the popup: every hero, owned first, as in the roster strip.
+func browse_details(dir: int) -> void:
+	var ids := _owned_order()
+	show_details(ids[posmod(ids.find(details_id) + dir, ids.size())])
+
+
+func close_details() -> void:
+	if details_overlay != null and is_instance_valid(details_overlay):
+		details_overlay.queue_free()
+	details_overlay = null
+	details_id = ""
+	details_page = "details"
+	if start_button != null:
+		start_button.call_deferred("grab_focus")
+
+
+func _fmt_duration(seconds: float) -> String:
+	var t := int(seconds)
+	@warning_ignore("integer_division")
+	var hrs := t / 3600
+	@warning_ignore("integer_division")
+	var mins := (t % 3600) / 60
+	if hrs > 0:
+		return "%dh %02dm" % [hrs, mins]
+	return "%dm %02ds" % [mins, t % 60]
 
 
 ## A stage choice: number, name, and either its boss or what unlocks it.
@@ -148,21 +466,22 @@ func _stage_button(sid: String) -> Button:
 	return b
 
 
-## One card per Workshop tool: its charges per run, or how to get it.
+## One card per consumable: how many you own, or where to buy them.
 func _build_tools() -> void:
 	for id in GameData.CONSUMABLE_ORDER:
 		var c: Dictionary = GameData.CONSUMABLES[id]
-		var n := Meta.tool_charges(id)
+		var n := Meta.consumable_count(id)
 		var col: Color = c["color"]
 		var card := PanelContainer.new()
 		card.add_theme_stylebox_override("panel", UI.style(col.darkened(0.8) if n > 0 else Color(0.1, 0.1, 0.13), col.darkened(0.3) if n > 0 else Color(0.25, 0.27, 0.35), 10, 2, 8.0))
-		card.tooltip_text = Loc.t("%s: %s\nBuild and upgrade it in the Workshop's Craft tab (Haven).") % [c["name"], c["desc"]]
+		card.tooltip_text = Loc.t("%s: %s
+Buy more in the Royal Parlor's Shop (Consumables).") % [c["name"], c["desc"]]
 		card.custom_minimum_size.x = 190
 		tools_row.add_child(card)
 		var text := UI.vbox(0)
 		card.add_child(text)
 		text.add_child(UI.label(c["name"], 15, col.lightened(0.25) if n > 0 else Color(0.55, 0.55, 0.62)))
-		var sub := (Loc.t("%d charge%s per run") % [n, Loc.s(n)]) if n > 0 else "Not built yet (Workshop)"
+		var sub := (Loc.t("x%d owned") % n) if n > 0 else "None (Royal Parlor shop)"
 		text.add_child(UI.label(sub, 12, UI.GOLD if n > 0 else UI.MUTED))
 
 func _style_stages() -> void:
@@ -174,7 +493,24 @@ func _style_stages() -> void:
 		b.add_theme_stylebox_override("hover", UI.style(col.darkened(0.35) if on else col.darkened(0.55), Color.WHITE if on else col.lightened(0.2), 10, 3 if on else 2))
 
 
+## Hero keys go before the GUI: otherwise Left/Right only move keyboard focus off Start Run.
+func _input(event: InputEvent) -> void:
+	var step := _hero_step(event)
+	if step == 0:
+		return
+	get_viewport().set_input_as_handled()
+	if details_overlay != null:
+		browse_details(step)
+	else:
+		cycle_hero(step)
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if details_overlay != null:
+		if event.is_action_pressed("ui_cancel"):
+			get_viewport().set_input_as_handled()
+			close_details()
+		return
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		exit_program()

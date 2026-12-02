@@ -14,5 +14,9 @@
 	"nyx": {"avatar": "hero:nyx", "status": "idle"},
 	"kairo": {"avatar": "hero:kairo", "color": "#ff6b5b", "status": "offline"},
 	"grimm": {"avatar": "hero:grimm", "status": "offline"},
-	"pip": {"avatar": "hero:pip", "status": "offline"}
+	"pip": {"avatar": "hero:pip", "status": "offline"},
+	"b_gt_a": {"name": "velvetmoth42", "avatar": "", "color": "#6fd3a8", "status": "online"},
+	"chaos": {"name": "tofu_goblin", "avatar": "", "color": "#b48cff", "status": "online"},
+	"goon_lord": {"name": "pixelpanda_77", "avatar": "", "color": "#e8a23a", "status": "online"},
+	"kurikuripaniya": {"name": "Kurikuripaniya", "avatar": "", "color": "#5fd0d6", "status": "online"}
 }

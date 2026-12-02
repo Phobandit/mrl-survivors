@@ -109,7 +109,7 @@ func _skip_prompt() -> void:
 	_check(store.messages("dm_yukiko").size() < 5, "Yukiko's skipped messages stop (%d)" % store.messages("dm_yukiko").size())
 	_check(await _wait_step("abby_toast"), "Abby's part plays on")
 	var crystals := Meta.crystals
-	_check(crystals == 900, "Abby's gift arrived as usual (%d)" % crystals)
+	_check(crystals == 1000, "Abby's gift arrived as usual (%d)" % crystals)
 	await _key("ui_cancel")
 	_check(Tutorial.is_asking() and "Abby" in Tutorial._ask_text.text, "the prompt names Abby's part")
 	Tutorial._ask_all.button_pressed = true
@@ -127,7 +127,7 @@ func _skip_prompt() -> void:
 	sf = null
 	var gift := Meta.find_item(Meta.free_armor_uid())
 	_check(Meta.free_armor_claimed() and gift.get("slot", "") == "body", "Skip all still gives Daisy's free Body Armor")
-	await _click_control(_icon("haven"), true)
+	await _click_control(_icon("survivors"), true)
 	_check(main.current.get_script() != main.PcScreen, "nothing blocks once it's off")
 	# A reset (deleted and re-created) user starts over: tutorials on, no currency.
 	main.show_pc("desktop")
@@ -145,7 +145,7 @@ func _skip_prompt() -> void:
 		_check(win.tutorials_check.button_pressed, "Settings shows tutorials as on")
 		win.tutorials_check.button_pressed = false
 		await _frames(2)
-		_check(not Tutorial.is_active() and Meta.tutorials_off and Meta.crystals == 900, "Settings turns them off for this user: the rest is skipped, gifts paid (%d)" % Meta.crystals)
+		_check(not Tutorial.is_active() and Meta.tutorials_off and Meta.crystals == 1000, "Settings turns them off for this user: the rest is skipped, gifts paid (%d)" % Meta.crystals)
 		win.tutorials_check.button_pressed = true
 		_check(not Meta.tutorials_off, "...and back on")
 	else:
@@ -269,7 +269,7 @@ func _run() -> void:
 	await _frames(5)
 	_check(Tutorial.step_id() == "yukiko", "desktop plays Yukiko's messages")
 	# While the messages arrive, the desktop ignores clicks.
-	await _click_control(_icon("haven"), true)
+	await _click_control(_icon("survivors"), true)
 	_check(_desktop() != null and main.current.page == _desktop(), "clicks are swallowed while Yukiko writes")
 
 	_check(await _wait_step("parley_icon"), "info step: the Parley icon")
@@ -277,7 +277,7 @@ func _run() -> void:
 	_check(store.messages("dm_yukiko").size() == 3, "Yukiko sent 3 messages (%d)" % store.messages("dm_yukiko").size())
 	await _click_control(_icon("parley"), true)
 	_check(_desktop().window == null, "info step: double-clicking the highlighted Parley icon does nothing")
-	await _click_control(_icon("haven"), true)
+	await _click_control(_icon("survivors"), true)
 	_check(_desktop() != null, "info step: other icons are blocked")
 	await _key("ui_accept")  # the bubble's Got it has focus
 	_check(await _wait_step("yukiko_toast"), "Got it moves on to the notification")
@@ -291,7 +291,7 @@ func _run() -> void:
 	_check(not _desktop().start_menu.visible and Tutorial.is_asking(), "Esc asks to skip the tutorial (no Start menu)")
 	_check("Yukiko" in Tutorial._ask_text.text and not Tutorial._ask_all.button_pressed, "the prompt names Yukiko's part, all-off unticked")
 	_check(Tutorial._ask_keep.has_focus(), "Keep going has the focus")
-	await _click_control(_icon("haven"), true)
+	await _click_control(_icon("survivors"), true)
 	_check(main.current.page == _desktop() and _desktop().window == null, "clicks behind the prompt are blocked")
 	await _key("ui_cancel")
 	_check(not Tutorial.is_asking() and Tutorial.step_id() == "yukiko_toast" and not _desktop().start_menu.visible, "Esc again keeps going, same step")
@@ -356,7 +356,7 @@ func _run() -> void:
 	_check(_desktop() != null, "Exit Program returns to the desktop")
 
 	_check(await _wait_step("abby_toast"), "Abby's messages, then her notification (%s)" % Tutorial.step_id())
-	_check(Meta.crystals == before + 900, "Abby gave 900 crystals (%d -> %d)" % [before, Meta.crystals])
+	_check(Meta.crystals == before + 1000, "Abby gave 1000 crystals (%d -> %d)" % [before, Meta.crystals])
 	await _click_control(_desktop().toast)
 	_check(await _wait_step("abby_read"), "notification opens Abby's DM, messages lit")
 	await get_tree().create_timer(0.4).timeout
@@ -393,14 +393,14 @@ func _run() -> void:
 	_check(locked_note, "the Equipment Summons tab says they're locked")
 	_desktop().window.close()
 	await _frames(3)
-	await _click_control(_icon("haven"), true)
+	await _click_control(_icon("survivors"), true)
 	_check(main.current.get_script() != main.PcScreen, "while Daisy's part waits, nothing blocks")
 	await _daisy_part(store)
 	_check(not Tutorial.is_active() and Meta.tutorial == "done", "tutorial finished")
 	_check(Meta.equipment_summons_open() and Meta.can_pull("equip_common", 1) == (Meta.crystals >= 100), "the finished equipment tutorial opens the Equipment Banners")
 	main.show_pc("desktop")
 	await _frames(3)
-	await _click_control(_icon("haven"), true)
+	await _click_control(_icon("survivors"), true)
 	_check(main.current.get_script() != main.PcScreen, "after the tutorial the desktop is free again")
 
 	# Users: the chat history, read state and story flags are saved in the user's own file, so a

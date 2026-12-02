@@ -92,11 +92,14 @@ var pending_rewards: Array = []    # Event Chest traits waiting to be shown: {"w
 var reward_open := false
 var event_traits_taken: Array = []  # event trait ids claimed this run
 var camp_traits_taken: Array = []   # camp trait ids claimed this run (Test Lab)
-# Workshop tools: id -> charges left this run. Every run starts full (Meta.tool_charges); uses
-# only spend this run's copy, so the tools refill for the next run by themselves.
-var charges := {}
 var consumables_used := {}       # id -> times used this run
 var offer: Array = []            # the level-up cards on screen now
+# Weapon rewards (Test Lab, GAME_MODES "weapon_rewards"): picks waiting to show, {"kind": "new" (a new
+# weapon, from an Outpost) or "level" (a weapon level, from a Camp, Stronghold or event), "source"}.
+var weapon_reward_queue: Array = []
+var weapon_reward_open := false  # a weapon reward pick is on screen (its cards are `offer`)
+var weapon_rewards_taken := 0
+var outposts_rewarded := 0       # Outposts that offered a new weapon (GameData.LAB_OUTPOST_WEAPONS)
 var trait_queue: Array = []      # Weapon Trait picks waiting among the level-ups: "level" (a milestone) or "chest" (a Trait Chest)
 var trait_chests_opened := 0
 
@@ -109,9 +112,6 @@ func _ready() -> void:
 	stage = GameData.STAGES[stage_id]
 	boss_def = GameData.BOSSES[stage["boss"]]
 	next_elite = float(stage["elite_interval"])
-	for cid in GameData.CONSUMABLE_ORDER:
-		if Meta.tool_charges(cid) > 0:
-			charges[cid] = Meta.tool_charges(cid)
 	var bg = BackgroundScript.new()
 	bg.stage = stage
 	add_child(bg)
@@ -299,7 +299,8 @@ func _spawn_pos() -> Vector2:
 	return player.position + Vector2.from_angle(randf() * TAU) * _spawn_radius()
 
 
-func _pick_type(strongest: bool = false) -> String:
+func _pick_type(strongest: bool = false, at_time: float = -1.0) -> String:
+	var t := time if at_time < 0.0 else at_time
 	var ids: Array = []
 	var weights: Array = []
 	var total := 0.0
@@ -308,7 +309,7 @@ func _pick_type(strongest: bool = false) -> String:
 	var best_hp := -1.0
 	for id in roster:
 		var d: Dictionary = GameData.ENEMIES[id]
-		if time < d["from"] or time > d["until"]:
+		if t < d["from"] or t > d["until"]:
 			continue
 		ids.append(id)
 		weights.append(d["weight"])
@@ -329,11 +330,12 @@ func _pick_type(strongest: bool = false) -> String:
 ## Enemy health multiplier at this moment. It grows by 100% every "hp_growth" seconds; a stage
 ## may add a late surge on top ("hp_surge_start" seconds in, a further 100% every
 ## "hp_surge_growth" seconds), so builds that snowball early still meet a wall late in the night.
-func _hp_mult() -> float:
-	var growth := 1.0 + time / float(stage["hp_growth"])
+func _hp_mult(at_time: float = -1.0) -> float:
+	var t := time if at_time < 0.0 else at_time
+	var growth := 1.0 + t / float(stage["hp_growth"])
 	var surge := float(stage.get("hp_surge_growth", 0.0))
 	if surge > 0.0:
-		growth += maxf(0.0, time - float(stage.get("hp_surge_start", 0.0))) / surge
+		growth += maxf(0.0, t - float(stage.get("hp_surge_start", 0.0))) / surge
 	return float(stage["hp_mult"]) * growth * GameData.ENEMY_HP_SCALE
 
 
@@ -609,9 +611,9 @@ func wave_count() -> int:
 	return enemies.size() - prop_count - guard_count
 
 
-func spawn_enemy(type_id: String, pos: Vector2, elite: bool):
+func spawn_enemy(type_id: String, pos: Vector2, elite: bool, hp_mult := -1.0):
 	var e = EnemyScript.new()
-	e.setup(self, type_id, _hp_mult(), elite)
+	e.setup(self, type_id, _hp_mult() if hp_mult < 0.0 else hp_mult, elite)
 	e.position = pos
 	enemy_layer.add_child(e)
 	enemies.append(e)
@@ -802,7 +804,7 @@ func _death_burst(e) -> void:
 	spawn_effect("ring", e.position, b["color"], r, 0.3)
 	for o in query_enemies(e.position, r):
 		if o != e and e.position.distance_to(o.position) <= r + o.radius:
-			o.take_damage(b["damage"])
+			o.take_damage(float(b["damage"]) * float(player.stats["area_damage"]))
 	dmg_source = prev
 	burst_depth -= 1
 
@@ -814,7 +816,7 @@ const EMBER_COLOR := Color("ff7a3d")
 
 func _ember_blast(e) -> void:
 	var r: float = EMBER_BLAST_RADIUS * float(player.stats["area"]) + e.radius
-	var dmg: float = e.max_hp * 0.3
+	var dmg: float = e.max_hp * 0.3 * float(player.stats["area_damage"])
 	burst_depth += 1
 	spawn_effect("ring", e.position, EMBER_COLOR, r, 0.3)
 	Sfx.play("explode_small", -4.0, 0.5)
@@ -847,7 +849,7 @@ func _kill_lightning(e, src) -> void:
 ## to the weapon whose bleed it carried. Counts toward the 3-deep chain limit.
 func bleed_burst(e) -> void:
 	var r: float = GameData.BLEED_BURST_RADIUS * float(player.stats["area"]) + e.radius
-	var dmg: float = e.max_hp * GameData.BLEED_BURST_PCT
+	var dmg: float = e.max_hp * GameData.BLEED_BURST_PCT * float(player.stats["area_damage"])
 	var col: Color = GameData.DOT_COLORS["bleed"]
 	burst_depth += 1
 	var prev = dmg_source
@@ -1051,10 +1053,13 @@ func _collect(p) -> void:
 			request_level_up()
 		"event_chest":
 			open_event_chest()
+			queue_weapon_reward("level", "Event")  # (Test Lab; waits behind the chest's own pick)
 		"camp_chest":
 			open_camp_chest()
+			queue_weapon_reward("level", "Stronghold")
 		"trait_chest":
 			open_trait_chest()
+			queue_weapon_reward("level", "Camp")
 		"cache":  # an Outpost's Supply Cache: crystals, XP, maybe a heal, and a free level-up
 			Sfx.play("chest")
 			var n := randi_range(int(GameData.CAMP_CACHE_CRYSTALS[0]), int(GameData.CAMP_CACHE_CRYSTALS[1])) + GameData.CAMP_CACHE_BONUS
@@ -1064,7 +1069,12 @@ func _collect(p) -> void:
 				spawn_pickup("heal", player.position + Vector2(18, 0), 1)
 			spawn_effect("ring", player.position, GameData.CAMPS["small"]["color"], 70.0, 0.4)
 			spawn_effect("text", player.position + Vector2(0, -32), GameData.CAMPS["small"]["color"], 0.0, 1.2, Loc.t("Supply Cache: +%d crystals") % n, 16)
-			request_level_up()
+			# Test Lab: the first Outposts offer a new weapon instead of the free level-up
+			if lab_rewards() and outposts_rewarded < GameData.LAB_OUTPOST_WEAPONS and not player.weapon_reward_options("new", 1).is_empty():
+				outposts_rewarded += 1
+				queue_weapon_reward("new", "Outpost")
+			else:
+				request_level_up()
 
 
 # --- Event Chests ------------------------------------------------------------------------
@@ -1082,7 +1092,7 @@ func open_event_chest() -> void:
 		spawn_effect("text", player.position + Vector2(0, -34), GameData.EVENT_TRAIT_COLOR, 0.0, 1.4, Loc.t("Event Chest: +%d crystals, +30%% HP") % GameData.CHEST_FALLBACK_CRYSTALS, 17)
 		return
 	pending_rewards.append(pool.pick_random())
-	if pending_levelups == 0 and not reward_open:
+	if pending_levelups == 0 and not reward_open and not weapon_reward_open:
 		_show_reward()
 
 
@@ -1117,7 +1127,7 @@ func open_camp_chest() -> void:
 		spawn_effect("text", player.position + Vector2(0, -34), GameData.CAMP_TRAIT_COLOR, 0.0, 1.4, Loc.t("Camp Chest: +%d crystals, +30%% HP") % GameData.CHEST_FALLBACK_CRYSTALS, 17)
 		return
 	pending_rewards.append(pool.pick_random())
-	if pending_levelups == 0 and not reward_open:
+	if pending_levelups == 0 and not reward_open and not weapon_reward_open:
 		_show_reward()
 
 
@@ -1181,6 +1191,8 @@ func claim_event_reward() -> void:
 func _next_modal() -> void:
 	if not pending_rewards.is_empty():
 		_show_reward()
+	elif not weapon_reward_queue.is_empty():
+		_show_weapon_reward()
 	elif pending_levelups > 0:
 		_show_level_up()
 	elif running:
@@ -1239,7 +1251,7 @@ func request_level_up() -> void:
 	if boss_defeated:
 		return  # don't interrupt the victory moment
 	pending_levelups += 1
-	if pending_levelups == 1 and not reward_open:
+	if pending_levelups == 1 and not reward_open and not weapon_reward_open:
 		_show_level_up()
 
 
@@ -1268,8 +1280,86 @@ func is_trait_offer() -> bool:
 	return not offer.is_empty() and offer.all(func(o): return o["kind"] == "trait")
 
 
+# --- Weapon rewards (Test Lab) -----------------------------------------------------------
+# An Outpost's Supply Cache offers a new weapon; a Camp's Trait Chest, a Stronghold's Camp Chest and an
+# Event Chest also give one weapon level. The pick uses the level-up menu's cards (Reroll and Banish
+# work; Echo doesn't), pauses the game and waits behind whatever menu is open. With no weapon card
+# to offer, the reward becomes level-up chests instead (see _weapon_reward_fallback).
+
+func lab_rewards() -> bool:
+	return GameData.weapon_rewards(mode)
+
+
+func _modal_open() -> bool:
+	return pending_levelups > 0 or reward_open or weapon_reward_open or not pending_rewards.is_empty()
+
+
+## Queues a weapon reward pick (kind "new" or "level") from `source` (a camp size or "Event").
+## Does nothing outside the Test Lab or once the night is won.
+func queue_weapon_reward(kind: String, source: String) -> void:
+	if not lab_rewards() or boss_defeated:
+		return
+	weapon_reward_queue.append({"kind": kind, "source": source})
+	if not _modal_open():
+		_show_weapon_reward()
+
+
+func _weapon_reward_kind() -> String:
+	return String(weapon_reward_queue[0]["kind"]) if not weapon_reward_queue.is_empty() else "level"
+
+
+func _show_weapon_reward() -> void:
+	get_tree().paused = true
+	var kind := _weapon_reward_kind()
+	offer = player.weapon_reward_options(kind, GameData.LAB_REWARD_CARDS)
+	if offer.is_empty():
+		var r: Dictionary = weapon_reward_queue.pop_front()
+		_weapon_reward_fallback(String(r["kind"]))
+		_next_modal()
+		return
+	weapon_reward_open = true
+	hud.show_level_up(offer, false, "weapon")
+
+
+## Nothing to take: a new-weapon reward gives the free level-up of an ordinary cache; a level
+## reward (every weapon maxed) gives two level-up chests (their crystals and level-ups).
+func _weapon_reward_fallback(kind: String) -> void:
+	grant_level_up_chests(1 if kind == "new" else 2)
+
+
+## The elite chest's payout, `n` times: crystals and a level-up each (they queue as usual).
+func grant_level_up_chests(n: int) -> void:
+	for i in n:
+		crystals_found += GameData.ELITE_CHEST_CRYSTALS
+		spawn_effect("text", player.position + Vector2(0, -30 - i * 18), Color("ffd36b"), 0.0, 1.0, Loc.t("Treasure! +%d crystals") % GameData.ELITE_CHEST_CRYSTALS, 16)
+		request_level_up()
+
+
+## What the weapon reward on screen is, for its menu: [title, why].
+func weapon_reward_text() -> Array:
+	var r: Dictionary = weapon_reward_queue[0] if not weapon_reward_queue.is_empty() else {"kind": "level", "source": ""}
+	var src := Loc.t(String(r["source"]))
+	if r["kind"] == "new":
+		return [Loc.t("NEW WEAPON!"), Loc.t("%s cleared: choose a new weapon.") % src]
+	return [Loc.t("WEAPON LEVEL!"), Loc.t("%s reward: choose a weapon to level up.") % src]
+
+
+## Debug (F12): a weapon reward now ("new" or "level").
+func grant_weapon_reward(kind: String) -> void:
+	queue_weapon_reward(kind, "Debug")
+
+
 ## echo = the Echo Charm was used on this card: it is applied twice.
 func choose_upgrade(o: Dictionary, echo: bool = false) -> void:
+	if weapon_reward_open:  # a weapon reward pick: no level-up is spent, Echo doesn't apply
+		player.apply_upgrade(o)
+		Sfx.play("trait")
+		weapon_reward_queue.pop_front()
+		weapon_reward_open = false
+		weapon_rewards_taken += 1
+		offer = []
+		_next_modal()
+		return
 	if echo and use_echo_check(o)[0] and _use_consumable("echo"):
 		player.apply_upgrade(o)
 		spawn_effect("text", player.position + Vector2(0, -34), GameData.CONSUMABLES["echo"]["color"], 0.0, 1.2, "Echo!", 18)
@@ -1281,18 +1371,17 @@ func choose_upgrade(o: Dictionary, echo: bool = false) -> void:
 	_next_modal()
 
 
-# --- Workshop tools -----------------------------------------------------------------------
+# --- Consumables --------------------------------------------------------------------------
 
-## Charges of a Workshop tool left in this run.
+## How many of a consumable you own (the run uses Meta's stock directly).
 func consumable_left(id: String) -> int:
-	return int(charges.get(id, 0))
+	return Meta.consumable_count(id)
 
 
-## Spends one of this run's charges (the tool itself is kept: the next run starts full again).
+## Uses one up for good (Meta.use_consumable).
 func _use_consumable(id: String) -> bool:
-	if consumable_left(id) <= 0:
+	if not Meta.use_consumable(id):
 		return false
-	charges[id] = consumable_left(id) - 1
 	consumables_used[id] = int(consumables_used.get(id, 0)) + 1
 	Sfx.play("sparkle")
 	return true
@@ -1301,9 +1390,13 @@ func _use_consumable(id: String) -> bool:
 ## [usable, reason when not] for the Reroll Token on the current level-up offer.
 func reroll_check() -> Array:
 	if consumable_left("reroll") <= 0:
-		return [false, Loc.t("No Reroll charges left this run.")]
+		return [false, Loc.t("You have no Reroll Tokens.")]
 	if is_trait_offer():
 		return [false, Loc.t("A Weapon Trait pick can't be rerolled: choose the weapon, then its trait.")]
+	if weapon_reward_open:
+		if player.weapon_reward_options(_weapon_reward_kind(), 99).size() <= offer.size():
+			return [false, Loc.t("Nothing else can be offered.")]
+		return [true, Loc.t("Replace every card with a new roll.")]
 	if not player.has_any_option():
 		return [false, Loc.t("Nothing else can be offered.")]
 	return [true, Loc.t("Replace every card with a new roll.")]
@@ -1320,26 +1413,33 @@ func reroll_offer() -> bool:
 	if not reroll_check()[0] or not _use_consumable("reroll"):
 		return false
 	var before := _offer_sig(offer)
-	var next: Array = player.get_upgrade_options(offer.size())
+	var next: Array = _refill_cards(offer.size(), [])
 	for i in 12:
 		if _offer_sig(next) != before:
 			break
-		next = player.get_upgrade_options(offer.size())
+		next = _refill_cards(offer.size(), [])
 	offer = next
-	hud.show_level_up(offer, true)
+	hud.show_level_up(offer, true, "weapon" if weapon_reward_open else "")
 	return true
+
+
+## n new cards for the menu on screen (a weapon reward's, or a level-up's), none of `exclude` (option keys).
+func _refill_cards(n: int, exclude: Array) -> Array:
+	if weapon_reward_open:
+		return player.weapon_reward_options(_weapon_reward_kind(), n, exclude)
+	return player.get_upgrade_options(n, exclude)
 
 
 func use_banish_check(o: Dictionary) -> Array:
 	if consumable_left("banish") <= 0:
-		return [false, Loc.t("No Banish charges left this run.")]
+		return [false, Loc.t("You have no Banish Seals.")]
 	var check: Array = player.banish_check(o)
 	if not check[0]:
 		return check
 	# The offer must not end up empty: either other cards stay, or the slot can be refilled.
 	if offer.size() <= 1:
 		player.banished[player.option_key(o)] = true
-		var refill: Array = player.get_upgrade_options(1, offer.map(func(c): return player.option_key(c)))
+		var refill: Array = _refill_cards(1, offer.map(func(c): return player.option_key(c)))
 		player.banished.erase(player.option_key(o))
 		if refill.is_empty():
 			return [false, Loc.t("Banishing this would leave nothing to choose.")]
@@ -1355,25 +1455,27 @@ func banish_card(index: int) -> bool:
 		return false
 	player.banish(o)
 	var shown: Array = offer.map(func(c): return player.option_key(c))
-	var refill: Array = player.get_upgrade_options(1, shown)
+	var refill: Array = _refill_cards(1, shown)
 	if refill.is_empty():
 		offer.remove_at(index)
 	else:
 		offer[index] = refill[0]
-	hud.show_level_up(offer, true)
+	hud.show_level_up(offer, true, "weapon" if weapon_reward_open else "")
 	return true
 
 
 func use_echo_check(o: Dictionary) -> Array:
 	if consumable_left("echo") <= 0:
-		return [false, Loc.t("No Echo charges left this run.")]
+		return [false, Loc.t("You have no Echo Charms.")]
+	if weapon_reward_open:
+		return [false, Loc.t("A weapon reward is a single pick: it can't be applied twice.")]
 	return player.echo_check(o)
 
 
 ## Event Chest: [usable, reason] for rerolling or banishing the event trait it holds.
 func reward_reroll_check() -> Array:
 	if consumable_left("reroll") <= 0:
-		return [false, Loc.t("No Reroll charges left this run.")]
+		return [false, Loc.t("You have no Reroll Tokens.")]
 	var camp := _reward_kind() == "camp"
 	if _reward_pool().is_empty():
 		return [false, Loc.t("No other camp trait is left to roll.") if camp else Loc.t("No other event trait is left to roll.")]
@@ -1382,7 +1484,7 @@ func reward_reroll_check() -> Array:
 
 func reward_banish_check() -> Array:
 	if consumable_left("banish") <= 0:
-		return [false, Loc.t("No Banish charges left this run.")]
+		return [false, Loc.t("You have no Banish Seals.")]
 	var camp := _reward_kind() == "camp"
 	if _reward_pool().is_empty():
 		return [false, Loc.t("Banishing this would leave the chest empty: no other camp trait is left.") if camp else Loc.t("Banishing this would leave the chest empty: no other event trait is left.")]

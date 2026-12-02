@@ -11,15 +11,20 @@ var app: Dictionary
 var _texture: Texture2D = null
 var _hover := false
 var _caption: Label
+var compact := false  # taskbar use: just the tile, no caption, selection or input (set before adding)
 
 
 func _ready() -> void:
 	custom_minimum_size = SIZE
-	focus_mode = Control.FOCUS_ALL
-	mouse_filter = Control.MOUSE_FILTER_STOP
 	var path: String = app.get("icon", "")
 	if path != "" and ResourceLoader.exists(path):
 		_texture = load(path)
+	if compact:
+		focus_mode = Control.FOCUS_NONE
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		return
+	focus_mode = Control.FOCUS_ALL
+	mouse_filter = Control.MOUSE_FILTER_STOP
 	_caption = Label.new()
 	_caption.text = app["name"]
 	_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -74,9 +79,6 @@ func _draw() -> void:
 	if app.get("glyph", "") == "chat":
 		_draw_chat(tile.get_center())
 		return
-	if app.get("glyph", "") == "house":
-		_draw_house(tile.get_center(), col)
-		return
 	if app.get("glyph", "") == "case":
 		_draw_case(tile.get_center())
 		return
@@ -88,6 +90,9 @@ func _draw() -> void:
 		return
 	if app.get("glyph", "") == "shop":
 		_draw_shop(tile.get_center())
+		return
+	if app.get("glyph", "") == "book":
+		_draw_book(tile.get_center())
 		return
 	if app.get("glyph", "") == "scroll":  # Quests: the same parchment as its window's mark
 		preload("res://scripts/ui/pc/quests/quests_window.gd").ScrollGlyph.draw_scroll(self, tile.get_center(), 0.9)
@@ -107,15 +112,6 @@ func _draw_chat(c: Vector2) -> void:
 	draw_colored_polygon(PackedVector2Array([c + Vector2(-14, 11), c + Vector2(-18, 20), c + Vector2(-5, 12)]), Color.WHITE)
 	for i in 3:  # typing dots
 		draw_circle(c + Vector2(-13 + i * 7.5, 2.5), 2.2, app.get("color", Color("6c6ff2")).darkened(0.2))
-
-
-## "house" glyph: a little house with a lit window (Haven).
-func _draw_house(c: Vector2, col: Color) -> void:
-	draw_colored_polygon(PackedVector2Array([c + Vector2(-19, -2), c + Vector2(0, -19), c + Vector2(19, -2)]), Color.WHITE)
-	draw_rect(Rect2(c + Vector2(-14, -3), Vector2(28, 20)), Color.WHITE)
-	draw_rect(Rect2(c + Vector2(-4, 5), Vector2(8, 12)), col.darkened(0.35))  # door
-	draw_rect(Rect2(c + Vector2(-11, 1), Vector2(5, 5)), Color("ffd36b"))     # lit windows
-	draw_rect(Rect2(c + Vector2(6, 1), Vector2(5, 5)), Color("ffd36b"))
 
 
 ## "case" glyph: a little glass display cabinet with three lit shelves (Collection).
@@ -180,6 +176,21 @@ func _draw_flask(c: Vector2) -> void:
 	for b in [[Vector2(-4, 10), 2.4], [Vector2(4, 13), 1.8], [Vector2(1, 6), 1.5], [Vector2(2, -2), 1.6], [Vector2(-1, -10), 1.2]]:
 		draw_circle(c + b[0], b[1], Color("d8ffe4"))  # bubbles rising
 	draw_line(c + Vector2(-2.5, -18), c + Vector2(-2.5, -8), Color(1, 1, 1, 0.6), 1.5)  # glint
+
+
+## "book" glyph: an open book with lines of text and a ribbon bookmark (Glossary).
+func _draw_book(c: Vector2) -> void:
+	var ol := Color(0.1, 0.08, 0.14, 0.9)
+	var left := PackedVector2Array([c + Vector2(-22, -14), c + Vector2(0, -10), c + Vector2(0, 18), c + Vector2(-22, 14)])
+	var right := PackedVector2Array([c + Vector2(22, -14), c + Vector2(0, -10), c + Vector2(0, 18), c + Vector2(22, 14)])
+	draw_colored_polygon(left, Color("f6efe0"))
+	draw_colored_polygon(right, Color("e4dac4"))
+	draw_polyline(left + PackedVector2Array([left[0]]), ol, 1.5)
+	draw_polyline(right + PackedVector2Array([right[0]]), ol, 1.5)
+	for i in 3:  # lines of text
+		draw_line(c + Vector2(-18, -7 + i * 6), c + Vector2(-4, -4 + i * 6), Color(0.4, 0.33, 0.25, 0.6), 1.5)
+		draw_line(c + Vector2(4, -4 + i * 6), c + Vector2(18, -7 + i * 6), Color(0.4, 0.33, 0.25, 0.6), 1.5)
+	draw_rect(Rect2(c + Vector2(8, -13), Vector2(4, 14)), Color("e0605a"))  # ribbon
 
 
 func _box(bg: Color, border: Color, radius: int = 8, width: int = 1) -> StyleBoxFlat:

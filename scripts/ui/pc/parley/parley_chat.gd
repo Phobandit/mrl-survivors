@@ -179,13 +179,60 @@ func _message(msg: Dictionary, t: Dictionary, grouped: bool) -> Control:
 		tl.size_flags_vertical = Control.SIZE_FILL
 		name_row.add_child(tl)
 		body.add_child(name_row)
-	var text := PT.data_label(Store.text(msg.get("text", "")), 15, PT.TEXT)
-	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var raw := Store.text(msg.get("text", ""))
+	var text: Control
+	var marked := _mark_mentions(raw)
+	if marked != "":
+		var rt := RichTextLabel.new()
+		rt.bbcode_enabled = true
+		rt.fit_content = true
+		rt.scroll_active = false
+		rt.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		rt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rt.add_theme_font_size_override("normal_font_size", 15)
+		rt.add_theme_color_override("default_color", PT.TEXT)
+		rt.text = marked
+		text = rt
+	else:
+		var l := PT.data_label(raw, 15, PT.TEXT)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		text = l
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text.custom_minimum_size.x = 120
 	body.add_child(text)
 	row.add_child(body)
 	return row if grouped else row.get_parent()
+
+
+## BBCode for a message with its "@name" pings (any member's name, longest match first) in
+## MENTION blue, or "" when it pings nobody (then a plain Label is used).
+func _mark_mentions(s: String) -> String:
+	if not "@" in s:
+		return ""
+	var store = Store.get_store()
+	var names: Array = [store.profile(Store.PLAYER)["name"]]
+	for id in store.profiles:
+		names.append(store.profile(id)["name"])
+	names = names.filter(func(n): return String(n) != "")
+	names.sort_custom(func(a, b): return String(a).length() > String(b).length())
+	var out := ""
+	var found := false
+	var i := 0
+	while i < s.length():
+		var hit := ""
+		if s[i] == "@":
+			for n in names:
+				if s.substr(i + 1, String(n).length()).to_lower() == String(n).to_lower():
+					hit = String(n)
+					break
+		if hit != "":
+			found = true
+			out += "[color=#%s]@%s[/color]" % [PT.MENTION.to_html(false), hit.replace("[", "[lb]")]
+			i += hit.length() + 1
+		else:
+			out += s[i].replace("[", "[lb]")
+			i += 1
+	return out if found else ""
 
 
 func _date_divider(t: Dictionary) -> Control:

@@ -60,10 +60,6 @@ var RARITY_COLORS := [Color("8fb3d9"), Color("c08cff"), Color("ffc94d")]
 # higher banner has its own: Sigils for hero banners, Keys for Mystery Boxes (toys), Ingots for
 # equipment banners.
 const CURRENCY_ORDER := ["crystals", "silver_sigil", "gold_sigil", "silver_key", "gold_key", "silver_ingot", "gold_ingot"]
-# Materials: the town-upgrade resource, made by the Workshop. Rename it here (the id stays).
-const MATERIALS := "materials"
-var MATERIALS_NAME := "Materials"  # var: translated (Loc)
-const TOWN_CURRENCIES := [MATERIALS]  # shown in Haven's wallet, not in the banner wallets
 # Scrap: what salvaging equipment gives (EQUIP_SALVAGE). A placeholder: nothing spends it yet.
 # Rename it here (the id stays). Shown in the Equipment app, not in the banner wallets.
 const SALVAGE_CURRENCY := "scrap"
@@ -76,7 +72,6 @@ var CURRENCIES := {
 	"gold_key": {"name": "Gold Key", "plural": "Gold Keys", "color": Color("ffc94d"), "source": "Sometimes from defeating the boss"},
 	"silver_ingot": {"name": "Silver Ingot", "plural": "Silver Ingots", "color": Color("c9d3e3"), "source": "Elite chests"},
 	"gold_ingot": {"name": "Gold Ingot", "plural": "Gold Ingots", "color": Color("ffc94d"), "source": "Sometimes from defeating a boss"},
-	MATERIALS: {"name": MATERIALS_NAME, "plural": MATERIALS_NAME, "color": Color("d9a066"), "source": "Made by the Workshop from crystals; pays for building upgrades in Haven"},
 	SALVAGE_CURRENCY: {"name": "Scrap", "plural": "Scrap", "color": Color("9fb8cc"), "source": "Salvaging equipment (what it buys comes later)"},
 }
 
@@ -107,33 +102,33 @@ func drops_currency(id: String) -> bool:
 func banner_categories() -> Array:
 	return BANNER_CATEGORIES.filter(func(c): return RELICS_ENABLED or c != "relic")
 var BANNERS := {
-	"hero_common": {"name": "Common Hero Banner", "pool": "hero", "tier": 0, "currency": "crystals", "cost": 100, "cost10": 900,
+	"hero_common": {"name": "Common Hero Banner", "pool": "hero", "tier": 0, "currency": "crystals", "cost": 100,
 		"rates": [0.80, 0.17, 0.03], "guarantee10": 1,
 		"desc": "Any hero. Paid with crystals, which it shares with the other Common banners."},
-	"hero_rare": {"name": "Rare Hero Banner", "pool": "hero", "tier": 1, "currency": "silver_sigil", "cost": 1, "cost10": 9,
+	"hero_rare": {"name": "Rare Hero Banner", "pool": "hero", "tier": 1, "currency": "silver_sigil", "cost": 1,
 		"rates": [0.45, 0.47, 0.08], "guarantee10": 1,
 		"desc": "Nearly half of all summons are SR heroes, and SSR odds are almost triple."},
-	"hero_legend": {"name": "Legendary Hero Banner", "pool": "hero", "tier": 2, "currency": "gold_sigil", "cost": 1, "cost10": 9,
+	"hero_legend": {"name": "Legendary Hero Banner", "pool": "hero", "tier": 2, "currency": "gold_sigil", "cost": 1,
 		"rates": [0.10, 0.55, 0.35], "guarantee10": 2,
 		"desc": "The best SSR hero odds. Every 10x summon holds at least one SSR hero."},
 	# Toys: the "relic" pool's banners are Mystery Boxes (Merch R, Figures SR, Dolls SSR)
-	"relic_common": {"name": "Common Mystery Box", "pool": "relic", "tier": 0, "currency": "crystals", "cost": 100, "cost10": 900,
+	"relic_common": {"name": "Common Mystery Box", "pool": "relic", "tier": 0, "currency": "crystals", "cost": 100,
 		"rates": [0.80, 0.17, 0.03], "guarantee10": 1,
 		"desc": "Any toy. Paid with crystals, which it shares with the other Common banners."},
-	"relic_rare": {"name": "Rare Mystery Box", "pool": "relic", "tier": 1, "currency": "silver_key", "cost": 1, "cost10": 9,
+	"relic_rare": {"name": "Rare Mystery Box", "pool": "relic", "tier": 1, "currency": "silver_key", "cost": 1,
 		"rates": [0.45, 0.47, 0.08], "guarantee10": 1,
 		"desc": "Nearly half of all boxes hold a figure, and doll odds are almost triple."},
-	"relic_legend": {"name": "Legendary Mystery Box", "pool": "relic", "tier": 2, "currency": "gold_key", "cost": 1, "cost10": 9,
+	"relic_legend": {"name": "Legendary Mystery Box", "pool": "relic", "tier": 2, "currency": "gold_key", "cost": 1,
 		"rates": [0.10, 0.55, 0.35], "guarantee10": 2,
 		"desc": "The best odds for a large doll. Every 10x opening holds at least one doll."},
 	# Equipment: the slot is uniform at random, then the item's affixes roll (roll_equipment).
-	"equip_common": {"name": "Common Equipment Banner", "pool": "equipment", "tier": 0, "currency": "crystals", "cost": 100, "cost10": 900,
+	"equip_common": {"name": "Common Equipment Banner", "pool": "equipment", "tier": 0, "currency": "crystals", "cost": 100,
 		"rates": [0.80, 0.17, 0.03], "guarantee10": 1,
 		"desc": "Any slot, with rolled stats. Paid with crystals, like the other Common banners."},
-	"equip_rare": {"name": "Rare Equipment Banner", "pool": "equipment", "tier": 1, "currency": "silver_ingot", "cost": 1, "cost10": 9,
+	"equip_rare": {"name": "Rare Equipment Banner", "pool": "equipment", "tier": 1, "currency": "silver_ingot", "cost": 1,
 		"rates": [0.45, 0.47, 0.08], "guarantee10": 1,
 		"desc": "Nearly half of all summons are SR items (3 affixes), and SSR odds are almost triple."},
-	"equip_legend": {"name": "Legendary Equipment Banner", "pool": "equipment", "tier": 2, "currency": "gold_ingot", "cost": 1, "cost10": 9,
+	"equip_legend": {"name": "Legendary Equipment Banner", "pool": "equipment", "tier": 2, "currency": "gold_ingot", "cost": 1,
 		"rates": [0.10, 0.55, 0.35], "guarantee10": 2,
 		"desc": "The best SSR odds: 4 affixes, and SSR rings and necklaces carry a unique effect. Every 10x summon holds an SSR."},
 }
@@ -182,6 +177,7 @@ var MOD_LABELS := {
 	"might_pct": ["Damage", true],
 	"attack_speed": ["Attack Speed", true],  # weapon interval = base / (1 + attack speed)
 	"area_pct": ["Area", true],
+	"area_damage_pct": ["Area Damage", true],  # x damage of explosions, shockwaves, zones and bursts
 	"magnet_pct": ["Pickup Radius", true],
 	"xp_pct": ["XP Gain", true],
 	"crystal_pct": ["Crystal Gain", true],
@@ -346,6 +342,7 @@ var EQUIPMENT_AFFIXES := {
 	"crystal_gain": {"slots": ["helmet"], "mod": "crystal_pct", "values": [[0.05, 0.05], [0.08, 0.08], [0.12, 0.12]], "step": 0.01, "prefix": "Gilded", "suffix": "Fortune"},
 	"pickup_radius": {"slots": ["helmet"], "mod": "magnet_pct", "values": [[0.08, 0.08], [0.15, 0.15], [0.25, 0.25]], "step": 0.01, "prefix": "Magnetic", "suffix": "Attraction"},
 	"area": {"slots": ["helmet"], "mod": "area_pct", "values": [[0.03, 0.03], [0.05, 0.05], [0.08, 0.08]], "step": 0.01, "prefix": "Sweeping", "suffix": "Reach"},
+	"area_damage": {"slots": ["helmet"], "mod": "area_damage_pct", "values": [[0.04, 0.04], [0.07, 0.07], [0.11, 0.11]], "step": 0.01, "prefix": "Blasting", "suffix": "Detonation"},
 	"stun_duration": {"slots": ["helmet"], "mod": "stun_pct", "values": [[0.08, 0.08], [0.15, 0.15], [0.25, 0.25]], "step": 0.01, "prefix": "Thundering", "suffix": "Stunning"},
 	"powerup_duration": {"slots": ["helmet"], "mod": "powerup_pct", "values": [[0.08, 0.08], [0.15, 0.15], [0.25, 0.25]], "step": 0.01, "prefix": "Charged", "suffix": "Empowerment"},
 	# Ring (projectile weapons only)
@@ -819,6 +816,57 @@ var WEAPONS := {
 }
 
 
+# --- Weapon rewards (GAME_MODES "weapon_rewards": Test Lab only) -----------------------------
+# Weapons are earned, not rolled on level-ups: level-ups offer generic traits only. An Outpost's
+# Supply Cache offers a new weapon (the first LAB_OUTPOST_WEAPONS of them); a Camp's Trait Chest, a
+# Stronghold's Camp Chest and an Event Chest each also give one weapon level. Weapons level
+# 1..LAB_WEAPON_MAX_LEVEL with 4 bigger steps, and the stats of the 5 removed steps are baked into
+# the trait tiers: picking any trait of tier n also grants "packages"[n] (so power is the same as the
+# old 9 steps, whatever trait is picked). Standard mode keeps WEAPONS' 9 steps and WEAPON_MAX_LEVEL.
+# Per weapon: steps + packages together equal WEAPONS' 9 steps (checked in tests/camp_test.gd).
+const LAB_WEAPON_MAX_LEVEL := 5
+const LAB_OUTPOST_WEAPONS := 2         # Outposts that offer a new weapon (the 3 slots less the hero's)
+const LAB_REWARD_CARDS := 3            # cards on a weapon reward screen
+var LAB_WEAPONS := {
+	"pistol": {
+		"steps": [{"interval": 0.88, "damage": 2.0}, {"count": 1, "damage": 2.0}, {"interval": 0.88, "pierce": 1, "damage": 1.0}, {"damage": 3.0}],
+		"packages": [{"damage": 1.0}, {"damage": 1.0}, {"damage": 1.0}, {"count": 1}, {"interval": 0.88, "damage": 1.0}],
+	},
+	"shotgun": {
+		"steps": [{"count": 1, "damage": 3.0}, {"interval": 0.88, "damage": 1.0}, {"count": 1, "pierce": 1, "damage": 2.0}, {"damage": 2.0}],
+		"packages": [{"damage": 1.0}, {"count": 1}, {"damage": 1.0}, {"interval": 0.88, "damage": 1.0}, {"count": 1, "damage": 1.0}],
+	},
+	"smg": {
+		"steps": [{"count": 2, "damage": 1.0}, {"interval": 0.88, "damage": 1.0}, {"count": 2, "pierce": 1, "damage": 1.0}, {"damage": 1.0}],
+		"packages": [{"damage": 1.0}, {"count": 1}, {"damage": 1.0}, {"interval": 0.88, "damage": 1.0}, {"count": 1}],
+	},
+	"rifle": {
+		"steps": [{"damage": 5.0, "count": 1}, {"interval": 0.88, "damage": 2.0}, {"pierce": 1, "damage": 2.0, "count": 1}, {"damage": 3.0}],
+		"packages": [{"damage": 1.0}, {"pierce": 1}, {"damage": 1.0}, {"interval": 0.88, "damage": 0.5}, {"damage": 0.5}],
+	},
+	"launcher": {
+		"steps": [{"damage": 13.0, "radius": 10.0}, {"interval": 0.88, "damage": 4.0}, {"count": 1, "radius": 10.0, "damage": 4.0}, {"damage": 5.0}],
+		"packages": [{"damage": 2.0}, {"damage": 2.0}, {"count": 1, "damage": 1.0}, {"interval": 0.88, "damage": 3.0}, {"damage": 2.0}],
+	},
+	"riot_shield": {
+		"steps": [{"damage": 10.0, "radius": 12.0}, {"stun": 0.2, "damage": 3.0, "interval": 0.88}, {"radius": 12.0, "damage": 3.0}, {"damage": 4.0, "stun": 0.2}],
+		"packages": [{"damage": 2.0}, {"damage": 2.0}, {"damage": 2.0}, {"interval": 0.88, "damage": 2.0}, {"damage": 2.0}],
+	},
+	"greataxe": {
+		"steps": [{"damage": 14.0, "radius": 12.0}, {"interval": 0.88, "damage": 6.0, "radius": 12.0}, {"damage": 6.0, "radius": 14.0}, {"damage": 6.0}],
+		"packages": [{"damage": 4.0}, {"damage": 4.0}, {"damage": 4.0}, {"interval": 0.88, "damage": 4.0}, {"damage": 4.0}],
+	},
+	"rapier": {
+		"steps": [{"damage": 6.0, "count": 1}, {"interval": 0.88, "damage": 3.0, "length": 10.0}, {"damage": 3.0, "count": 1}, {"damage": 3.0}],
+		"packages": [{"damage": 2.0}, {"length": 10.0, "damage": 1.0}, {"damage": 2.0}, {"interval": 0.88}, {"damage": 2.0}],
+	},
+	"grenade": {
+		"steps": [{"radius": 10.0, "duration": 0.5}, {"interval": 0.88, "count": 1}, {"damage": 3.0, "radius": 10.0}, {"duration": 0.5, "damage": 1.0}],
+		"packages": [{"damage": 1.0}, {"damage": 1.0}, {"count": 1}, {"interval": 0.88}, {}],
+	},
+}
+
+
 # --- Dodge (Space / right bumper) ---------------------------------------------------
 # A quick dash in the direction you're moving (or facing). You can't be hurt while dashing,
 # for a short grace period after it, and enemy shots pass through you.
@@ -827,58 +875,17 @@ const DODGE_DISTANCE := 150.0  # pixels travelled
 const DODGE_TIME := 0.16       # dash duration
 const DODGE_GRACE := 0.1       # extra invulnerability after the dash ends
 
-# --- Haven (the home base) ----------------------------------------------------------------
-# A town reached from the main menu. Each building is a button that opens its own menu.
-# Buildings have levels (saved in Meta.base_levels), and each level changes how the building
-# looks. "screen" names a Main.show_<screen>() to open instead of the building's panel.
-# "x" is where it stands across the town (0..1 of the screen width), "row" 0 = back, 1 = front.
-# "upgrade_cost"[i] = Materials to go from level i+1 to i+2 (so [Lv1->2, Lv2->3]). What a level
-# does is up to the building: see Meta.building_upgraded and Meta.building_effect().
-var BASE_NAME := "Haven"  # var: translated (Loc)
-const BASE_MAX_LEVEL := 3
-const BASE_UPGRADE_COST := [120, 300]
-var BASE_BUILDINGS := {
-	"armory": {"name": "Armory", "color": Color("d9614c"), "x": 0.12, "row": 1, "screen": "armory",
-		"blurb": "Racks of guns and a forge that never cools.",
-		"future": "Your weapons and equipment. (Toys live in the PC's Collection app.)", "upgrade_cost": BASE_UPGRADE_COST},
-	"barracks": {"name": "Barracks", "color": Color("5f9de0"), "x": 0.31, "row": 0, "screen": "barracks",
-		"blurb": "Bunks and a training yard for your heroes.",
-		"future": "Your heroes, and who fights next.", "upgrade_cost": BASE_UPGRADE_COST},
-	"parlor": {"name": "The Royal Parlor", "color": Color("a77bf0"), "x": 0.50, "row": 0, "screen": "gacha",
-		"blurb": "A columned mansion where royal guests are received.",
-		"future": "Summoning heroes and equipment, and opening Mystery Boxes of toys." if RELICS_ENABLED else "Summoning heroes and equipment.", "upgrade_cost": BASE_UPGRADE_COST},
-	"workshop": {"name": "Workshop", "color": Color("e3a845"), "x": 0.69, "row": 0, "screen": "",
-		"blurb": "Gears, smoke and half-built contraptions.",
-		"future": "Turns crystals into Materials between runs, and builds tools you can use during runs.", "upgrade_cost": BASE_UPGRADE_COST},
-	"watchtower": {"name": "Watchtower", "color": Color("6cc48a"), "x": 0.88, "row": 1, "screen": "",
-		"blurb": "A lookout over the dark beyond the walls.",
-		"future": "Stage intel, scouting and run modifiers.", "upgrade_cost": BASE_UPGRADE_COST},
-}
-
-# --- Workshop ------------------------------------------------------------------------------
-# Crystals deposited in the hopper are turned into Materials each time a run ends (win or
-# loss): up to WORKSHOP_THROUGHPUT crystals per run, at WORKSHOP_RATIO crystals per Material.
-# Index = Workshop level - 1. Only whole Materials are made; leftover crystals stay in the hopper.
-const WORKSHOP_THROUGHPUT := [200, 350, 500]
-const WORKSHOP_RATIO := [5, 4, 3]
-const HOPPER_STEPS := [100, 500]  # deposit buttons (plus "All")
-
-# Workshop tools: built once in the Workshop's Craft tab, then yours for good. Each has charges:
-# every run starts with all of them, uses spend them (on level-up cards and Event Chests), and
-# they refill when the run ends. Building gives 1 charge; each upgrade adds one more, up to
-# TOOL_MAX_CHARGES. "unlock" = Workshop level needed to build it, "cost" = to build it,
-# "upgrades"[i] = to go from i + 1 charges to i + 2.
-const TOOL_MAX_CHARGES := 3
+# Consumables: bought one at a time with crystals in the Royal Parlor shop (Consumables), kept
+# between runs, and used up one per use: on level-up cards and Event/Camp Chests. "price" in
+# crystals (placeholder prices: tune them here).
+const CONSUMABLE_MAX_STOCK := 99
 const CONSUMABLE_ORDER := ["reroll", "banish", "echo"]
 var CONSUMABLES := {
-	"reroll": {"name": "Reroll Token", "short": "Reroll", "unlock": 1, "color": Color("4fa8ff"),
-		"cost": {"crystals": 150, MATERIALS: 5}, "upgrades": [{"crystals": 300, MATERIALS: 15}, {"crystals": 600, MATERIALS: 30}],
+	"reroll": {"name": "Reroll Token", "short": "Reroll", "color": Color("4fa8ff"), "price": 25,
 		"desc": "Replaces all the offered cards with a new roll."},
-	"banish": {"name": "Banish Seal", "short": "Banish", "unlock": 2, "color": Color("e0605a"),
-		"cost": {"crystals": 250, MATERIALS: 10}, "upgrades": [{"crystals": 500, MATERIALS: 25}, {"crystals": 1000, MATERIALS: 50}],
+	"banish": {"name": "Banish Seal", "short": "Banish", "color": Color("e0605a"), "price": 40,
 		"desc": "Removes a card's trait or new weapon from the pool for the rest of the run. The offer refills that slot."},
-	"echo": {"name": "Echo Charm", "short": "Echo", "unlock": 3, "color": Color("c08cff"),
-		"cost": {"crystals": 400, MATERIALS: 20}, "upgrades": [{"crystals": 800, MATERIALS: 40}, {"crystals": 1600, MATERIALS: 80}],
+	"echo": {"name": "Echo Charm", "short": "Echo", "color": Color("c08cff"), "price": 60,
 		"desc": "Applies the chosen card twice."},
 }
 
@@ -1031,6 +1038,8 @@ var GENERIC_TRAITS := {
 		{"attack_speed": 0.02}, {"attack_speed": 0.04}, {"attack_speed": 0.06}, {"attack_speed": 0.11}]},
 	"expanse": {"name": "Expanse", "tiers": [
 		{"area_pct": 0.03}, {"area_pct": 0.06}, {"area_pct": 0.10}, {"area_pct": 0.16}]},
+	"demolition": {"name": "Demolition", "tiers": [
+		{"area_damage_pct": 0.05}, {"area_damage_pct": 0.10}, {"area_damage_pct": 0.16}, {"area_damage_pct": 0.25}]},
 	"fleet": {"name": "Fleet Foot", "tiers": [
 		{"speed_flat": 5}, {"speed_flat": 12}, {"speed_pct": 0.06}, {"speed_flat": 15, "speed_pct": 0.08}]},
 	"bulwark": {"name": "Bulwark", "tiers": [
@@ -1113,14 +1122,14 @@ const SHRINE_LINGER := 3.0
 # --- Game modes ----------------------------------------------------------------------------
 # Which program a run was started from. "standard" is MRL-Survivors; "test" is the Test Lab
 # desktop app, a sandbox for trying new game modes. A run knows its mode (World.game_mode /
-# World.mode); for now both play exactly the same, and Test Lab runs pay real rewards and
-# progress like any run. "title" heads the pre-run screen.
+# World.mode). Test Lab runs pay real rewards and progress like any run, and try one new rule
+# at a time behind a flag: "weapon_rewards" (see LAB_WEAPONS). "title" heads the pre-run screen.
 var GAME_MODES := {
 	# Enemy camps and the Tab map / corner minimap were tried in the Test Lab first and are in the
 	# main game since 1 Dec 2026 (feedback): both modes have them.
 	"standard": {"name": "MRL-Survivors", "title": "PREPARE FOR THE RUN", "color": Color("ffd36b"), "camps": true, "minimap": true},
 	"test": {"name": "Test Lab", "title": "TEST LAB", "color": Color("5fe08a"),
-		"desc": "A sandbox for trying out new game modes. Enemy camps and the map have moved into MRL-Survivors; nothing new is being tested right now.", "camps": true, "minimap": true},
+		"desc": "Testing: weapons are rewards. Level-ups offer traits only; Outposts give weapons, Camps and events level them.", "camps": true, "minimap": true, "weapon_rewards": true},
 }
 
 # --- Enemy camps (GAME_MODES "camps": both modes) --------------------------------------------
@@ -1142,10 +1151,13 @@ const CAMP_ALERT_PAD := 150.0          # aggro when you're this close to the wal
 const CAMP_LEASH_DIST := 900.0         # guards give up when you're this far from the walls...
 const CAMP_LEASH_TIME := 3.0           # ...for this long
 # "count": small = [per medium camp, loose]; others = how many. "guards" = [min, max].
+# "hp_k" multiplies guard HP; "min_time" is a floor on the run clock used for guard HP and type
+# choice, so an early raid still meets tough guards (feedback 2026-12-01: Camps too easy).
+# "elite_k" extra HP multiplier for the Camp's elite (its Captain, drawn a little bigger).
 var CAMPS := {
-	"small": {"name": "Outpost", "count": [[1, 2], 2], "guards": [6, 8], "entrances": [2, 2], "color": Color("9fc27a"), "cache": true},
-	"medium": {"name": "Camp", "count": 3, "guards": [14, 18], "entrances": [3, 4], "color": Color("ffd36b"), "elite": true, "trait_chest": true},
-	"large": {"name": "Stronghold", "count": 2, "guards": [24, 30], "entrances": [3, 4], "color": Color("ff5a4a"), "chief": true},
+	"small": {"name": "Outpost", "count": [[1, 2], 2], "guards": [6, 8], "entrances": [2, 2], "color": Color("9fc27a"), "cache": true, "hp_k": 1.0, "min_time": 0.0},
+	"medium": {"name": "Camp", "count": 3, "guards": [20, 26], "entrances": [3, 4], "color": Color("ffd36b"), "elite": true, "trait_chest": true, "hp_k": 1.6, "min_time": 150.0, "elite_k": 3.0, "captain_size": 1.15},
+	"large": {"name": "Stronghold", "count": 2, "guards": [24, 30], "entrances": [3, 4], "color": Color("ff5a4a"), "chief": true, "hp_k": 1.0, "min_time": 0.0},
 }
 const CAMP_ORDER := ["small", "medium", "large"]
 # Outpost reward: a Supply Cache in the middle of the cleared camp: crystals, XP, maybe a heal,
@@ -1348,23 +1360,50 @@ func find_trait(weapon_id: String, trait_id: String) -> Dictionary:
 	return {}
 
 
-## Stat step applied when reaching a level (2..WEAPON_MAX_LEVEL).
-func step_for_level(weapon_id: String, level: int) -> Dictionary:
-	return WEAPONS[weapon_id]["steps"][clampi(level - 2, 0, WEAPONS[weapon_id]["steps"].size() - 1)]
+## Highest weapon level: WEAPON_MAX_LEVEL, or LAB_WEAPON_MAX_LEVEL with `lab` (a mode with
+## "weapon_rewards"; see weapon_rewards()).
+func weapon_max_level(lab: bool = false) -> int:
+	return LAB_WEAPON_MAX_LEVEL if lab else WEAPON_MAX_LEVEL
 
 
-## Full stats of a weapon at a level (traits not included).
-func weapon_stats(weapon_id: String, level: int) -> Dictionary:
-	var w: Dictionary = WEAPONS[weapon_id]
-	var stats: Dictionary = w["base"].duplicate()
-	for lv in range(2, mini(level, WEAPON_MAX_LEVEL) + 1):
-		var step: Dictionary = w["steps"][lv - 2]
-		for key in step:
-			if key == "interval":
-				stats[key] = float(stats[key]) * float(step[key])
-			else:
-				stats[key] = stats.get(key, 0) + step[key]
+## True if a game mode (World.mode) uses the weapon-rewards rules.
+func weapon_rewards(mode: Dictionary) -> bool:
+	return bool(mode.get("weapon_rewards", false))
+
+
+## Stat step applied when reaching a level (2..max level).
+func step_for_level(weapon_id: String, level: int, lab: bool = false) -> Dictionary:
+	var steps: Array = LAB_WEAPONS[weapon_id]["steps"] if lab else WEAPONS[weapon_id]["steps"]
+	return steps[clampi(level - 2, 0, steps.size() - 1)]
+
+
+## The stats a trait pick of tier `tier` (0 = the first) grants its weapon (lab only; {} otherwise).
+func tier_package(weapon_id: String, tier: int, lab: bool = true) -> Dictionary:
+	if not lab or not LAB_WEAPONS.has(weapon_id):
+		return {}
+	var pk: Array = LAB_WEAPONS[weapon_id]["packages"]
+	return pk[tier] if tier >= 0 and tier < pk.size() else {}
+
+
+## Full stats of a weapon at a level. With `lab`, the lab steps apply instead, plus the packages
+## of the first `tiers` trait tiers taken (traits themselves not included).
+func weapon_stats(weapon_id: String, level: int, lab: bool = false, tiers: int = 0) -> Dictionary:
+	var stats: Dictionary = WEAPONS[weapon_id]["base"].duplicate()
+	var steps: Array = LAB_WEAPONS[weapon_id]["steps"] if lab else WEAPONS[weapon_id]["steps"]
+	for lv in range(2, mini(level, weapon_max_level(lab)) + 1):
+		_apply_step(stats, steps[lv - 2])
+	if lab:
+		for t in mini(tiers, LAB_WEAPONS[weapon_id]["packages"].size()):
+			_apply_step(stats, LAB_WEAPONS[weapon_id]["packages"][t])
 	return stats
+
+
+func _apply_step(stats: Dictionary, step: Dictionary) -> void:
+	for key in step:
+		if key == "interval":
+			stats[key] = float(stats[key]) * float(step[key])
+		else:
+			stats[key] = stats.get(key, 0) + step[key]
 
 
 func describe_step(weapon_id: String, step: Dictionary) -> String:

@@ -58,9 +58,9 @@
 				{"delay": 2.2, "message": {"thread": "dm_abby", "author": "abby", "text": {
 					"en": "The crystals you earn in runs get spent at The Royal Parlor, the gacha store: heroes, equipment, and Mystery Boxes full of cute collectible toys.",
 					"zh_CN": "你在战斗中赚到的水晶可以在皇家会客厅（抽卡商店）里花掉：英雄、装备，还有装满可爱收藏玩具的盲盒。"}}},
-				{"delay": 2.2, "give": {"crystals": 900}, "grant": "tutorial_abby_gift", "message": {"thread": "dm_abby", "author": "abby", "text": {
-					"en": "Here, I sent you 900 crystals. That's exactly one Mystery Box x10. My treat!",
-					"zh_CN": "给，我送你 900 水晶，正好够开一次盲盒十连。我请客！"}}},
+				{"delay": 2.2, "give": {"crystals": 1000}, "grant": "tutorial_abby_gift", "message": {"thread": "dm_abby", "author": "abby", "text": {
+					"en": "Here, I sent you 1000 crystals. That's exactly one Mystery Box x10. My treat!",
+					"zh_CN": "给，我送你 1000 水晶，正好够开一次盲盒十连。我请客！"}}},
 				{"delay": 0.3, "tutorial": "story_done"}
 			]
 		},

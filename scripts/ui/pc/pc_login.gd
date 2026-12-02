@@ -202,7 +202,7 @@ func open_delete_box() -> void:
 	var title := UI.label(Loc.t("Delete %s?") % SaveSlots.slot_name(selected), 24, Color.WHITE)
 	title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED  # holds the user's name
 	v.add_child(title)
-	var what := UI.wrap_label("All of this user's progress is erased for good: heroes, toys, gear, currencies, Haven, records and chats. This can't be undone.", 15, Color("ffb3b3"))
+	var what := UI.wrap_label("All of this user's progress is erased for good: heroes, toys, gear, currencies, records and chats. This can't be undone.", 15, Color("ffb3b3"))
 	what.custom_minimum_size.x = 380
 	v.add_child(what)
 	var row := UI.hbox(12)

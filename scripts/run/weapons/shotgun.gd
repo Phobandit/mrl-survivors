@@ -95,7 +95,7 @@ func on_projectile_hit(p, e) -> void:
 		for o in world.query_enemies(e.position, r):
 			var diff: Vector2 = o.position - e.position
 			if not o.dead and diff.length() <= r + o.radius:
-				deal(o, dmg() * 1.5, diff.normalized() * 160.0)
+				deal_area(o, dmg() * 1.5, diff.normalized() * 160.0)
 	# Stagger: 3 pellets of one blast on the same enemy stun it
 	if has("stagger") and p.tags.has("blast") and not e.dead and not e.is_prop:
 		var mark: Array = e.get_meta("sg_stagger", [-1, 0])

@@ -123,6 +123,7 @@ func on_projectile_expire(p) -> void:
 
 
 func _explode(pos: Vector2, r: float, damage: float, heavy: bool, full: bool) -> void:
+	damage *= area_dmg()
 	Sfx.play("explosion" if heavy else "explode_small", -1.0, 0.8 if full else 0.45)
 	world.spawn_effect("ring", pos, _shell_color() if not heavy else Color("ff3b3b"), r, 0.32)
 	if has("gravity") and full:
@@ -194,6 +195,7 @@ func _explode(pos: Vector2, r: float, damage: float, heavy: bool, full: bool) ->
 
 ## Aftershock: a wider ground wave that hits again and stuns.
 func _aftershock(pos: Vector2, r: float, damage: float) -> void:
+	damage *= area_dmg()
 	Sfx.play("quake", -4.0, 1.3)
 	world.spawn_effect("ring", pos, QUAKE_COLOR, r, 0.35)
 	for e in world.query_enemies(pos, r):
@@ -218,7 +220,7 @@ func _zone(pos: Vector2, r: float, damage: float, duration: float, col: Color, k
 				if dot_roll("incendiary"):
 					afflict(e, zz.damage * 2.0, 1.0, "incendiary")
 			else:
-				e.take_damage(zz.damage, Vector2.ZERO, false)
+				e.take_damage(zz.damage * area_dmg(), Vector2.ZERO, false)
 				if not e.dead:
 					e.apply_slow(0.35, 0.6)
 					e.apply_vuln(0.25, 0.6)

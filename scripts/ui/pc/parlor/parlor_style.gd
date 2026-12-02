@@ -54,8 +54,8 @@ static func rate_chips(rates: Array) -> HBoxContainer:
 	return h
 
 
-## A page header: title and subtitle on the left, the wallet on the right.
-static func header(title: String, subtitle: String) -> HBoxContainer:
+## A page header: title and subtitle on the left, the wallet on the right (unless show_wallet is false).
+static func header(title: String, subtitle: String, show_wallet: bool = true) -> HBoxContainer:
 	var h := UI.hbox(12)
 	var v := UI.vbox(0)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -63,9 +63,10 @@ static func header(title: String, subtitle: String) -> HBoxContainer:
 	v.add_child(UI.label(title, 22, TEXT))
 	if subtitle != "":
 		v.add_child(UI.label(subtitle, 13, MUTED))
-	var w := UI.wallet(14)
-	w.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	h.add_child(w)
+	if show_wallet:
+		var w := UI.wallet(14)
+		w.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(w)
 	return h
 
 

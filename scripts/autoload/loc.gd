@@ -19,7 +19,7 @@ const TEXT_KEYS := ["name", "desc", "title", "prefix", "suffix", "source", "plur
 	"task", "start_hint", "short", "unit"]
 # GameData tables to translate (dictionaries walked recursively for TEXT_KEYS)
 const TABLES := ["CURRENCIES", "BANNERS", "STARLIGHT", "HEROES", "EQUIPMENT_AFFIXES", "EQUIPMENT_UNIQUES",
-	"RELICS", "WEAPONS", "BASE_BUILDINGS", "CONSUMABLES", "EVENTS", "EVENT_TRAITS", "GENERIC_TRAITS",
+	"RELICS", "WEAPONS", "CONSUMABLES", "EVENTS", "EVENT_TRAITS", "GENERIC_TRAITS",
 	"PROPS", "POWERUPS", "BOSSES", "STAGES", "CAMPS", "WARCHIEFS", "CAMP_TRAITS"]
 # GameData dictionaries / arrays whose every String value is text
 const PLAIN_TABLES := ["EQUIP_SLOT_NAMES", "EQUIP_SLOT_NOUNS", "BANNER_TIER_NAMES", "GENERIC_TIER_NAMES",
@@ -104,8 +104,6 @@ func _collect() -> void:
 	var labels: Dictionary = GameData.MOD_LABELS
 	for k in labels:
 		_originals.append([labels[k], 0, labels[k][0]])
-	_originals.append([GameData, "MATERIALS_NAME", GameData.MATERIALS_NAME])
-	_originals.append([GameData, "BASE_NAME", GameData.BASE_NAME])
 
 
 func _walk(data) -> void:

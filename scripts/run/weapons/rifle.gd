@@ -166,7 +166,7 @@ func _blast(pos: Vector2, damage: float, skip) -> void:
 	Sfx.play("explode_small", -8.0, 1.6)
 	for o in world.query_enemies(pos, r):
 		if o != skip and not o.dead and o.position.distance_to(pos) <= r + o.radius:
-			deal(o, damage, (o.position - pos).normalized() * 90.0)
+			deal_area(o, damage, (o.position - pos).normalized() * 90.0)
 
 
 ## Hunter's Mark: the first enemy hit by a burst takes +75% damage for 4s.

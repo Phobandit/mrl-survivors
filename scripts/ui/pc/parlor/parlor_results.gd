@@ -8,6 +8,7 @@ const UI = preload("res://scripts/ui/ui.gd")
 const Portrait = preload("res://scripts/ui/hero_portrait.gd")
 const RelicIcon = preload("res://scripts/ui/relic_icon.gd")
 const EquipIcon = preload("res://scripts/ui/equipment_icon.gd")
+const ToyInfo = preload("res://scripts/ui/toy_info.gd")
 const REVEAL_STEP := 0.09
 
 var win
@@ -22,19 +23,17 @@ var cards: Array = []
 func _ready() -> void:
 	add_theme_constant_override("separation", 14)
 	var title: String = GameData.STARLIGHT[pool]["name"] if banner_id == "starlight" else GameData.BANNERS[banner_id]["name"]
-	var head := UI.vbox(2)
-	add_child(head)
-	head.add_child(UI.label("%s  ·  %s" % [title, (Loc.t("%dx opening") if pool == "relic" else Loc.t("%dx summon")) % results.size()], 12, Color("c8c1ea"), HORIZONTAL_ALIGNMENT_CENTER))
 	var tally := [0, 0, 0]
 	for r in results:
 		tally[int(r["rarity"])] += 1
-	var parts: PackedStringArray = []
+	var parts: PackedStringArray = [(Loc.t("%dx opening") if pool == "relic" else Loc.t("%dx summon")) % results.size()]
 	for i in [2, 1, 0]:
 		if tally[i] > 0:
 			parts.append("%d %s" % [tally[i], GameData.RARITY_NAMES[i]])
-	var summary := UI.label("  ·  ".join(parts), 28, PS.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
-	summary.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	head.add_child(summary)
+	# The usual page header, so the wallet stays in the top right while summoning
+	var head := PS.header(title, "  ·  ".join(parts))
+	add_child(head)
+	head.get_child(0).get_child(1).auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 
 	var center := CenterContainer.new()
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -70,7 +69,7 @@ func _ready() -> void:
 	bar.add_child(done)
 	if banner_id != "starlight":
 		var b: Dictionary = GameData.BANNERS[banner_id]
-		var again := PS.pull_button(Loc.t(PS.pull_verb(pool) + " x%d again") % count, GameData.currency_text(b["currency"], b["cost10"] if count == 10 else b["cost"]), Color("b0852b") if count == 10 else Color("3a6fd8"), 240)
+		var again := PS.pull_button(Loc.t(PS.pull_verb(pool) + " x%d again") % count, GameData.currency_text(b["currency"], int(b["cost"]) * count), Color("b0852b") if count == 10 else Color("3a6fd8"), 240)
 		again.disabled = not Meta.can_pull(banner_id, count)
 		again.pressed.connect(func(): win.summon(banner_id, count))
 		bar.add_child(again)
@@ -83,7 +82,7 @@ func _ready() -> void:
 func _card(r: Dictionary) -> PanelContainer:
 	var rarity := int(r["rarity"])
 	var col: Color = GameData.RARITY_COLORS[rarity]
-	var card := PanelContainer.new()
+	var card: PanelContainer = ToyCard.new() if r["kind"] == "relic" else PanelContainer.new()
 	var s := PS.box(PS.CARD, col, 12, 3 if rarity == 2 else 2, 8.0)
 	if rarity == 2:
 		s.shadow_color = Color(col, 0.45)
@@ -92,7 +91,7 @@ func _card(r: Dictionary) -> PanelContainer:
 		s.shadow_color = Color(col, 0.25)
 		s.shadow_size = 6
 	card.add_theme_stylebox_override("panel", s)
-	card.custom_minimum_size = Vector2(152, 174)  # 5 across fit beside the tab list
+	card.custom_minimum_size = Vector2(152, 160)  # 5 across fit beside the tab list
 	card.focus_mode = Control.FOCUS_ALL
 	var v := UI.vbox(2)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -119,7 +118,8 @@ func _card(r: Dictionary) -> PanelContainer:
 		"relic":
 			pic = RelicIcon.new()
 			pic.relic_id = r["id"]
-			card.tooltip_text = "%s\n%s" % [GameData.RELICS[r["id"]]["name"], GameData.RELICS[r["id"]]["desc"]]
+			card.tooltip_text = GameData.RELICS[r["id"]]["name"]  # non-empty: ToyCard draws the real tooltip
+			card.set("toy_id", r["id"])
 		_:
 			pic = EquipIcon.new()
 			pic.show_item(r["item"])
@@ -177,3 +177,23 @@ func _reveal(card: Control, delay: float, rarity: int) -> void:
 	if rarity == 2:
 		tw.tween_property(card, "modulate", Color(1.7, 1.55, 1.0, 1), 0.15)
 		tw.tween_property(card, "modulate", Color(1, 1, 1, 1), 0.35)
+
+
+## A toy's result card: hovering it shows the toy's numbers (the Collection app's rows).
+class ToyCard extends PanelContainer:
+	var toy_id := ""
+
+	func _make_custom_tooltip(_for_text: String) -> Object:
+		var rd: Dictionary = GameData.RELICS[toy_id]
+		var rarity := int(rd["rarity"])
+		var box := PanelContainer.new()
+		box.add_theme_stylebox_override("panel", PS.box(Color("14102a"), GameData.RARITY_COLORS[rarity], 8, 2, 10.0))
+		var v := UI.vbox(4)
+		box.add_child(v)
+		v.add_child(UI.label(rd["name"], 16, GameData.RARITY_COLORS[rarity]))
+		v.add_child(UI.label("%s  ·  %s" % [ToyInfo.tier_name(toy_id), GameData.RARITY_NAMES[rarity]], 12, UI.MUTED))
+		var d := UI.wrap_label(rd["desc"], 12, PS.MUTED)
+		d.custom_minimum_size.x = 260
+		v.add_child(d)
+		v.add_child(ToyInfo.rows_grid(toy_id, 12, 190.0))
+		return box

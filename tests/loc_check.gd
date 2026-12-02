@@ -28,7 +28,7 @@ func _ready() -> void:
 		print("LOCCHECK %s\t%s" % [misses[text], text.c_escape()])
 	# Switching back and forth restores the English data and translates it again
 	Loc.set_language("en", false)
-	var en_ok: bool = GameData.HEROES["wren"]["name"] == "Wren" and GameData.MATERIALS_NAME == "Materials" and GameData.MOD_LABELS["armor"][0] == "Armor" and GameData.EQUIP_SLOT_NAMES["body"] == "Body Armor"
+	var en_ok: bool = GameData.HEROES["wren"]["name"] == "Wren" and GameData.MOD_LABELS["armor"][0] == "Armor" and GameData.EQUIP_SLOT_NAMES["body"] == "Body Armor"
 	Loc.set_language(lang, false)
 	var back_ok: bool = GameData.HEROES["wren"]["name"] == Loc.t("Wren") and GameData.HEROES["wren"]["name"] != "Wren"
 	print("LOCCHECK SWITCH: back to English restores the data %s, and back again translates it %s" % [en_ok, back_ok])
@@ -37,12 +37,12 @@ func _ready() -> void:
 
 
 ## A save with a bit of everything, so every screen shows its full text: all heroes, crystals,
-## Workshop tools, and an item of each slot and rarity (a ring worn).
+## Consumables, and an item of each slot and rarity (a ring worn).
 func _stock() -> void:
 	for hid in GameData.HEROES:
 		Meta.heroes[hid] = 1
 	Meta.crystals = 5000
-	Meta.tools = {"reroll": 2, "banish": 1}
+	Meta.stock = {"reroll": 2, "banish": 1}
 	for slot in GameData.EQUIP_SLOTS:
 		for rarity in 3:
 			Meta.add_item(GameData.roll_equipment(slot, rarity))
@@ -83,6 +83,10 @@ func _check(n: Node, text: String, where: String) -> void:
 
 
 func _walk() -> void:
+	main.show_pc("disclaimer")
+	await _frames()
+	main.current.page._t = main.current.page.prompt_time() + 0.5  # fully typed, prompt shown
+	await _scan("disclaimer")
 	main.show_pc("login")
 	await _scan("select user")
 	preload("res://scripts/ui/pc/save_slot_manager.gd").log_in(0, "测试员")  # a name the check won't mistake for untranslated English
@@ -141,37 +145,25 @@ func _walk() -> void:
 	qw.close()
 	main.show_run_setup()
 	await _scan("run setup")
-	main.show_barracks()
-	await _scan("barracks")
-	main.show_armory()
-	await _frames()
-	await _scan("armory weapons")
-	main.show_gacha()
-	await _frames()
-	for cat in GameData.banner_categories():
-		main.current._select_category(cat)
-		for bid in GameData.BANNER_ORDER[cat]:
-			main.current._select_banner(bid)
-			await _scan("summon " + bid)
-	main.current._select_category("equipment")
-	main.current._do_pull(10)
-	await _scan("summon results")
-	main.show_town()
-	await _scan("haven")
-	var town = main.current
-	for bid in GameData.BASE_BUILDINGS:
-		if GameData.BASE_BUILDINGS[bid]["screen"] != "":
-			continue
-		town.buildings[bid]._activate()
-		await _scan("haven " + bid)
-		if bid == "workshop":
-			town.set_meta("workshop_tab", "craft")
-			town._rebuild_modal()
-			await _scan("haven workshop craft")
-		town._close_placeholder()
-	town._show_upgrades()
-	await _scan("haven upgrades")
-	town._close_placeholder()
+	main.current.show_details()
+	await _scan("run setup hero details")
+	for hid in GameData.HEROES:  # a locked hero's popup too
+		if not Meta.heroes.has(hid):
+			main.current.show_details(hid)
+			await _scan("run setup locked hero details")
+			break
+	main.current.close_details()
+	for app in preload("res://scripts/ui/pc/pc_apps.gd").APPS:  # Glossary: each weapon's page
+		if app["id"] == "glossary":
+			main.show_pc("desktop")
+			await _frames()
+			main.current.open_app(app)
+	await _frames(3)
+	var gw = main.current.page.window
+	for wid in GameData.WEAPONS:
+		gw._show(wid)
+		await _scan("glossary weapon " + wid)
+	gw.close()
 	# A run: the HUD, a level-up offer, a weapon trait choice, pause, an event, the end screen
 	main.start_run()
 	await _frames(5)

@@ -328,10 +328,6 @@ func describe_screen() -> String:
 			var win = page.get("window") if page != null else null
 			if win != null and is_instance_valid(win):
 				parts.append("window: " + String(win.get("title")))
-		"town_screen":
-			parts.append("Haven")
-			if String(cur.get("open_id")) != "":
-				parts.append("panel: " + String(cur.open_id))
 		"run_setup":
 			parts.append("Run setup - " + String(GameData.GAME_MODES.get(main.game_mode, {}).get("name", main.game_mode)))
 		_:

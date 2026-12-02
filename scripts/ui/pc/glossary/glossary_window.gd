@@ -1,67 +1,100 @@
-extends "res://scripts/ui/collection_base.gd"
-## Armory (a Haven building): the weapons. Each gun's stats, full upgrade path, event traits and
-## lifetime records. (Toys, the old relics, are in the PC desktop's Collection app; equipment, the
-## Armory's old second tab, is in the PC desktop's Equipment app.)
+extends "res://scripts/ui/pc/pc_window.gd"
+## Glossary (PC desktop app): reference pages for the game's rules. For now one section, Weapons
+## (moved here from Haven's Armory): each gun's stats, full upgrade path, traits, event traits and
+## your lifetime records with it. Add sections by adding to SECTIONS and a _fill_<id>() page.
 
+const PS = preload("res://scripts/ui/pc/parlor/parlor_style.gd")
 const WeaponIcon = preload("res://scripts/ui/weapon_icon.gd")
+const SIZE := Vector2(1040, 520)
 const STAT_NAMES := {"damage": "Damage", "count": "", "interval": "Attack interval", "pierce": "Pierce", "radius": "Radius",
 	"speed": "Speed", "length": "Length", "width": "Width", "duration": "Duration", "stun": "Stun"}
 
 var viewing_weapon := ""
+var nav_buttons := {}   # weapon id -> Button
+var detail: VBoxContainer
+var detail_scroll: ScrollContainer
 
 
 func _init() -> void:
-	title = "ARMORY"
-	accent = GameData.BASE_BUILDINGS["armory"]["color"]
-	viewing_weapon = _weapon_ids()[0]
+	title = "Glossary"
+	content_margin = 0
+	viewing_weapon = GameData.WEAPONS.keys()[0]
 
 
-func _ready() -> void:
-	super()
+func _build() -> void:
+	var root := HBoxContainer.new()
+	root.add_theme_constant_override("separation", 0)
+	root.custom_minimum_size = SIZE
+	content.add_child(root)
+	# Left: the weapon list
+	var nav := PanelContainer.new()
+	nav.add_theme_stylebox_override("panel", PS.box(PS.NAV, Color(0, 0, 0, 0), 0, 0, 10.0))
+	nav.custom_minimum_size.x = 230
+	root.add_child(nav)
+	var nv := UI.vbox(6)
+	nav.add_child(nv)
+	nv.add_child(UI.label(Loc.t("Weapons   %d") % GameData.WEAPONS.size(), 13, PS.FAINT))
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	nv.add_child(sc)
+	var list := UI.vbox(4)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(list)
+	for id in GameData.WEAPONS:
+		list.add_child(_nav_button(id))
+	# Right: the detail
+	var right := PanelContainer.new()
+	right.add_theme_stylebox_override("panel", PS.box(PS.BG, Color(0, 0, 0, 0), 0, 0, 18.0))
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root.add_child(right)
+	detail_scroll = ScrollContainer.new()
+	detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right.add_child(detail_scroll)
+	detail = UI.vbox(8)
+	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_scroll.add_child(detail)
+	_show(viewing_weapon)
 
 
-func _tabs() -> Array:
-	return ["weapons"]
+func _nav_button(id: String) -> Button:
+	var b := UI.button("", 15, Color.GRAY)
+	b.custom_minimum_size = Vector2(0, 46)
+	b.focus_mode = Control.FOCUS_ALL
+	var row := UI.hbox(10)
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 8
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(row)
+	var icon := WeaponIcon.new()
+	icon.weapon_id = id
+	icon.custom_minimum_size = Vector2(34, 34)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(icon)
+	var n := UI.label(GameData.WEAPONS[id]["name"], 15, PS.TEXT)
+	n.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(n)
+	b.pressed.connect(func(): _show(id))
+	nav_buttons[id] = b
+	return b
 
 
-func _tab_text(_t: String) -> String:
-	return Loc.t("Weapons   %d") % GameData.WEAPONS.size()
-
-
-func _fill_grid(_t: String) -> void:
-	for id in _weapon_ids():
-		grid.add_child(_weapon_card(id))
-
-
-func _viewing() -> String:
-	return viewing_weapon
-
-
-func _set_viewing(id: String) -> void:
+func _show(id: String) -> void:
 	viewing_weapon = id
+	for wid in nav_buttons:
+		var b: Button = nav_buttons[wid]
+		var on: bool = wid == id
+		b.add_theme_stylebox_override("normal", PS.box(PS.SELECTED if on else Color(0, 0, 0, 0), PS.ACCENT if on else Color(0, 0, 0, 0), 10, 1 if on else 0, 0.0))
+		b.add_theme_stylebox_override("hover", PS.box(PS.SELECTED if on else PS.CARD_HOVER, PS.ACCENT if on else Color(0, 0, 0, 0), 10, 1 if on else 0, 0.0))
+	for c in detail.get_children():
+		c.queue_free()
+	_weapon_detail(id)
+	detail_scroll.scroll_vertical = 0
 
 
-func _fill_detail() -> void:
-	_weapon_detail(viewing_weapon)
-
-
-func _style_cards() -> void:
-	for id in cards:
-		var b: Button = cards[id]
-		var col: Color = WeaponIcon.color_of(id)
-		if id == viewing_weapon:
-			b.add_theme_stylebox_override("normal", UI.style(col.darkened(0.55), Color.WHITE, 10, 3))
-			b.add_theme_stylebox_override("hover", UI.style(col.darkened(0.5), Color.WHITE, 10, 3))
-		else:
-			b.add_theme_stylebox_override("normal", UI.style(col.darkened(0.82), col.darkened(0.4), 10, 2))
-			b.add_theme_stylebox_override("hover", UI.style(col.darkened(0.7), col.lightened(0.1), 10, 2))
-
-# --- Cards -------------------------------------------------------------------------------
-
-## Weapons in data order.
-func _weapon_ids() -> Array:
-	return GameData.WEAPONS.keys()
-
+# --- Weapon page (moved from the Haven Armory) ---------------------------------------------------
 
 func _starter_heroes(wid: String) -> Array:
 	var names: Array = []
@@ -70,24 +103,6 @@ func _starter_heroes(wid: String) -> Array:
 			names.append(GameData.HEROES[hid]["name"])
 	return names
 
-
-func _weapon_card(id: String) -> Button:
-	var w: Dictionary = GameData.WEAPONS[id]
-	var b := _card_button(id, 150)
-	var v := _card_box(b)
-	var icon := WeaponIcon.new()
-	icon.weapon_id = id
-	icon.custom_minimum_size = Vector2(0, 70)
-	v.add_child(icon)
-	var name_label := UI.wrap_label(w["name"], 15, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
-	name_label.custom_minimum_size.x = 120
-	v.add_child(name_label)
-	var n := _starter_heroes(id).size()
-	v.add_child(UI.label(Loc.t("%d starter hero%s") % [n, "" if Loc.is_cjk() or n == 1 else "es"] if n > 0 else Loc.t("Level-up only"), 13, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
-	return b
-
-
-# --- Detail panel --------------------------------------------------------------------------
 
 func _weapon_detail(id: String) -> void:
 	var w: Dictionary = GameData.WEAPONS[id]
@@ -287,4 +302,3 @@ func _describe_stats(id: String, s: Dictionary) -> String:
 			_:
 				parts.append("%s %s" % [GameData._num(float(v)), Loc.t(STAT_NAMES.get(key, key)) if Loc.is_cjk() else STAT_NAMES.get(key, key).to_lower()])
 	return ", ".join(parts)
-
