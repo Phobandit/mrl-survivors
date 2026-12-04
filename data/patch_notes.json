@@ -2,6 +2,32 @@
 	"_help": "Patch notes, newest version first. Each build's version is project.godot's application/config/version; tools/export.ps1 refuses to export a version with no entry here, writes the entry as 'MRL-Survivors v<version> patch notes.txt' next to the exe, and names the exe 'MRL-Survivors v<version>.exe'. In the game, MRL Fanclub Bot posts every entry in Parley's MRL Fanclub > patch-notes channel (parley_store.gd). notes: short lines, {\"en\": [...], \"zh_CN\": [...]} (a missing language falls back to en).",
 	"versions": [
 		{
+			"version": "0.1.8",
+			"date": "2026-12-04",
+			"notes": {
+				"en": [
+					"Level-ups no longer offer weapon traits. Traits come from camps, events and the new Vault Elite, a rare gold elite that drops a Trait Chest.",
+					"Events are more frequent, up to three can be out at once later in a run, and event and camp chests let you pick one of three traits.",
+					"Banishing a level-up card leaves it crossed out (BANISHED!) instead of refilling the slot.",
+					"Consumables: a run brings at most 4 Reroll, 3 Banish and 2 Echo. They have their own Royal Parlor tab, and Buy opens a popup to choose how many.",
+					"Start Run is now two pages: your hero (with its hero traits and your consumables), then the stage.",
+					"The pause menu is shorter, with stats and traits behind a button. Camp guards wear a red marker.",
+					"Fewer enemies overall, and XP gem merging is less noticeable.",
+					"Meadow Wraiths teleport less often and show where they will land."
+				],
+				"zh_CN": [
+					"升级不再提供武器特性。特性来自营地、事件和新的宝库精英（会掉落特性宝箱的稀有金色精英）。",
+					"事件更频繁，后期最多可同时出现三个；事件和营地宝箱可从三个特性中选择一个。",
+					"放逐升级卡牌后，卡牌会被划掉并标上“已放逐!”，不再补充新卡。",
+					"消耗品：每局最多带 4 个重掷、3 个放逐、2 个回响。它们在皇家会客厅有了独立页面，点击购买会弹出窗口选择数量。",
+					"开始游戏现在分两页：先选英雄（含英雄特性和消耗品），再选关卡。",
+					"暂停菜单更简短，属性和特性放在按钮后面。营地守卫带有红色标记。",
+					"整体敌人数量减少，经验宝石合并也不那么明显了。",
+					"草甸幽灵传送得更少，并会提示落点。"
+				]
+			}
+		},
+		{
 			"version": "0.1.7",
 			"date": "2026-12-02",
 			"notes": {
