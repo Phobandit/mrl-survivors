@@ -52,13 +52,11 @@ const GOBLIN_BURST_MAX := 100         # gems its death burst makes, at most (als
 const GOBLIN_SACK_FULL := 300         # gem count at which the sack stops growing
 const GOBLIN_SACK_GROWTH := 1.4       # extra sack size at full (1.0 = twice as big)
 const GOBLIN_COLOR := Color("d9b24a")
-# Vault Elite (feedback 58h): a rare, tougher elite on a timer that always drops a Trait Chest
-# (a weapon trait pick plus a free weapon level). One at a time, never a camp guard, never in the
-# last VAULT_LAST_CALL seconds before the boss; it despawns if it is still alive after VAULT_LIFETIME.
-const VAULT_FIRST := 120.0            # seconds into a run before the first one can appear
-const VAULT_INTERVAL := 150.0         # seconds from one spawn to the next
+# Vault Elite (feedback 58h, 74): a rare, tougher elite that always drops a Trait Chest (a weapon
+# trait pick plus a free weapon level). No timer: one is earned when half (rounded down) of the
+# camps of a size are cleared, once per size (so 3 a run with the three camp sizes). One at a time,
+# never a camp guard; it despawns if it is still alive after VAULT_LIFETIME.
 const VAULT_LIFETIME := 90.0          # it despawns this long after appearing
-const VAULT_LAST_CALL := 60.0         # none appear in the last minute before the boss
 const VAULT_HP_MULT := 2.0            # on top of an elite's own HP multiplier
 const VAULT_SIZE_MULT := 1.15
 const VAULT_COLOR := Color("ffc94d")

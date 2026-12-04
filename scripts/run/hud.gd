@@ -41,6 +41,8 @@ const TRAIT_ICON_SIZE := 44.0
 const TRAIT_COLUMNS := 4
 var banner: Label
 var banner_time := 0.0
+var vault_alert: PanelContainer  # the Vault Elite's spawn popup (built on first use)
+var vault_alert_time := 0.0
 var boss_box: VBoxContainer
 var boss_bar: ProgressBar
 var boss_name: Label
@@ -295,6 +297,11 @@ func _process(delta: float) -> void:
 	if banner_time > 0.0:
 		banner_time -= delta
 		banner.modulate.a = clampf(banner_time, 0.0, 1.0)
+	if vault_alert_time > 0.0 and vault_alert != null:
+		vault_alert_time -= delta
+		vault_alert.modulate.a = clampf(vault_alert_time, 0.0, 1.0)
+		if vault_alert_time <= 0.0:
+			vault_alert.visible = false
 	_update_event_box()
 	_update_event_panel()
 
@@ -653,6 +660,30 @@ func show_banner(text: String, sound: String = "") -> void:
 	banner.modulate.a = 1.0
 
 
+## The Vault Elite's spawn popup: a gold framed card under the banner line, for about 5 s.
+func show_vault_alert() -> void:
+	Sfx.play("warning")
+	if vault_alert == null:
+		var col: Color = GameData.VAULT_COLOR
+		vault_alert = PanelContainer.new()
+		vault_alert.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vault_alert.add_theme_stylebox_override("panel", UI.style(Color(0.09, 0.07, 0.03, 0.92), col, 12, 3, 12.0))
+		vault_alert.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		vault_alert.offset_left = -230
+		vault_alert.offset_right = 230
+		vault_alert.offset_top = 190
+		var v := UI.vbox(2)
+		vault_alert.add_child(v)
+		v.add_child(UI.label("VAULT ELITE", 26, col, HORIZONTAL_ALIGNMENT_CENTER, 5))
+		var sub := UI.wrap_label(Loc.t("A gold chest on your map marks it. Kill it before it slips away for a Trait Chest and a weapon level."), 14, Color(0.9, 0.86, 0.72), HORIZONTAL_ALIGNMENT_CENTER)
+		sub.custom_minimum_size.x = 420
+		v.add_child(sub)
+		root.add_child(vault_alert)
+	vault_alert.visible = true
+	vault_alert.modulate.a = 1.0
+	vault_alert_time = 5.0
+
+
 # --- Modals ------------------------------------------------------------------------
 
 ## Space is both Dodge and "confirm", so for a moment after a menu pops up, ignore confirm
@@ -735,7 +766,11 @@ func show_level_up(options: Array, quiet: bool = false, trait_source: String = "
 		v.add_child(UI.label(Loc.t("Every card was banished."), 17, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 		var cont := UI.button("Continue", 20, Color("3a6fd8"))
 		cont.custom_minimum_size.x = 320
-		cont.pressed.connect(world.skip_empty_offer)
+		cont.pressed.connect(func():
+			if mode != "level":
+				return
+			_close_modal()  # (the window must go before the world moves on, or it stays up)
+			world.skip_empty_offer())
 		v.add_child(cont)
 		var rbar := _consumable_bar("level")
 		if rbar != null:
@@ -1031,7 +1066,7 @@ func show_event_reward(r: Dictionary, quiet: bool = false) -> void:
 	var camp: bool = r.get("kind", "event") == "camp"  # a Camp Chest (Test Lab): camp traits
 	var col: Color = GameData.CAMP_TRAIT_COLOR if camp else GameData.EVENT_TRAIT_COLOR
 	var opts: Array = r["options"]
-	v.add_child(UI.label("CAMP CHEST" if camp else "EVENT CHEST", 40, col, HORIZONTAL_ALIGNMENT_CENTER, 4))
+	v.add_child(UI.label(String(r.get("title", "CAMP CHEST" if camp else "EVENT CHEST")), 40, col, HORIZONTAL_ALIGNMENT_CENTER, 4))
 	v.add_child(UI.label((Loc.t("Choose a camp trait  (keys 1-%d)") if camp else Loc.t("Choose an event trait  (keys 1-%d)")) % opts.size(), 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var first: Button = null
 	for i in opts.size():

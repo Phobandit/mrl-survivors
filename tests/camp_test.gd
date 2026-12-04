@@ -315,16 +315,36 @@ func _trait_milestones() -> void:
 
 ## HUD layout (feedback 24): the XP bar along the bottom edge with the level just above it; the
 ## version and the map's name top right, above the corner minimap (Test Lab) or the kills.
-## Vault Elite (feedback 58h): a timed, tougher elite that despawns and always drops a Trait Chest.
+## Vault Elite (feedback 58h, 74): earned by clearing half (rounded down) of a camp size's camps,
+## once per size, one alive at a time; it despawns, and a kill drops a Trait Chest.
 func _vault() -> void:
 	var w = await _quiet_run(31)
-	w.time = GameData.VAULT_FIRST - 5.0
-	await _frames(2)
-	_check(w.vault_elite == null and w.vault_spawned == 0, "no Vault Elite before %d s" % int(GameData.VAULT_FIRST))
-	w.time = GameData.VAULT_FIRST + 1.0
-	await _frames(2)
+	w.time = 500.0
+	await _frames(3)
+	_check(w.vault_elite == null and w.vault_spawned == 0 and w.vault_pending == 0, "no Vault Elite on a timer, whatever the clock says")
+	# Half of a size's camps (rounded down), counted through the real clear hook
+	var by_size := {}
+	for c in w.camps.camps:
+		if not by_size.has(c.size_id):
+			by_size[c.size_id] = []
+		by_size[c.size_id].append(c)
+	var earning: Array = []  # sizes that can earn one (two camps or more)
+	for sid in GameData.CAMP_ORDER:
+		if by_size.has(sid) and by_size[sid].size() >= 2:
+			earning.append(sid)
+	_check(earning.size() == 3, "all three camp sizes can earn a Vault Elite (%d do)" % earning.size())
+	var first: String = earning[0]
+	var list: Array = by_size[first]
+	var need: int = floori(list.size() / 2.0)
+	for i in need - 1:
+		list[i].state = "cleared"
+		w.camps.on_camp_cleared(list[i])
+	_check(w.vault_pending == 0 and w.vault_spawned == 0, "%s: %d of %d cleared is not half yet" % [first, need - 1, list.size()])
+	list[need - 1].state = "cleared"
+	w.camps.on_camp_cleared(list[need - 1])
+	await _frames(3)
 	var v = w.vault_elite
-	_check(v != null and v.elite and v.vault and w.vault_spawned == 1, "a Vault Elite appears after %d s" % int(GameData.VAULT_FIRST))
+	_check(v != null and v.elite and v.vault and w.vault_spawned == 1, "%s: %d of %d cleared earns a Vault Elite" % [first, need, list.size()])
 	if v == null:
 		return
 	var plain = w.spawn_enemy(v.type_id, w.player.position + Vector2(0, 6000), true)
@@ -333,37 +353,45 @@ func _vault() -> void:
 	plain.visible = false
 	v.max_hp = 1e9  # (the hero must not kill it before the despawn check)
 	v.hp = 1e9
-	_check(v.camp == null and v.indicator_color().a > 0.0, "it is no camp guard and gets an edge marker")
-	w.time = w.next_vault + 5.0
+	_check(v.camp == null, "it is no camp guard")
+	# More clears of the same size earn nothing more
+	for i in range(need, list.size()):
+		list[i].state = "cleared"
+		w.camps.on_camp_cleared(list[i])
+	_check(w.vault_pending == 0 and w.vault_spawned == 1, "the rest of that size's camps earn no more")
+	# A second size earned while one is alive waits its turn
+	var second: String = earning[1]
+	var list2: Array = by_size[second]
+	for i in floori(list2.size() / 2.0):
+		list2[i].state = "cleared"
+		w.camps.on_camp_cleared(list2[i])
 	await _frames(3)
-	_check(w.vault_spawned == 1, "only one Vault Elite at a time")
-	# Despawns when its time runs out
-	w.next_vault = w.time + 1000.0  # (the test jumped the clock: keep the timer from firing again at once)
+	_check(w.vault_pending == 1 and w.vault_spawned == 1, "only one Vault Elite at a time (the next one waits)")
+	# The first despawns when its time runs out, and the waiting one comes
 	v.vault_t = 0.02
-	await _frames(3)
-	_check(w.vault_elite == null and (not is_instance_valid(v) or v.dead), "an unkilled Vault Elite despawns (running %s, paused %s)" % [w.running, get_tree().paused])
-	# The next one, killed: a Trait Chest (pid vault) and no plain elite chest
-	w.next_vault = w.time
-	await _frames(2)
+	await _frames(4)
+	_check(not is_instance_valid(v) or v.dead, "an unkilled Vault Elite despawns (running %s, paused %s)" % [w.running, get_tree().paused])
 	var v2 = w.vault_elite
-	_check(v2 != null and w.vault_spawned == 2, "the next Vault Elite follows on its timer")
+	_check(v2 != null and v2 != v and w.vault_spawned == 2 and w.vault_pending == 0, "the waiting Vault Elite follows")
+	# Killed: a Trait Chest (pid vault) and no plain elite chest
 	if v2 != null:
 		v2.position = w.player.position + Vector2(0, 3000)
 		var chests0: int = w.pickups.filter(func(p): return p.kind == "trait_chest").size()
 		var plain_chests0: int = w.pickups.filter(func(p): return p.kind == "chest").size()
-		w.next_vault = w.time + 1000.0
 		v2.take_damage(v2.max_hp * 10.0)
 		await _frames(2)
 		var tc: Array = w.pickups.filter(func(p): return p.kind == "trait_chest" and p.pid == "vault")
 		_check(tc.size() == 1 and w.pickups.filter(func(p): return p.kind == "trait_chest").size() == chests0 + 1, "killing it drops a Trait Chest")
 		_check(w.pickups.filter(func(p): return p.kind == "chest").size() == plain_chests0, "...and not a plain elite chest")
 		_check(w.vault_elite == null, "the slot frees when it dies")
-	# No new ones in the last minute before the boss
-	w.next_vault = 0.0
-	w.time = GameData.RUN_LENGTH - GameData.VAULT_LAST_CALL + 5.0
-	var n: int = w.vault_spawned
+	# The third size
+	var third: String = earning[2]
+	var list3: Array = by_size[third]
+	for i in floori(list3.size() / 2.0):
+		list3[i].state = "cleared"
+		w.camps.on_camp_cleared(list3[i])
 	await _frames(3)
-	_check(w.vault_spawned == n, "no Vault Elite in the last %d s before the boss" % int(GameData.VAULT_LAST_CALL))
+	_check(w.vault_spawned == 3 and w.vault_elite != null, "the third size earns the third (and last) Vault Elite")
 
 
 func _hud_layout() -> void:
@@ -624,11 +652,7 @@ func _rewards() -> void:
 			w.hud.option_actions[0].call()  # ...then its trait
 			await _frames(2)
 		_check(wp.traits.size() == traits_before + 1 and wp.level == lv_before and w.trait_queue.is_empty(), "...giving that weapon its next trait (no level)")
-		_check(w.hud.mode == "level" and w.weapon_reward_open, "...then a weapon level pick")
-		if w.weapon_reward_open:
-			w.hud.option_actions[0].call()
-			await _frames(2)
-		_check(not w.weapon_reward_open and w.weapon_reward_queue.is_empty() and not get_tree().paused, "...and play resumes")
+		_check(not w.weapon_reward_open and w.weapon_reward_queue.is_empty() and not get_tree().paused, "...and play resumes (no weapon level: only elites give those)")
 	# Stronghold: the Warchief
 	c = await _awake_camp(w, "large")
 	var chiefs: Array = c.guards.filter(func(e): return "warchief" in e)

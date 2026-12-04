@@ -260,3 +260,50 @@ Notes written in-game with F5 (scripts/dev/feedback_notes.gd), newest session la
 - [23:41:47] The blue ghost enemies that teleport on you might need to be toned down.
   Screen: Run - MRL-Survivors, Moonlit Meadow, 07:49, level 27 - results screen - at a Stronghold (alert) - language en
   Screenshot: shots/2026-12-03_234147.png
+
+## Session 2026-12-04 04:25:45
+
+- [03:39:32] Events (58c, 58d)
+  1. It's definitely too much. For how powerful the reward is for clearing an event, they hardly feel optional. This leaves me feeling less like I can plan my route and more like I'm just reacting to events popping off while hoping I can clear a nearby camp in the vicinity.
+  
+  2. The map doesn't necessarily feel crowded but again, it's a pacing issue that clashes with the thought of planning a route early in a run. It might be better to determine at the start of the run where events will take place, with a vague indication on the map of when they will pop off rather than an informative timer. It might also feel better if there was some decorative terrain to put in where the event will take place if we go the route of predetermined areas. I think this would help the player to plan a route for the run but not know truly if the plan will work with the vague timer information.
+  
+  3. It's not something I really think about to be honest. I just do the content that the game is providing me. I think with the new variations, if we limit the amount of events per run to below the total number of events, the run to run player experience will feel better.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 02:32, level 8 - event Champion Hunt (idle) - language en
+  Screenshot: shots/2026-12-04_033932.png
+- [03:49:32] Chests (58e)
+  4. For a player power perspective, it is better. Without the pick of three traits, the player is left to a random reward which adds variation. I lean towards pick of three for the weapon traits as it allows a player to put a build together during the run, where they are able to choose weapon traits that synergize with the level up stats they've been taking. I do like variation in runs however, so event weapon traits being randomly selected seems appropriate, those traits already spice the run up enough.
+  5. Roughly 13, fairly easily, which feels a bit too high.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 02:33, level 8 - pause menu open - event Champion Hunt (idle) - language en
+  Screenshot: shots/2026-12-04_034932.png
+- [04:05:40] Vault Elite (58h)
+  6. They read differently and are easy enough to spot. I think they only need a map marker and no map edge indicator. They should have a special message popup for when they spawn however.
+  7. I think it would be better to take them off the timer and instead have one spawn after the player clears half (rounded down) of the camps of any given size, as in one spawns after half of the small camps are cleared, one is spawned when half the medium sized camps are cleared, and again for half the large camps being cleared.
+  8. They feel tough enough compared to a normal elite. Rather appropriate difficulty for the reward.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 10:11, level 37 - results screen - boss fight - language en
+  Screenshot: shots/2026-12-04_040540.png
+- [04:10:00] Weapon levels (61)
+  9. It doesn't feel right at all. I would rather see them removed from that and put solely on elites. Elites themselves should be increased and maybe not just via a timer. Or another source for weapon levels needs to be what happens.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 10:11, level 37 - results screen - boss fight - language en
+  Screenshot: shots/2026-12-04_041000.png
+- [04:12:18] Smaller built items I haven't seen in-game
+  10. 55. it's easy to find the stats and traits page but it is not easy to read by any means. We may have to create an action rpg style character sheet like Path of Exile to display this type of stat information in a human readable manner.
+  
+  11. 56 and 70. yes and yes. i just found a bug however where the level up screen does not close when you click continue, so I am stuck with it on my screen for the remainer of the run until i die or exit. on top of that, i can still click reroll, which does nothing except clear all of the banished cards and replace them with nothing. I am still stuck in the level up screen after doing the reroll button.
+  
+  
+  12. 59. if by camps penants you mean the indicators that an enemy is tied to a camp, then no. otherwise, i'm unsure of what you mean with this question.
+  
+  13. 71. it's fair now, i'm not just eating random damage without knowing why.
+  
+  14. 62 and 67. the new debug stuff works. I am able to tune enemies on the fly, though it only changes newly spawned enemies as far as i can tell.
+  
+  15. 63 to 66. Yes, the start run page is clear but the stats page has similar issues to the stats being in the pause menu, it's just a giant wall-of-text that is hard to look at. Yes, these popup windows work as expected and are clear to read. As a side note for the start run menu, things could be centered or more symmetrical is maybe a better word. For example, the consumables could be made to mirror how the hero traits are lined up, rather than against the far right portion of the screen.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 00:01, level 1 - pause_stats open - language en
+  Screenshot: shots/2026-12-04_041218.png
+
+## Session 2026-12-04 04:38:26
+
+- [04:38:21] When I hover the hero trait, i get a long semi transparent dark box filled with a long single line of text that describes the trait rather than a carefully created tooltip popup on mouse hover.
+  Screen: Run setup - MRL-Survivors - language en
+  Screenshot: shots/2026-12-04_043821.png

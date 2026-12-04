@@ -52,6 +52,19 @@ func _sim(w, secs: float, keep_alive: bool = true) -> void:
 			w.hud.option_actions[0].call()
 
 
+## Closes whatever window is up (chest, then the free weapon level an event chest also brings)
+## by taking the first card, until the game runs again.
+func _settle(w) -> void:
+	for i in 8:
+		if w.hud.mode == "":
+			break
+		await get_tree().create_timer(0.5, true, false, true).timeout  # past the confirm grace
+		if w.hud.option_actions.is_empty():
+			break
+		w.hud.option_actions[0].call()
+		await _frames(2)
+
+
 func _start(hero: String, rng: int = 1234):
 	seed(rng)
 	Meta.selected_hero = hero
@@ -182,6 +195,7 @@ func _flow() -> void:
 				await _frames(2)
 				var sw = w.player.start_weapon()
 				_check(sw.event_traits.size() == 1, "%s trait claimed (%s)" % [type_id, str(sw.event_traits)])
+				await _settle(w)  # the chest also brings a free weapon level
 				_check(not get_tree().paused, "game resumes after claiming")
 				print("CLAIMED %s -> %s" % [type_id, str(sw.event_traits)])
 		await _frames(int(1.6 * 60))
@@ -294,6 +308,7 @@ func _flow() -> void:
 		if wc.hud.mode == "reward":
 			wc.hud.option_actions[0].call()
 		await _frames(2)
+	await _settle(wc)  # then the two free weapon levels
 	var tw = wc.player.start_weapon()
 	_check(tw.event_traits.size() == 2 and tw.event_traits[0] != tw.event_traits[1], "two different traits claimed (%s)" % str(tw.event_traits))
 	# All four owned: a chest pays crystals instead
@@ -302,6 +317,7 @@ func _flow() -> void:
 	var c0: int = wc.crystals_found
 	wc.spawn_pickup("event_chest", wc.player.position, 1)
 	await _frames(3)
+	await _settle(wc)  # (no trait window, but the free weapon level)
 	_check(wc.hud.mode == "" and wc.crystals_found == c0 + GameData.CHEST_FALLBACK_CRYSTALS, "with every trait owned the chest pays %d crystals" % GameData.CHEST_FALLBACK_CRYSTALS)
 	# A second gun: chests now hold that gun's event traits
 	wc.player.add_weapon("rifle")
@@ -316,6 +332,7 @@ func _flow() -> void:
 		await get_tree().create_timer(0.5, true, false, true).timeout
 		wc.hud.option_actions[0].call()
 		await _frames(2)
+		await _settle(wc)
 	_check(rw != null and rw.event_traits.size() == 1, "rifle got an event trait (%s)" % (str(rw.event_traits) if rw != null else "-"))
 	_check(tw.event_traits.size() == 4, "smg traits unchanged")
 	# Mixed pool: a fresh run with both guns offers traits for both

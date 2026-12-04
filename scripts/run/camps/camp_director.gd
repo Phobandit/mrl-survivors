@@ -105,8 +105,9 @@ func update(delta: float) -> void:
 
 
 ## A camp's last guard fell (rewards are paid by the camp itself).
-func on_camp_cleared(_c) -> void:
-	pass
+func on_camp_cleared(c) -> void:
+	var counts: Array = summary()[c.size_id]
+	world.earn_vault_elite(c.size_id, int(counts[0]), int(counts[1]))
 
 
 func _near(p: Vector2) -> Array:

@@ -71,7 +71,8 @@ var burned_count := 0       # enemies set ablaze this run (hero challenges, Meta
 var guards_killed := 0      # camp guards defeated this run
 var goblin_cd := 0.0        # seconds until another Hoarder Goblin may spawn
 var goblin_check_t := 0.0
-var next_vault := GameData.VAULT_FIRST  # run time of the next Vault Elite (GameData.VAULT_*)
+var vault_pending := 0                 # Vault Elites earned (camps cleared) and waiting to spawn
+var vault_earned := {}                 # camp size id -> true once its half-cleared Vault Elite was earned
 var vault_elite = null                  # the live Vault Elite, if any
 var vault_spawned := 0                  # this run (tests)
 var gems_merged := 0 # offscreen gems folded into neighbours this run (tests)
@@ -411,8 +412,9 @@ func _update_spawning(delta: float) -> void:
 		hud.show_banner("An elite foe approaches!", "warning")
 
 
-## The Vault Elite (GameData.VAULT_*): spawns on a timer, one at a time, and despawns when its
-## time runs out. A kill drops a Trait Chest (on_enemy_killed).
+## The Vault Elite (GameData.VAULT_*): earned by clearing half of a size's camps (see
+## `earn_vault_elite`), one at a time, and despawns when its time runs out. A kill drops a Trait
+## Chest (on_enemy_killed).
 func _update_vault(delta: float) -> void:
 	if vault_elite != null:
 		if not is_instance_valid(vault_elite) or vault_elite.dead:
@@ -428,10 +430,19 @@ func _update_vault(delta: float) -> void:
 				spawn_effect("ring", v.position, GameData.VAULT_COLOR, 80.0, 0.5)
 				hud.show_banner("The Vault Elite slipped away.", "warning")
 		return
-	if time < next_vault or time > GameData.RUN_LENGTH - GameData.VAULT_LAST_CALL:
+	if vault_pending <= 0:
 		return
-	next_vault = time + GameData.VAULT_INTERVAL
+	vault_pending -= 1
 	spawn_vault_elite(_spawn_pos())
+
+
+## A camp of size sid was just cleared: the first time half (rounded down, at least one) of that
+## size's camps are cleared, a Vault Elite is earned (it spawns as soon as none is alive).
+func earn_vault_elite(sid: String, cleared: int, total: int) -> void:
+	if vault_earned.has(sid) or total < 2 or cleared < floori(total / 2.0):
+		return
+	vault_earned[sid] = true
+	vault_pending += 1
 
 
 func spawn_vault_elite(pos: Vector2):
@@ -439,7 +450,7 @@ func spawn_vault_elite(pos: Vector2):
 	e.make_vault()
 	vault_elite = e
 	vault_spawned += 1
-	hud.show_banner("A Vault Elite approaches!", "warning")
+	hud.show_vault_alert()
 	return e
 
 
@@ -1274,16 +1285,16 @@ func _collect(p) -> void:
 			Sfx.play("chest")
 			crystals_found += GameData.ELITE_CHEST_CRYSTALS
 			spawn_effect("text", player.position + Vector2(0, -30), Color("ffd36b"), 0.0, 1.0, Loc.t("Treasure! +%d crystals") % GameData.ELITE_CHEST_CRYSTALS, 16)
-			request_level_up()
+			queue_weapon_reward("level", "Elite")  # elites are where weapon levels come from (feedback 75)
 		"event_chest":
 			open_event_chest()
-			queue_weapon_reward("level", "Event")  # (waits behind the chest's own pick)
 		"camp_chest":
 			open_camp_chest()
-			queue_weapon_reward("level", "Stronghold")
 		"trait_chest":
-			open_trait_chest()
-			queue_weapon_reward("level", "Vault Elite" if p.pid == "vault" else "Camp")
+			if p.pid == "vault":  # a Vault Elite: a pick of three event traits
+				open_event_chest("VAULT ELITE")
+			else:
+				open_trait_chest()
 		"cache":  # an Outpost's Supply Cache: crystals, XP, maybe a heal, and a free level-up
 			Sfx.play("chest")
 			var n := randi_range(int(GameData.CAMP_CACHE_CRYSTALS[0]), int(GameData.CAMP_CACHE_CRYSTALS[1])) + GameData.CAMP_CACHE_BONUS
@@ -1306,7 +1317,7 @@ func _collect(p) -> void:
 ## An Event Chest offers up to GameData.CHEST_CHOICES event traits you don't have yet, for the
 ## guns you're carrying (each unowned trait of each gun is equally likely); you pick one. With
 ## none left, it pays out crystals and healing instead.
-func open_event_chest() -> void:
+func open_event_chest(title: String = "") -> void:
 	Sfx.play("chest")
 	spawn_effect("ring", player.position, GameData.EVENT_TRAIT_COLOR, 90.0, 0.45)
 	var pool := event_trait_pool()
@@ -1315,7 +1326,10 @@ func open_event_chest() -> void:
 		player.heal(player.max_hp * 0.3)
 		spawn_effect("text", player.position + Vector2(0, -34), GameData.EVENT_TRAIT_COLOR, 0.0, 1.4, Loc.t("Event Chest: +%d crystals, +30%% HP") % GameData.CHEST_FALLBACK_CRYSTALS, 17)
 		return
-	pending_rewards.append(_roll_reward("event"))
+	var entry := _roll_reward("event")
+	if title != "":
+		entry["title"] = title  # shown on the chest window instead of EVENT CHEST
+	pending_rewards.append(entry)
 	if pending_levelups == 0 and not reward_open and not weapon_reward_open:
 		_show_reward()
 
@@ -1521,8 +1535,8 @@ func is_trait_offer() -> bool:
 
 
 # --- Weapon rewards ------------------------------------------------------------------
-# An Outpost's Supply Cache offers a new weapon; a Camp's Trait Chest, a Stronghold's Camp Chest and an
-# Event Chest also give one weapon level. The pick uses the level-up menu's cards (Reroll and Banish
+# An Outpost's Supply Cache offers a new weapon; a regular elite's chest gives one weapon level (the
+# only source of weapon levels; no other chest gives one). The pick uses the level-up menu's cards (Reroll and Banish
 # work; Echo doesn't), pauses the game and waits behind whatever menu is open. With no weapon card
 # to offer, the reward becomes one bonus level-up of Rare or better traits (weapon_reward_is_bonus).
 

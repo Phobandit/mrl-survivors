@@ -951,6 +951,9 @@ func _draw() -> void:
 		if vault:  # a second, wider ring so it reads apart from a plain elite
 			draw_arc(Vector2.ZERO, r * 2.2, 0.0, TAU, 40, Color(gc, 0.55), 2.5 / 0.36 * 0.4)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# Camp guards are ringed in red, so they read as a camp's from a distance (feedback 59, 78)
+	if camp != null:
+		draw_arc(Vector2.ZERO, r * 1.2 + 2.0, 0.0, TAU, 32, Color("ff4d3a", 0.9), 3.0)
 	# The creature itself, in the heroes' outlined, cel-shaded style (creature_art.gd): one baked
 	# picture when the atlas is ready (status effects tint it), else drawn shape by shape
 	var art: Array = CreatureArt.baked(type_id, flash > 0.0)
@@ -965,12 +968,6 @@ func _draw() -> void:
 		CreatureArt.draw_creature(self, shape, r, pal, {"glow": glow, "frost": frost, "type": type_id, "flash": flash > 0.0})
 
 	_draw_status(r)
-	# Camp guards wear a small banner pennant beside their feet (feedback 2026-12-03)
-	if camp != null:
-		var fx := r * 0.9
-		var fy := -r * 0.1
-		draw_line(Vector2(fx, fy + r * 0.6), Vector2(fx, fy - r * 0.5), Color("2b1d12"), 2.0)
-		draw_colored_polygon(PackedVector2Array([Vector2(fx, fy - r * 0.5), Vector2(fx + r * 0.7, fy - r * 0.3), Vector2(fx, fy - r * 0.05)]), Color("d84a3a"))
 	# Health bar over the head (above horns and ears) with an outline; champions also wear a crown
 	if elite or champion:
 		var bc: Color = GameData.EVENTS["champions"]["color"] if champion else (GameData.VAULT_COLOR if vault else Color("ffd36b"))

@@ -62,19 +62,7 @@ func _ready() -> void:
 	var center := CenterContainer.new()
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(center)
-	center.add_child(_hero_stage())
-
-
-	var side := UI.vbox(8)
-	side.custom_minimum_size.x = 210
-	side.alignment = BoxContainer.ALIGNMENT_CENTER
-	body.add_child(side)
-	var tools_title := UI.label("Consumables", 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	tools_title.tooltip_text = "Used up when you use them; buy more in the Royal Parlor's Consumables tab."
-	side.add_child(tools_title)
-	tools_row = UI.vbox(10)
-	side.add_child(tools_row)
-	_build_tools()
+	center.add_child(_hero_stage())  # hero traits | hero | consumables, mirrored round the hero
 
 	# The stage page (shown by Next): big stage cards, then Start Run
 	stage_page = UI.vbox(14)
@@ -191,12 +179,22 @@ func _hero_stage() -> Control:
 	hero_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_child(hero_row)
 	traits_holder = UI.vbox(6)
-	traits_holder.custom_minimum_size.x = 200
+	traits_holder.custom_minimum_size.x = 210
 	traits_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hero_row.add_child(traits_holder)
 	hero_holder = UI.hbox(32)  # (wide gap: the portrait overhangs its panel's edge)
 	hero_holder.alignment = BoxContainer.ALIGNMENT_CENTER
 	hero_row.add_child(hero_holder)
+	var side := UI.vbox(8)  # mirrors the hero traits column on the other side of the hero panel
+	side.custom_minimum_size.x = 210
+	side.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hero_row.add_child(side)
+	var tools_title := UI.label("Consumables", 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	tools_title.tooltip_text = "Used up when you use them; buy more in the Royal Parlor's Consumables tab."
+	side.add_child(tools_title)
+	tools_row = UI.vbox(10)
+	side.add_child(tools_row)
+	_build_tools()
 	roster_row = UI.hbox(8)
 	roster_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_child(roster_row)
@@ -250,7 +248,7 @@ func _refresh_traits() -> void:
 	for t in list:
 		var open: bool = Meta.hero_trait_unlocked(id, t["id"])
 		var col := Color("b98cf0")
-		var card := PanelContainer.new()
+		var card := TraitCard.new()
 		card.name = "Trait_" + String(t["id"])
 		card.add_theme_stylebox_override("panel", UI.style(col.darkened(0.8) if open else Color(0.1, 0.1, 0.13), col.darkened(0.3) if open else Color(0.25, 0.27, 0.35), 10, 2, 8.0))
 		card.custom_minimum_size.x = 200
@@ -264,10 +262,18 @@ func _refresh_traits() -> void:
 			tip += "
 
 " + Loc.t("Locked: ") + sub
-		card.tooltip_text = tip
+		card.tooltip_text = tip  # (the fallback text; TraitCard draws the real tooltip)
+		card.trait_name = String(t["name"])
+		card.slot = String(t["slot"]).capitalize()
+		card.desc = String(t["desc"])
+		card.locked_text = "" if open else sub
+		card.accent = col
+		card.is_open = open
 		var h := UI.hbox(8)
+		h.mouse_filter = Control.MOUSE_FILTER_IGNORE  # hover reaches the card, which owns the tooltip
 		card.add_child(h)
 		var text := UI.vbox(0)
+		text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(text)
 		text.add_child(UI.label(t["name"], 14, col.lightened(0.25) if open else Color(0.55, 0.55, 0.62)))
@@ -282,6 +288,33 @@ func _refresh_traits() -> void:
 			lock.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			h.add_child(lock)
 		traits_holder.add_child(card)
+
+
+## A hero trait card whose hover tooltip is a small styled popup (name, slot, wrapped
+## description, and the challenge that unlocks it) instead of one long line of plain text.
+class TraitCard extends PanelContainer:
+	var trait_name := ""
+	var slot := ""
+	var desc := ""
+	var locked_text := ""
+	var accent := Color("b98cf0")
+	var is_open := true
+
+	func _make_custom_tooltip(_for_text: String) -> Object:
+		var box := PanelContainer.new()
+		box.add_theme_stylebox_override("panel", UI.style(Color("14102a"), accent, 8, 2, 10.0))
+		var v := UI.vbox(4)
+		box.add_child(v)
+		v.add_child(UI.label(trait_name, 16, accent.lightened(0.25)))
+		v.add_child(UI.label(slot, 12, UI.GOLD))
+		var d := UI.wrap_label(desc, 13, Color(0.85, 0.86, 0.92))
+		d.custom_minimum_size.x = 280
+		v.add_child(d)
+		if not is_open and locked_text != "":
+			var l := UI.wrap_label(Loc.t("Locked: ") + locked_text, 12, UI.MUTED)
+			l.custom_minimum_size.x = 280
+			v.add_child(l)
+		return box
 
 
 ## A small padlock, drawn: a body with a keyhole and a shackle.

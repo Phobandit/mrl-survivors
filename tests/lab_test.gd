@@ -192,9 +192,18 @@ func _rewards() -> void:
 		w.banish_card(i)
 	await _frames(2)
 	_check(w.offer_all_banished() and w.weapon_reward_open and w.hud.mode == "level", "banishing every card leaves a pick of crossed-out cards")
-	w.skip_empty_offer()
+	var cont_btn = null
+	for b in w.hud.modal.find_children("*", "Button", true, false):
+		if b.text == "Continue":
+			cont_btn = b
+	_check(cont_btn != null, "the all-banished window has a Continue button")
+	if cont_btn != null:
+		cont_btn.pressed.emit()  # the real button, not the world call: it must also close the window
+	else:
+		w.skip_empty_offer()
 	await _frames(3)
 	_check(not w.weapon_reward_open and w.player.weapons.size() == 2 and not get_tree().paused, "Continue spends it and resumes")
+	_check(w.hud.mode == "" and w.hud.modal == null, "Continue closes the window")
 	w.player.banished.clear()  # the seals just spent shouldn't change the rest of this test
 	w.queue_weapon_reward("new", "Outpost")
 	await _frames(3)
@@ -206,7 +215,7 @@ func _rewards() -> void:
 	await _frames(3)
 	_check(not w.weapon_reward_open and w.pending_levelups == 1 and w.hud.level_source == "" and w.outposts_rewarded == 2, "a third Outpost is an ordinary cache with its free level-up")
 	await _take(w)
-	# Medium camp: Trait Chest -> its trait pick, then a weapon level
+	# Medium camp: Trait Chest -> its trait pick, and no weapon level (only elites give those)
 	w.weapon_rewards_taken = 0
 	var pre := {}
 	for wid in w.player.weapons:
@@ -216,29 +225,35 @@ func _rewards() -> void:
 	_check(tc.size() == 1, "a cleared Camp leaves one Trait Chest")
 	w.player.position = tc[0].position
 	await _frames(3)
-	_check(w.hud.level_source == "chest" and w.weapon_reward_queue.size() == 1 and not w.weapon_reward_open, "the Trait Chest's own pick comes first, the weapon reward waits")
+	_check(w.hud.level_source == "chest" and w.weapon_reward_queue.is_empty(), "the Trait Chest gives its trait pick and no weapon reward")
 	var t: Dictionary = w.offer[0]
 	w.choose_upgrade({"kind": "add_trait", "id": t["id"], "trait": GameData.tier_choices(t["id"], int(t["tier"]))[0]["id"]})
 	await _frames(2)
-	_check(w.weapon_reward_open and w.weapon_reward_text()[0] == Loc.t("WEAPON LEVEL!"), "then the weapon level pick opens")
+	_check(not w.weapon_reward_open and w.weapon_reward_queue.is_empty() and not get_tree().paused, "...and play resumes (no weapon level)")
+	# Stronghold (Camp Chest) and Event Chest: a trait pick each, no weapon level
+	await _collect(w, "camp_chest")
+	_check(w.hud.mode == "reward" and w.weapon_reward_queue.is_empty(), "a Camp Chest shows its camp trait and queues no weapon level")
+	await _take(w)
+	_check(not w.weapon_reward_open and not get_tree().paused, "...and play resumes")
+	await _collect(w, "event_chest")
+	_check(w.hud.mode == "reward" and w.weapon_reward_queue.is_empty(), "an Event Chest shows its event trait and queues no weapon level")
+	await _take(w)
+	_check(not w.weapon_reward_open and not get_tree().paused, "...and play resumes")
+	# A Vault Elite's chest: a pick of three event traits (titled VAULT ELITE), no weapon level
+	w.spawn_pickup("trait_chest", w.player.position + Vector2(4, 0), 1, "vault")
+	await _frames(3)
+	_check(w.hud.mode == "reward" and w.pending_rewards.size() == 1 and String(w.pending_rewards[0].get("title", "")) == "VAULT ELITE" and w.pending_rewards[0]["options"].size() >= 1, "a Vault Elite's chest is an event trait pick")
+	_check(w.pending_rewards[0]["options"].size() <= GameData.CHEST_CHOICES and w.weapon_reward_queue.is_empty(), "...up to %d cards, and no weapon level" % GameData.CHEST_CHOICES)
+	await _take(w)
+	_check(not w.weapon_reward_open and w.weapon_reward_queue.is_empty() and not get_tree().paused, "...and play resumes")
+	# A regular elite's chest: the weapon level pick
+	await _collect(w, "chest")
+	_check(w.weapon_reward_open and w.weapon_reward_text()[0] == Loc.t("WEAPON LEVEL!"), "an elite's chest opens the weapon level pick")
 	_check(w.offer.size() == 3 and w.offer.all(func(o): return o["kind"] == "weapon" and o["level"] == w.player.weapons[o["id"]].level + 1), "...one level card per held weapon")
 	_check(not w.use_banish_check(w.offer[0])[0], "weapon levels can't be banished")
 	var lvl_id: String = w.offer[0]["id"]
 	await _take(w)
 	_check(w.player.weapons[lvl_id].level == pre[lvl_id] + 1 and w.weapon_rewards_taken == 1 and w.weapon_reward_queue.is_empty(), "one weapon gains exactly one level")
-	# Stronghold (Camp Chest) and Event Chest each add one level, once
-	await _collect(w, "camp_chest")
-	_check(w.hud.mode == "reward" and w.weapon_reward_queue.size() == 1, "a Camp Chest shows its camp trait, the weapon level waits")
-	await _take(w)
-	_check(w.weapon_reward_open, "...then the weapon level pick")
-	await _take(w)
-	_check(w.weapon_rewards_taken == 2 and w.weapon_reward_queue.is_empty(), "a Camp Chest gave one weapon level")
-	await _collect(w, "event_chest")
-	_check(w.hud.mode == "reward" and w.weapon_reward_queue.size() == 1, "an Event Chest shows its event trait, the weapon level waits")
-	await _take(w)
-	_check(w.weapon_reward_open, "...then the weapon level pick")
-	await _take(w)
-	_check(w.weapon_rewards_taken == 3 and w.weapon_reward_queue.is_empty(), "an Event Chest gave one weapon level")
 	# Queued behind an open level-up
 	w.request_level_up()
 	_check(w.hud.mode == "level" and w.pending_levelups == 1, "a level-up is open")

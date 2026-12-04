@@ -63,9 +63,7 @@ func _draw() -> void:
 	unused.sort_custom(func(a, b): return a.global_position.distance_squared_to(ppos) < b.global_position.distance_squared_to(ppos))
 	for s in unused.slice(0, GameData.SHRINE_ARROWS):
 		_item_arrow(s, to_screen, view, center, half, font, pulse, true)
-	# The Vault Elite: worth chasing, so it is always pointed at while it lives (feedback 58h)
-	if world.vault_elite != null and is_instance_valid(world.vault_elite):
-		_item_arrow(world.vault_elite, to_screen, view, center, half, font, pulse, false)
+	# (The Vault Elite gets no edge arrow, only a spawn popup and a minimap marker: feedback 74.)
 	for p in world.pickups:
 		if p.kind == "xp" or p.kind == "crystal":
 			continue  # never pointed at (and there can be thousands of gems)
