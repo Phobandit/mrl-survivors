@@ -73,7 +73,7 @@ func fire() -> bool:
 		if has("charge"):  # the bash surges forward without moving you: it reaches further
 			r += CHARGE_DIST
 		_bash(r, TAU if has("wall") else _arc() * 2.0, dmg() * (1.5 if has("charge") else 1.0), _stun_time(), false)
-	if has("rebound"):
+	if has("static"):
 		rebounds.append(0.4)
 	if has("shockwave"):
 		for a in [-0.4, 0.0, 0.4]:
@@ -105,14 +105,19 @@ func _bash(r: float, arc: float, damage: float, stun: float, quake: bool) -> voi
 			battery = minf(BATTERY_MAX, battery + 1.0)
 		if not e.dead:
 			_stun(e, stun)
-			if has("riot"):
-				e.apply_slow(0.5, 2.5)
+			if has("coldsnap"):
+				e.apply_weaken(0.3, 4.0)  # Dead Weight
 			if has("ev_stunlock"):  # the stun spreads to whatever is pressed against it
 				for o in world.query_enemies(e.position, e.radius + 40.0):
 					if o != e and not o.dead and not o.is_prop and o.position.distance_to(e.position) <= e.radius + o.radius + 18.0:
 						_stun(o, maxf(0.5, stun * 0.6))
 	if has("second_wind") and struck > 0:
 		player.heal(minf(3.0, 0.5 * struck))
+
+
+## Dead Weight: weakened enemies take 25% more damage from the shield (the damage-taken pool).
+func damage_taken_bonus(e) -> float:
+	return 0.25 if has("coldsnap") and e.is_weakened() else 0.0
 
 
 func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
@@ -123,9 +128,10 @@ func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
 
 func _stun(e, t: float) -> void:
 	e.apply_stun(t)
-	var vuln := (0.25 if has("concuss") else 0.0) + (0.5 if has("ev_stunlock") else 0.0)
-	if vuln > 0.0:
-		e.apply_vuln(vuln, t)
+	if has("concuss"):
+		e.apply_vuln(0.25, t, "concuss")
+	if has("ev_stunlock"):
+		e.apply_vuln(0.5, t, "stunlock")
 
 
 func _tick(delta: float) -> void:
@@ -149,6 +155,10 @@ func _tick(delta: float) -> void:
 			world.spawn_effect("ring", player.position, RIM, r, 0.25)
 			Sfx.play("bash", -4.0, 1.3)
 			aoe(player.position, r, dmg() * 0.5, 220.0)
+			if has("static"):  # Stun Pulse: the pulse stuns
+				for e in world.query_enemies(player.position, r):
+					if not e.dead and not e.is_prop and e.position.distance_to(player.position) <= r + e.radius:
+						_stun(e, 0.6)
 	if has("intimidate"):
 		intimidate_t -= delta
 		if intimidate_t <= 0.0:

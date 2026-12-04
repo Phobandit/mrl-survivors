@@ -300,7 +300,7 @@ func _process(delta: float) -> void:
 
 
 func _update_event_box() -> void:
-	var s = world.events.live_site() if world.events != null else null
+	var s = world.events.active_site() if world.events != null else null
 	event_box.visible = s != null and s.state == "active" and not boss_box.visible
 	if not event_box.visible:
 		return
@@ -662,6 +662,16 @@ var modal_opened_ms := 0
 
 
 func _input(event: InputEvent) -> void:
+	# Typing in a text box (the F5 feedback note, a name field) must keep its spaces.
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus is LineEdit or focus is TextEdit:
+		return
+	# Space never picks a card (feedback item 49): it's the dodge key, so a dodge pressed around
+	# a level-up could choose an upgrade. Click a card, or use 1-9 / Enter / the controller's A.
+	if modal != null and (mode == "level" or mode == "trait" or mode == "reward") \
+			and event is InputEventKey and (event.keycode == KEY_SPACE or event.physical_keycode == KEY_SPACE):
+		get_viewport().set_input_as_handled()
+		return
 	if modal == null or Time.get_ticks_msec() - modal_opened_ms > CONFIRM_GRACE_MS:
 		return
 	if event.is_action("ui_accept") or event.is_action("dodge"):
@@ -699,7 +709,7 @@ func _close_modal() -> void:
 
 
 ## quiet = redrawn after a Reroll or Banish (no level-up sound, no confirm grace reset).
-## trait_source = this is a Weapon Trait pick: "level" (a TRAIT_MILESTONES level) or "chest" (a
+## trait_source = this is a Weapon Trait pick: "chest" (a
 ## Trait Chest); "" for a normal level-up.
 func show_level_up(options: Array, quiet: bool = false, trait_source: String = "") -> void:
 	var from_trait := mode == "trait"  # coming back from the trait screen isn't a new level
@@ -709,16 +719,29 @@ func show_level_up(options: Array, quiet: bool = false, trait_source: String = "
 	if not from_trait and not quiet:
 		Sfx.play("level_up")
 	mode = "level"
-	if level_source == "weapon":  # a Test Lab weapon reward (new weapon or weapon level)
+	if level_source == "weapon":  # a weapon reward (new weapon or weapon level)
 		var wt: Array = world.weapon_reward_text()
 		v.add_child(UI.label(wt[0], 40, Color("6fa8ff"), HORIZONTAL_ALIGNMENT_CENTER, 4))
 		v.add_child(UI.label(wt[1], 17, Color(0.9, 0.92, 0.98), HORIZONTAL_ALIGNMENT_CENTER))
 	elif level_source != "":
 		v.add_child(UI.label("WEAPON TRAIT!", 40, GameData.TRAIT_CHEST_COLOR, HORIZONTAL_ALIGNMENT_CENTER, 4))
-		var why := Loc.t("Level %d: pick a weapon to get its next trait.") % world.player.level if level_source == "level" else Loc.t("Trait Chest: pick a weapon to get its next trait.")
-		v.add_child(UI.label(why, 17, Color(0.9, 0.92, 0.98), HORIZONTAL_ALIGNMENT_CENTER))
+		v.add_child(UI.label(Loc.t("Trait Chest: pick a weapon to get its next trait."), 17, Color(0.9, 0.92, 0.98), HORIZONTAL_ALIGNMENT_CENTER))
 	else:
 		v.add_child(UI.label("LEVEL UP!", 40, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 4))
+	var all_banished: bool = not options.is_empty() and options.all(func(o): return o.get("banished", false))
+	if options.is_empty() or all_banished:  # every card was banished: nothing to take, just move on
+		for i in options.size():  # the crossed-out cards stay on screen
+			v.add_child(_banished_card(options[i], i, options))
+		v.add_child(UI.label(Loc.t("Every card was banished."), 17, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+		var cont := UI.button("Continue", 20, Color("3a6fd8"))
+		cont.custom_minimum_size.x = 320
+		cont.pressed.connect(world.skip_empty_offer)
+		v.add_child(cont)
+		var rbar := _consumable_bar("level")
+		if rbar != null:
+			v.add_child(rbar)
+		cont.call_deferred("grab_focus")
+		return
 	var hint := Loc.t("Choose an upgrade   (keys 1-%d)") % options.size()
 	if world.consumable_left("banish") > 0:
 		hint += Loc.t("      Shift+N: Banish")
@@ -727,6 +750,9 @@ func show_level_up(options: Array, quiet: bool = false, trait_source: String = "
 	v.add_child(UI.label(hint, 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var first: Button = null
 	for i in options.size():
+		if options[i].get("banished", false):
+			v.add_child(_banished_card(options[i], i, options))
+			continue
 		var b := _option_button(options[i], i, options)
 		var tools := _card_tools(options[i], i)
 		if tools == null:
@@ -752,7 +778,7 @@ func show_level_up(options: Array, quiet: bool = false, trait_source: String = "
 var card_banish: Array = []  # index -> Callable (or null when disabled), for Shift+N
 var card_echo: Array = []    # index -> Callable (or null), for Ctrl+N
 var reroll_action = null     # Callable, or null when Reroll can't be used
-var level_source := ""       # the level-up menu on screen is a Weapon Trait pick: "level" or "chest"
+var level_source := ""       # the level-up menu on screen is a Weapon Trait pick ("chest")
 
 
 func _consumable_button(id: String, text: String, ok_reason: Array, action: Callable, size: Vector2) -> Button:
@@ -859,6 +885,38 @@ func _option_button(o: Dictionary, index: int, all_options: Array) -> Button:
 	return b
 
 
+## A banished card: the same card, dimmed and not pickable, struck through with BANISHED! on it.
+## Its number key does nothing; Reroll still replaces it.
+func _banished_card(o: Dictionary, i: int, all_options: Array) -> Button:
+	var b := _option_button(o, i, all_options)
+	b.disabled = true
+	b.modulate = Color(1, 1, 1, 0.55)
+	option_actions[option_actions.size() - 1] = func(): pass
+	while card_banish.size() <= i:  # no Banish / Echo shortcuts on it
+		card_banish.append(null)
+		card_echo.append(null)
+	card_banish[i] = null
+	card_echo[i] = null
+	var strike := ColorRect.new()
+	strike.color = Color(0.9, 0.2, 0.2, 0.95)
+	strike.anchor_left = 0.0
+	strike.anchor_right = 1.0
+	strike.anchor_top = 0.5
+	strike.anchor_bottom = 0.5
+	strike.offset_left = 10
+	strike.offset_right = -10
+	strike.offset_top = -2
+	strike.offset_bottom = 2
+	strike.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(strike)
+	var stamp := UI.label(Loc.t("BANISHED!"), 34, Color(1.0, 0.3, 0.3), HORIZONTAL_ALIGNMENT_CENTER, 4)
+	stamp.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stamp.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	stamp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(stamp)
+	return b
+
+
 ## Buttons don't grow to fit their children, so grow the card whenever its content (wrapped
 ## description text) needs more height than the card's minimum. pad = top + bottom margins.
 func _fit_height(b: Button, inner: Control, pad: float) -> void:
@@ -876,7 +934,7 @@ func _describe_option(o: Dictionary) -> Array:
 			var lv: int = o["level"]
 			if lv == 1:
 				return [w["name"], "NEW MELEE WEAPON" if GameData.is_melee(o["id"]) else "NEW WEAPON", w["desc"], Color("3a6fd8")]
-			return [w["name"], Loc.t("LEVEL %d") % lv, GameData.describe_step(o["id"], GameData.step_for_level(o["id"], lv, GameData.weapon_rewards(world.mode))), Color("3a6fd8")]
+			return [w["name"], Loc.t("LEVEL %d") % lv, GameData.describe_step(o["id"], GameData.step_for_level(o["id"], lv)), Color("3a6fd8")]
 		"trait":
 			var tw: Dictionary = GameData.WEAPONS[o["id"]]
 			var choices: Array = GameData.tier_choices(o["id"], o["tier"])
@@ -918,10 +976,9 @@ func show_trait_choice(o: Dictionary, all_options: Array) -> void:
 		for t in weapon_node.traits:
 			owned.append(GameData.find_trait(wid, t)["name"])
 		v.add_child(UI.label(Loc.t("Current traits:  %s") % ", ".join(owned), 14, Color("9fe8a0"), HORIZONTAL_ALIGNMENT_CENTER))
-	if GameData.weapon_rewards(world.mode):  # Test Lab: every trait of the tier also carries stats
-		var pk: Dictionary = GameData.tier_package(wid, tier)
-		if not pk.is_empty():
-			v.add_child(UI.label(Loc.t("Any trait of this tier also gives the %s:  %s") % [w["name"], GameData.describe_step(wid, pk)], 15, Color("8fd3ff"), HORIZONTAL_ALIGNMENT_CENTER))
+	var pk: Dictionary = GameData.tier_package(wid, tier)  # every trait of the tier also carries stats
+	if not pk.is_empty():
+		v.add_child(UI.label(Loc.t("Any trait of this tier also gives the %s:  %s") % [w["name"], GameData.describe_step(wid, pk)], 15, Color("8fd3ff"), HORIZONTAL_ALIGNMENT_CENTER))
 	var row := UI.hbox(18)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
@@ -964,7 +1021,8 @@ func show_trait_choice(o: Dictionary, all_options: Array) -> void:
 	first.call_deferred("grab_focus")
 
 
-## Event Chest: shows the event trait it holds (for one of your guns), then claims it.
+## Event / Camp Chest: shows up to GameData.CHEST_CHOICES traits (each for one of your guns); the
+## player picks one (click, or keys 1-3). Banish works per card (camp traits only), Reroll deals new cards.
 func show_event_reward(r: Dictionary, quiet: bool = false) -> void:
 	var v := _open_modal(0.6)
 	mode = "reward"
@@ -972,68 +1030,82 @@ func show_event_reward(r: Dictionary, quiet: bool = false) -> void:
 		Sfx.play("level_up")
 	var camp: bool = r.get("kind", "event") == "camp"  # a Camp Chest (Test Lab): camp traits
 	var col: Color = GameData.CAMP_TRAIT_COLOR if camp else GameData.EVENT_TRAIT_COLOR
-	var wid: String = r["weapon"]
-	var t: Dictionary = r["trait"]
+	var opts: Array = r["options"]
 	v.add_child(UI.label("CAMP CHEST" if camp else "EVENT CHEST", 40, col, HORIZONTAL_ALIGNMENT_CENTER, 4))
-	v.add_child(UI.label((Loc.t("A new camp trait for your %s") if camp else Loc.t("A new event trait for your %s")) % GameData.WEAPONS[wid]["name"], 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", UI.style(col.darkened(0.8), col, 12, 2, 18.0))
-	card.custom_minimum_size.x = 520
-	v.add_child(card)
-	var row := UI.hbox(18)
-	card.add_child(row)
-	var icon := WeaponIcon.new()
-	icon.weapon_id = wid
-	icon.custom_minimum_size = Vector2(84, 84)
-	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(icon)
-	var text := UI.vbox(6)
-	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(text)
-	text.add_child(UI.label(t["name"], 28, col.lightened(0.3), HORIZONTAL_ALIGNMENT_LEFT, 3))
-	var desc := UI.wrap_label(t["desc"], 17, Color(0.9, 0.92, 0.98))
-	desc.custom_minimum_size.x = 360
-	text.add_child(desc)
-	var w = world.player.weapons.get(wid)
-	var have: Array = [] if w == null else (w.camp_traits if camp else w.event_traits)
-	if not have.is_empty():
-		var owned: PackedStringArray = []
-		for id in have:
-			owned.append((GameData.find_camp_trait(wid, id) if camp else GameData.find_event_trait(wid, id))["name"])
-		v.add_child(UI.label((Loc.t("%s camp traits so far:  %s") if camp else Loc.t("%s event traits so far:  %s")) % [GameData.WEAPONS[wid]["name"], ", ".join(owned)], 14, Color("9fe8a0"), HORIZONTAL_ALIGNMENT_CENTER))
-	var claim := UI.button("Claim", 20, col.darkened(0.25))
-	claim.custom_minimum_size = Vector2(260, 46)
-	claim.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var action := func():
-		if mode != "reward":
-			return
-		_close_modal()
-		Sfx.play("trait")
-		world.claim_event_reward()
-	claim.pressed.connect(action)
-	option_actions.append(action)
-	v.add_child(claim)
-	# Consumables: Reroll and Banish roll a different event trait; Echo can't apply here.
-	var bar := _consumable_bar("reward")
-	if bar != null:
-		var tools := UI.hbox(10)
-		tools.alignment = BoxContainer.ALIGNMENT_CENTER
-		card_banish.append(null)
-		card_echo.append(null)
+	v.add_child(UI.label((Loc.t("Choose a camp trait  (keys 1-%d)") if camp else Loc.t("Choose an event trait  (keys 1-%d)")) % opts.size(), 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	var first: Button = null
+	for i in opts.size():
+		var o: Dictionary = opts[i]
+		var wid: String = o["weapon"]
+		var t: Dictionary = o["trait"]
+		var line := UI.hbox(10)
+		line.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_child(line)
+		var b := UI.button("", 18, col.darkened(0.45))
+		b.custom_minimum_size = Vector2(540, 96)
+		var inner := UI.hbox(14)
+		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		inner.offset_left = 14
+		inner.offset_right = -14
+		inner.offset_top = 8
+		inner.offset_bottom = -8
+		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(inner)
+		var icon := WeaponIcon.new()
+		icon.weapon_id = wid
+		icon.custom_minimum_size = Vector2(64, 64)
+		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inner.add_child(icon)
+		var text := UI.vbox(2)
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		text.alignment = BoxContainer.ALIGNMENT_CENTER
+		text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inner.add_child(text)
+		var head := UI.hbox()
+		head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		text.add_child(head)
+		var title := UI.label("%d.  %s" % [i + 1, t["name"]], 21, col.lightened(0.3))
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(title)
+		head.add_child(UI.label(GameData.WEAPONS[wid]["name"], 14, UI.MUTED))
+		var desc := UI.wrap_label(t["desc"], 15, Color(0.88, 0.9, 0.97))
+		desc.custom_minimum_size.x = 400
+		text.add_child(desc)
+		_fit_height(b, inner, 16.0)
+		var action := func():
+			if mode != "reward":
+				return
+			_close_modal()
+			Sfx.play("trait")
+			world.claim_event_reward(i)
+		b.pressed.connect(action)
+		option_actions.append(action)
+		line.add_child(b)
+		if first == null:
+			first = b
+		# Banish this card (camp traits only; the tooltip says why it is off for event traits)
+		while card_banish.size() <= i:
+			card_banish.append(null)
+			card_echo.append(null)
 		if world.consumable_left("banish") > 0:
-			var check: Array = world.reward_banish_check()
+			var check: Array = world.reward_banish_check(i)
 			var bact := func():
 				if mode == "reward":
-					world.banish_reward()
-			tools.add_child(_consumable_button("banish", Loc.t("Banish x%d   (Shift+1)") % world.consumable_left("banish"), check, bact, Vector2(190, 40)))
-			card_banish[0] = bact if check[0] else null
+					world.banish_reward(i)
+			line.add_child(_consumable_button("banish", Loc.t("Banish x%d") % world.consumable_left("banish"), [check[0], Loc.t("%s  (Shift+%d)") % [check[1], i + 1]], bact, Vector2(118, 40)))
+			card_banish[i] = bact if check[0] else null
+	# Consumables: Reroll deals new cards; Echo can't apply here.
+	var bar := _consumable_bar("reward")
+	if bar != null:
 		if world.consumable_left("echo") > 0:
-			tools.add_child(_consumable_button("echo", Loc.t("Echo x%d   (Ctrl+1)") % world.consumable_left("echo"), [false, Loc.t("Camp traits are one-time unlocks: they can't be applied twice.") if camp else Loc.t("Event traits are one-time unlocks: they can't be applied twice.")], func(): pass, Vector2(190, 40)))
-		if tools.get_child_count() > 0:
+			var tools := UI.hbox(10)
+			tools.alignment = BoxContainer.ALIGNMENT_CENTER
+			tools.add_child(_consumable_button("echo", Loc.t("Echo x%d") % world.consumable_left("echo"), [false, Loc.t("Camp traits are one-time unlocks: they can't be applied twice.") if camp else Loc.t("Event traits are one-time unlocks: they can't be applied twice.")], func(): pass, Vector2(190, 40)))
 			bar.add_child(tools)
 			bar.move_child(tools, 0)
 		v.add_child(bar)
-	claim.call_deferred("grab_focus")
+	first.call_deferred("grab_focus")
 
 
 func show_pause() -> void:
@@ -1043,15 +1115,14 @@ func show_pause() -> void:
 	v.add_child(UI.label("PAUSED", 40, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 4))
 	v.add_child(UI.label(Loc.t("Time %s    Kills %d    Level %d") % [UI.fmt_time(world.time), world.kills, world.player.level], 17, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	v.add_child(UI.label(Loc.t("Crystals if you leave now: %d") % world.compute_reward(false), 17, Color("ff8ee6"), HORIZONTAL_ALIGNMENT_CENTER))
-	v.add_child(_stats_grid(world.player))
-	var gear := GameData.describe_mods(Meta.get_equipment_mods())  # already included in the stats above
-	var gear_label := UI.wrap_label(Loc.t("Equipment (included above):  %s") % (gear if gear != "" else Loc.t("none worn")), 13, Color("9fe8a0"), HORIZONTAL_ALIGNMENT_CENTER)
-	gear_label.custom_minimum_size.x = 620
-	v.add_child(gear_label)
 	var resume := UI.button("Resume", 20, Color("3a6fd8"))
 	resume.custom_minimum_size.x = 320
 	resume.pressed.connect(_resume)
 	v.add_child(resume)
+	var stats_btn := UI.button("Stats and traits", 18, Color("555c78"))
+	stats_btn.custom_minimum_size.x = 320
+	stats_btn.pressed.connect(show_pause_stats)
+	v.add_child(stats_btn)
 	v.add_child(UI.volume_row())
 	var leave := UI.button("Abandon Run (keep crystals)", 18, Color("a04040"))
 	leave.pressed.connect(func():
@@ -1059,6 +1130,52 @@ func show_pause() -> void:
 		world.abandon_run())
 	v.add_child(leave)
 	resume.call_deferred("grab_focus")
+
+
+## The pause menu's second page (feedback 2026-12-03): character stats, worn equipment and the
+## weapon traits taken. Back (or Esc) returns to the pause menu.
+func show_pause_stats() -> void:
+	var v := _open_modal(0.6)
+	mode = "pause_stats"
+	get_tree().paused = true
+	v.add_child(UI.label("STATS", 32, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 3))
+	v.add_child(_stats_grid(world.player))
+	var gear := GameData.describe_mods(Meta.get_equipment_mods())  # already included in the stats above
+	var gear_label := UI.wrap_label(Loc.t("Equipment (included above):  %s") % (gear if gear != "" else Loc.t("none worn")), 13, Color("9fe8a0"), HORIZONTAL_ALIGNMENT_CENTER)
+	gear_label.custom_minimum_size.x = 620
+	v.add_child(gear_label)
+	v.add_child(_weapon_traits_list(world.player))
+	var back := UI.button("Back", 20, Color("3a6fd8"))
+	back.custom_minimum_size.x = 320
+	back.pressed.connect(show_pause)
+	v.add_child(back)
+	back.call_deferred("grab_focus")
+
+
+## The pause menu's "Weapon traits" block: per weapon you carry, every trait taken this run
+## (level-up tier traits, then event and camp traits). Scrolls when it gets long.
+func _weapon_traits_list(p) -> Control:
+	var box := UI.vbox(2)
+	box.custom_minimum_size.x = 620
+	box.add_child(UI.label(Loc.t("Weapon traits"), 15, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+	for wid in p.weapons:
+		var w = p.weapons[wid]
+		var names: PackedStringArray = []
+		for t in w.traits:
+			names.append(GameData.find_trait(wid, t)["name"])
+		for t in w.event_traits:
+			names.append(GameData.find_event_trait(wid, t)["name"])
+		for t in w.camp_traits:
+			names.append(GameData.find_camp_trait(wid, t)["name"])
+		var line := Loc.t("%s (level %d):  %s") % [GameData.WEAPONS[wid]["name"], w.level, ", ".join(names) if not names.is_empty() else Loc.t("none yet")]
+		var l := UI.wrap_label(line, 13, WeaponIcon.color_of(wid).lightened(0.35), HORIZONTAL_ALIGNMENT_CENTER)
+		l.custom_minimum_size.x = 600
+		box.add_child(l)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(640, 96)
+	scroll.add_child(box)
+	return scroll
 
 
 ## Current character stats (everything from rank, relics, equipment and traits combined).
@@ -1080,7 +1197,7 @@ func _stats_grid(p) -> GridContainer:
 		["Damage reduction", "%d%%" % roundi(s["damage_reduction"] * 100.0)],
 		["Dodge cooldown", "%.2fs" % s["dodge_cd"]],
 		["Dodge distance", "%d" % roundi(s["dodge_dist"])],
-		["Stun duration", "%d%%" % roundi(s["stun"] * 100.0)],
+		["Status duration", "%d%%" % roundi(s["status_dur"] * 100.0)],
 		["Power-up duration", "%d%%" % roundi(s["powerup"] * 100.0)],
 	]
 	if p.weapons.values().any(func(w): return w.is_projectile()):  # ring stats (projectile weapons)
@@ -1125,6 +1242,10 @@ func show_end(victory: bool, reward: int) -> void:
 		for sid in GameData.STAGE_ORDER:
 			if GameData.STAGES[sid]["unlock"] == world.stage_id:
 				v.add_child(UI.label(Loc.t("New stage unlocked: %s!") % GameData.STAGES[sid]["name"], 22, GameData.STAGES[sid]["accent"], HORIZONTAL_ALIGNMENT_CENTER, 4))
+	for u in Meta.last_unlocks:  # a hero trait earned by a challenge this run
+		for t in GameData.HERO_TRAITS.get(u["hero"], []):
+			if t["id"] == u["trait"]:
+				v.add_child(UI.label(Loc.t("Hero trait unlocked: %s!") % t["name"], 22, Color("b98cf0"), HORIZONTAL_ALIGNMENT_CENTER, 4))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 40)
@@ -1173,6 +1294,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			show_pause()
 		elif mode == "pause":
 			_resume()
+		elif mode == "pause_stats":
+			show_pause()
 		elif mode == "trait":
 			trait_back.call()
 		get_viewport().set_input_as_handled()

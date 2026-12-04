@@ -1,6 +1,6 @@
 extends Node2D
 ## Base class for auto-firing weapons. A weapon is a child of the player.
-## Stats come from GameData.weapon_stats(id, level); traits are chosen every 3rd level.
+## Stats come from GameData.weapon_stats(id, level, trait tiers taken); traits come from Weapon Trait picks.
 ## Subclasses override fire() (return false when there was nothing to shoot), or
 ## _tick(delta) for always-on behavior, and the hooks below to implement traits.
 ## While a weapon's code runs, World.dmg_source names it, so every hit it causes (including
@@ -38,14 +38,8 @@ func setup(p, w, weapon_id: String) -> void:
 	_refresh_stats()
 
 
-## Test Lab ("weapon_rewards"): lab steps and a lower level cap, and each trait tier taken also
-## grants its stat package. Standard mode: the usual 9 steps.
-func lab() -> bool:
-	return GameData.weapon_rewards(world.mode)
-
-
 func _refresh_stats() -> void:
-	stats = GameData.weapon_stats(id, level, lab(), traits.size())
+	stats = GameData.weapon_stats(id, level, traits.size())  # each trait tier taken adds its stat package
 
 
 func data() -> Dictionary:
@@ -53,11 +47,14 @@ func data() -> Dictionary:
 
 
 func max_level() -> int:
-	return GameData.weapon_max_level(lab())
+	return GameData.WEAPON_MAX_LEVEL
 
 
 func has(trait_id: String) -> bool:
-	return trait_id in traits or trait_id in event_traits or trait_id in camp_traits
+	if trait_id in traits or trait_id in event_traits or trait_id in camp_traits:
+		return true
+	# A hero's weapon trait (GameData.HERO_TRAITS) works only on that hero's starter weapon
+	return trait_id in player.hero_traits and id == String(player.hero.get("weapon", ""))
 
 
 func dmg() -> float:
@@ -109,8 +106,7 @@ func add_trait(trait_id: String) -> void:
 		traits.append(trait_id)
 		if GameData.find_trait(id, trait_id).get("priority", false):
 			priority = true
-		if lab():
-			_refresh_stats()  # the tier's stat package
+		_refresh_stats()  # the tier's stat package
 
 
 func add_event_trait(trait_id: String) -> void:
@@ -153,6 +149,49 @@ func _physics_process(delta: float) -> void:
 
 func fire() -> bool:
 	return true
+
+
+## Trigger vocabulary (GameData.TRIGGERS): Enemy calls this when something this weapon caused
+## happens. A weapon script reacts by defining _on_<event>(e, arg), for example _on_crit(e, amount)
+## or _on_applied(e, status). Runs with this weapon as the damage source.
+func trigger(event: String, e, arg = null) -> void:
+	var m := "_on_" + event
+	if has_method(m):
+		call(m, e, arg)
+
+
+var _counts: Dictionary = {}
+var _timers: Dictionary = {}
+
+
+## True on every nth call with the same key (the 5th, 10th...): "every 5th hit" in one line.
+func every_n(key: String, n: int) -> bool:
+	var c: int = int(_counts.get(key, 0)) + 1
+	if c >= n:
+		_counts[key] = 0
+		return true
+	_counts[key] = c
+	return false
+
+
+## True once every `period` seconds when called each frame from _tick(delta): "every 6s".
+func every_seconds(key: String, period: float, delta: float) -> bool:
+	var t: float = float(_timers.get(key, period)) - delta
+	if t <= 0.0:
+		_timers[key] = t + period
+		return true
+	_timers[key] = t
+	return false
+
+
+## A damage multiplier that grows with a player stat: 1 + per_unit x (stat - base), at most `cap`.
+## Armor: scaled_by("armor", 0.02) is +2% per point. Projectile speed (guns only, 1.0 = normal):
+## scaled_by("proj_speed", 0.5, 1.0) is +50% for every +100% of speed. A weapon asks for it where its
+## trait applies the damage; melee weapons have no projectile speed and get 1.0 for it.
+func scaled_by(stat: String, per_unit: float, base: float = 0.0, cap: float = INF) -> float:
+	if stat == "proj_speed" and not is_projectile():
+		return 1.0
+	return minf(cap, maxf(0.0, 1.0 + per_unit * (float(player.stats[stat]) - base)))
 
 
 ## Per-frame trait logic (timers, bursts in progress). Runs with this weapon as damage source.
@@ -212,11 +251,12 @@ func dot_kind_of(trait_id: String) -> String:
 ## Ring affixes add burn / bleed damage and duration for projectile weapons.
 func afflict(e, dps: float, duration: float, trait_id: String) -> void:
 	var kind := dot_kind_of(trait_id)
-	dps *= float(player.stats[kind + "_damage"])
+	var kmult := float(player.stats[kind + "_damage"])
+	dps *= kmult
 	if is_projectile() and kind != "poison":
 		dps *= float(player.stats["proj_dot_damage"])
 		duration *= float(player.stats["proj_dot_duration"])
-	e.apply_dot(dps, duration, kind)
+	e.apply_dot(dps, duration, kind, kmult)
 
 
 # --- Ring affixes and uniques (projectile weapons only) -------------------------------------
@@ -224,9 +264,15 @@ func afflict(e, dps: float, duration: float, trait_id: String) -> void:
 var shots_fired := 0  # Seeker Rounds: every Nth projectile homes
 
 
-## Called by Enemy.take_damage after a crit this weapon caused. Searing Rounds (ring unique):
-## the target burns for a share of the hit. Burn ticks never crit, so this can't loop.
-func on_crit(e, amount: float) -> void:
+## Extra critical hit chance this weapon adds to its own hits (Enemy.take_damage adds it to the
+## player's). A trait overrides it, for example Flashpoint.
+func crit_chance_bonus() -> float:
+	return 0.0
+
+
+## Crit trigger (see trigger). Searing Rounds (ring unique): the target burns for a share of the
+## hit. Burn ticks never crit, so this can't loop.
+func _on_crit(e, amount: float) -> void:
 	if not is_projectile() or not player.stats["u_crit_burn"] or e.is_prop or e.dead:
 		return
 	var u: Dictionary = GameData.EQUIPMENT_UNIQUES["searing_crits"]
@@ -289,7 +335,7 @@ var chains := 0
 func spread_dot(e, col: Color, strength: float = 1.0) -> void:
 	if e.dead or e.is_prop:
 		return
-	e.dot_spread = {"weapon": self, "color": col, "strength": strength}
+	e.set_dot_spread(e.last_dot_kind, {"weapon": self, "color": col, "strength": strength})
 
 
 # --- Hooks for traits ---------------------------------------------------------------
@@ -386,6 +432,12 @@ const CAMP_FIRE := Color("ff7a2e")
 var siege_zones: Array = []
 
 
+## Extra "takes more damage" this weapon adds to the damage-taken pool for a hit on e, for a state
+## its traits wait for (Shocked, Chilled...). 0.0 unless a weapon overrides it; the pool caps the sum.
+func damage_taken_bonus(_e) -> float:
+	return 0.0
+
+
 ## Damage multiplier for a hit this weapon is about to deal to e (before crits).
 func camp_hit_mult(e) -> float:
 	if camp_traits.is_empty() or e.is_prop:
@@ -442,8 +494,8 @@ func _camp_on_hit(e) -> void:
 			rec = [0, world.time]
 		rec[0] = int(rec[0]) + 1
 		if int(rec[0]) >= 4:
-			e.apply_slow(0.3, 2.0)
-			e.apply_weaken(0.25, 2.0)
+			e.apply_slow(0.4, 2.0)
+			e.apply_chill(30.0)
 			rec = [0, world.time]
 			cp["suppressed"] = int(cp.get("suppressed", 0)) + 1
 		e.set_meta("cp_sup", rec)
@@ -481,5 +533,5 @@ func _powder_keg(pos: Vector2) -> void:
 	cp["kegs"] = int(cp.get("kegs", 0)) + 1
 	for o in world.query_enemies(pos, r):
 		if not o.dead and not o.is_prop and o.position.distance_to(pos) <= r + o.radius:
-			o.apply_dot(dmg() * 0.3, 3.0, "burn")
+			o.apply_dot(dmg() * 0.3, 3.0, "poison")
 			deal(o, dmg() * 2.5, (o.position - pos).normalized() * 160.0)

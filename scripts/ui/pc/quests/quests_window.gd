@@ -3,6 +3,7 @@ extends "res://scripts/ui/pc/pc_window.gd"
 ## Daily, Weekly and Challenges. PLACEHOLDER: no quests exist yet, so each tab shows its
 ## activity track (empty, with its reward chests) and a "Coming Soon!" card instead of a list.
 ## When quests are designed, fill TABS' lists and replace _coming_soon() with the quest rows.
+## The Challenges tab already lists the hero challenges (GameData.HERO_CHALLENGES), each of which unlocks a hero trait.
 
 const PS = preload("res://scripts/ui/pc/parlor/parlor_style.gd")
 const SIZE := Vector2(940, 500)
@@ -94,7 +95,7 @@ func show_tab(id: String) -> void:
 	var t: Dictionary = TABS.filter(func(x): return x["id"] == id)[0]
 	page.add_child(PS.header(t["title"], t["desc"], false))
 	page.add_child(_track(t))
-	page.add_child(_coming_soon(t))
+	page.add_child(_challenge_list() if id == "challenges" else _coming_soon(t))
 
 
 ## The activity track: points from finished quests fill it and open its chests (all empty
@@ -135,6 +136,53 @@ func _track(t: Dictionary) -> PanelContainer:
 		var pts := UI.label(str(roundi(100.0 * (i + 1) / n)), 11, PS.FAINT, HORIZONTAL_ALIGNMENT_RIGHT)
 		cell.add_child(pts)
 	return p
+
+
+## The Challenges tab: one row per hero challenge (GameData.HERO_CHALLENGES), each unlocking a hero
+## trait. Progress is the lifetime counter on that hero (Meta.challenge_progress).
+func _challenge_list() -> Control:
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var list := UI.vbox(8)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	for cid in GameData.HERO_CHALLENGES:
+		var c: Dictionary = GameData.HERO_CHALLENGES[cid]
+		var trait_def: Dictionary = {}
+		for th in GameData.HERO_TRAITS.get(c["hero"], []):
+			if th["challenge"] == cid:
+				trait_def = th
+		var done: bool = not trait_def.is_empty() and Meta.hero_trait_unlocked(c["hero"], trait_def["id"])
+		var pr: Array = Meta.challenge_progress(cid)
+		var card := PS.panel(PS.CARD, GOLD if done else PS.BORDER, 12, 12.0)
+		list.add_child(card)
+		var row := UI.hbox(14)
+		card.add_child(row)
+		var left := UI.vbox(3)
+		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(left)
+		left.add_child(UI.label(c["title"], 15, PS.TEXT))
+		if not trait_def.is_empty():
+			left.add_child(UI.label(Loc.t("Unlocks %s (%s)") % [trait_def["name"], Loc.t(String(trait_def["slot"]).capitalize())], 12, GOLD if done else PS.MUTED))
+			var d := UI.wrap_label(trait_def["desc"], 12, PS.FAINT)
+			d.custom_minimum_size.x = 420
+			left.add_child(d)
+		var right := UI.vbox(4)
+		right.custom_minimum_size.x = 200
+		right.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_child(right)
+		var bar := ProgressBar.new()
+		bar.max_value = pr[1]
+		bar.value = pr[0]
+		bar.show_percentage = false
+		bar.custom_minimum_size.y = 10
+		bar.add_theme_stylebox_override("background", PS.box(Color("191433"), Color(0, 0, 0, 0), 5))
+		bar.add_theme_stylebox_override("fill", PS.box(GOLD if done else PS.ACCENT, Color(0, 0, 0, 0), 5))
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		right.add_child(bar)
+		right.add_child(UI.label(Loc.t("UNLOCKED") if done else "%d / %d" % [pr[0], pr[1]], 12, GOLD if done else PS.MUTED, HORIZONTAL_ALIGNMENT_RIGHT))
+	return scroll
 
 
 func _coming_soon(t: Dictionary) -> PanelContainer:

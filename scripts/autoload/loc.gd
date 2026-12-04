@@ -20,7 +20,7 @@ const TEXT_KEYS := ["name", "desc", "title", "prefix", "suffix", "source", "plur
 # GameData tables to translate (dictionaries walked recursively for TEXT_KEYS)
 const TABLES := ["CURRENCIES", "BANNERS", "STARLIGHT", "HEROES", "EQUIPMENT_AFFIXES", "EQUIPMENT_UNIQUES",
 	"RELICS", "WEAPONS", "CONSUMABLES", "EVENTS", "EVENT_TRAITS", "GENERIC_TRAITS",
-	"PROPS", "POWERUPS", "BOSSES", "STAGES", "CAMPS", "WARCHIEFS", "CAMP_TRAITS"]
+	"PROPS", "POWERUPS", "BOSSES", "STAGES", "CAMPS", "WARCHIEFS", "CAMP_TRAITS", "HERO_TRAITS", "HERO_CHALLENGES"]
 # GameData dictionaries / arrays whose every String value is text
 const PLAIN_TABLES := ["EQUIP_SLOT_NAMES", "EQUIP_SLOT_NOUNS", "BANNER_TIER_NAMES", "GENERIC_TIER_NAMES",
 	"TOY_TIER_NAMES", "TOY_TIER_PLURALS"]
@@ -56,8 +56,12 @@ func _add_cjk_font() -> void:
 	base.fallbacks = fallbacks
 
 
-## Translates a piece of text (English in, current language out).
+## Translates a piece of text (English in, current language out). Line endings are normalized first:
+## a multi-line string literal in a CRLF checkout of a .gd file (git autocrlf on Windows) holds CR LF,
+## but the translation keys use LF only.
 func t(text: String) -> String:
+	if text.contains("\r"):
+		text = text.replace("\r\n", "\n")
 	return String(TranslationServer.translate(text))
 
 

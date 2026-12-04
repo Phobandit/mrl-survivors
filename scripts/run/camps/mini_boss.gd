@@ -75,7 +75,7 @@ func _physics_process(delta: float) -> void:
 			var goal: Vector2 = world.camps.steer(position, ppos) if world.camps != null else ppos
 			_step((goal - position).normalized() * speed * (1.25 if enraged else 1.0) * move_mult() * delta)
 			attack_cd -= delta
-			if attack_cd <= 0.0 and to_p.length() < 560.0 and stun_t <= 0.0:
+			if attack_cd <= 0.0 and to_p.length() < 560.0 and stun_t <= 0.0 and frozen_t <= 0.0:
 				_start_attack(to_p)
 		"slam", "volley":
 			state_t -= delta
@@ -150,7 +150,7 @@ func _back_to_chase() -> void:
 
 
 func can_touch() -> bool:
-	return stun_t <= 0.0
+	return stun_t <= 0.0 and frozen_t <= 0.0
 
 
 func _draw() -> void:

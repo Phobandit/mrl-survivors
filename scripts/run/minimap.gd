@@ -155,8 +155,8 @@ func _draw() -> void:
 		else:
 			_pip(_clamp_edge(p), col, 3.0)
 	# The map event
-	var site = world.events.live_site() if world.events != null else null
-	if site != null:
+	var event_sites: Array = world.events.live_sites() if world.events != null else []
+	for site in event_sites:
 		var p := to_map(site.global_position)
 		if _inside(p):
 			draw_circle(p, maxf(6.0, site.radius * map_scale), Color(site.color, 0.25))
@@ -177,7 +177,23 @@ func _draw() -> void:
 			draw_rect(Rect2(p - Vector2(2.5, 2.5), Vector2(5, 5)), col)
 		else:
 			_pip(_clamp_edge(p), col, 3.0)
-	# The boss
+	# Hoarder Goblins: always shown (they are worth hunting), a gold coin-bag marker
+	for g in world.enemies:
+		if g.is_goblin and not g.dead:
+			var p := to_map(g.global_position)
+			var gp := p if _inside(p) else _clamp_edge(p)
+			draw_circle(gp, 5.5 + pulse, OUTLINE)
+			draw_circle(gp, 4.0 + pulse * 0.6, GameData.GOBLIN_COLOR)
+			_text(font, "$", gp + Vector2(0, 4), 10, OUTLINE)
+	# The Vault Elite: always shown, a gold chest marker
+		var ve = world.vault_elite
+		if ve != null and is_instance_valid(ve) and not ve.dead:
+			var vp := to_map(ve.global_position)
+			var vq := vp if _inside(vp) else _clamp_edge(vp)
+			draw_rect(Rect2(vq - Vector2(6.5, 5.5), Vector2(13, 11)), OUTLINE)
+			draw_rect(Rect2(vq - Vector2(5, 4), Vector2(10, 8)), GameData.VAULT_COLOR.lightened(0.1 * pulse))
+			draw_rect(Rect2(vq + Vector2(-5, 0), Vector2(10, 1.5)), OUTLINE)
+		# The boss
 	if world.boss != null and is_instance_valid(world.boss) and not world.boss.dead:
 		var p := to_map(world.boss.global_position)
 		var bp := p if _inside(p) else _clamp_edge(p)

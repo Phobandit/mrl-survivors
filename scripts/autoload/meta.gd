@@ -35,7 +35,9 @@ var tutorials_off := false  # this user turned every tutorial off (saved in thei
 var salvage_rarity := 0     # Equipment app: the highest rarity "Salvage all" takes (0 R, 1 SR, 2 SSR)
 
 
-const HERO_RECORD_KEYS := ["runs", "wins", "play_time", "kills", "best_kills", "elite_kills", "boss_kills", "best_level", "best_time", "crystals"]
+const HERO_RECORD_KEYS := ["runs", "wins", "play_time", "kills", "best_kills", "elite_kills", "boss_kills", "best_level", "best_time", "crystals", "burned", "guards_killed"]
+var hero_traits_unlocked: Dictionary = {}  # hero id -> ids of the hero traits earned by challenges (GameData.HERO_TRAITS)
+var last_unlocks: Array = []  # the traits the run just recorded unlocked: [{"hero", "trait"}] (the end screen shows them)
 # Lifetime records per weapon, from every run that carried it. "traits" maps trait id -> times picked.
 var weapon_stats: Dictionary = {}
 const WEAPON_RECORD_KEYS := ["runs", "wins", "play_time", "damage", "kills", "elite_kills", "boss_kills", "best_hit",
@@ -137,20 +139,32 @@ func slot_pc_state(i: int, changes: Callable = Callable()) -> Dictionary:
 	return state
 
 
+## Parley servers that were renamed: a save's read marks and posted messages keep working.
+const RENAMED_SERVERS := {"haven_hall": "mrl_fanclub"}
+
+
+func _renamed_thread(thread_id: String) -> String:
+	var slash := thread_id.find("/")
+	if slash > 0 and RENAMED_SERVERS.has(thread_id.substr(0, slash)):
+		return RENAMED_SERVERS[thread_id.substr(0, slash)] + thread_id.substr(slash)
+	return thread_id
+
+
 func _clean_pc(raw) -> Dictionary:
 	var out := {"read": {}, "flags": {}, "posted": []}
 	if not raw is Dictionary:
 		return out
 	if raw.get("read") is Dictionary:
 		for k in raw["read"]:
-			out["read"][String(k)] = maxi(0, int(raw["read"][k]))
+			var key := _renamed_thread(String(k))
+			out["read"][key] = maxi(int(out["read"].get(key, 0)), maxi(0, int(raw["read"][k])))
 	if raw.get("flags") is Dictionary:
 		for k in raw["flags"]:
 			out["flags"][String(k)] = true
 	if raw.get("posted") is Array:
 		for p in raw["posted"]:
 			if p is Array and p.size() == 2 and p[1] is Dictionary:
-				out["posted"].append([String(p[0]), p[1]])
+				out["posted"].append([_renamed_thread(String(p[0])), p[1]])
 	return out
 
 
@@ -288,6 +302,8 @@ func _reset_state() -> void:
 	best_time = 0.0
 	best_kills = 0
 	hero_stats = {}
+	hero_traits_unlocked = {}
+	last_unlocks = []
 	weapon_stats = {}
 	selected_stage = "meadow"
 	stages_cleared = {}
@@ -358,6 +374,13 @@ func load_game() -> void:
 		for id in raw_stats:
 			if GameData.HEROES.has(id) and raw_stats[id] is Dictionary:
 				hero_stats[id] = raw_stats[id]
+	hero_traits_unlocked = {}
+	var raw_unlocked = data.get("hero_traits_unlocked", {})
+	if raw_unlocked is Dictionary:
+		for hid in raw_unlocked:
+			if GameData.HERO_TRAITS.has(hid) and raw_unlocked[hid] is Array:
+				var ids: Array = GameData.HERO_TRAITS[hid].map(func(t): return t["id"])
+				hero_traits_unlocked[hid] = raw_unlocked[hid].filter(func(x): return x in ids)
 	weapon_stats = {}
 	var raw_wstats = data.get("weapon_stats", {})
 	if raw_wstats is Dictionary:
@@ -434,6 +457,7 @@ func save_game() -> void:
 		"best_time": best_time,
 		"best_kills": best_kills,
 		"hero_stats": hero_stats,
+		"hero_traits_unlocked": hero_traits_unlocked,
 		"weapon_stats": weapon_stats,
 		"selected_stage": selected_stage,
 		"stages_cleared": stages_cleared,
@@ -496,6 +520,11 @@ func consumable_count(id: String) -> int:
 	return int(stock.get(id, 0))
 
 
+## How many of `id` a run brings in: your stock, up to GameData.CONSUMABLE_RUN_LIMIT.
+func consumable_brought(id: String) -> int:
+	return mini(consumable_count(id), int(GameData.CONSUMABLE_RUN_LIMIT.get(id, 0)))
+
+
 ## True if one more can be bought now: affordable and under CONSUMABLE_MAX_STOCK.
 func can_buy_consumable(id: String) -> bool:
 	if not GameData.CONSUMABLES.has(id) or consumable_count(id) >= GameData.CONSUMABLE_MAX_STOCK:
@@ -503,12 +532,21 @@ func can_buy_consumable(id: String) -> bool:
 	return crystals >= int(GameData.CONSUMABLES[id]["price"])
 
 
-## Buys one for crystals. False if it can't.
-func buy_consumable(id: String) -> bool:
-	if not can_buy_consumable(id):
+## How many of `id` can be bought right now: what the crystals pay for, up to CONSUMABLE_MAX_STOCK.
+func max_buyable_consumable(id: String) -> int:
+	if not GameData.CONSUMABLES.has(id):
+		return 0
+	var room: int = GameData.CONSUMABLE_MAX_STOCK - consumable_count(id)
+	@warning_ignore("integer_division")
+	return maxi(0, mini(room, crystals / int(GameData.CONSUMABLES[id]["price"])))
+
+
+## Buys `amount` (default one) for crystals. False if it can't (nothing is bought then).
+func buy_consumable(id: String, amount: int = 1) -> bool:
+	if amount < 1 or amount > max_buyable_consumable(id):
 		return false
-	crystals -= int(GameData.CONSUMABLES[id]["price"])
-	stock[id] = consumable_count(id) + 1
+	crystals -= int(GameData.CONSUMABLES[id]["price"]) * amount
+	stock[id] = consumable_count(id) + amount
 	save_game()
 	changed.emit()
 	return true
@@ -944,7 +982,10 @@ func record_run(reward: int, s: Dictionary) -> void:
 	r["best_level"] = maxi(int(r["best_level"]), s["level"])
 	r["best_time"] = maxf(float(r["best_time"]), s["time"])
 	r["crystals"] += reward
+	r["burned"] += int(s.get("burned", 0))
+	r["guards_killed"] += int(s.get("guards_killed", 0))
 	hero_stats[s["hero"]] = r
+	last_unlocks = _check_hero_unlocks(s["hero"])
 	for w in s.get("weapons", []):
 		_record_weapon(w, s["victory"])
 	var earned: Dictionary = s.get("tokens", {})
@@ -973,7 +1014,7 @@ func _record_weapon(w: Dictionary, victory: bool) -> void:
 	r["best_hit"] = maxf(float(r["best_hit"]), float(w["best_hit"]))
 	r["best_run_kills"] = maxi(int(r["best_run_kills"]), int(w["kills"]))
 	r["best_run_damage"] = maxf(float(r["best_run_damage"]), float(w["damage"]))
-	if bool(w.get("maxed", int(w["level"]) >= GameData.WEAPON_MAX_LEVEL)):  # (its mode's cap)
+	if bool(w.get("maxed", int(w["level"]) >= 10)):  # (records without "maxed" are from the old 10-level rules)
 		r["maxed"] += 1
 	var picks: Dictionary = r["traits"]
 	for t in w["traits"]:
@@ -990,6 +1031,46 @@ func get_weapon_record(weapon_id: String) -> Dictionary:
 	var picks = stored.get("traits", {})
 	r["traits"] = picks.duplicate() if picks is Dictionary else {}
 	return r
+
+
+## Is this hero trait active for the hero: no challenge, or its challenge has been completed?
+func hero_trait_unlocked(hero_id: String, trait_id: String) -> bool:
+	for t in GameData.HERO_TRAITS.get(hero_id, []):
+		if t["id"] == trait_id:
+			return String(t["challenge"]) == "" or trait_id in hero_traits_unlocked.get(hero_id, [])
+	return false
+
+
+## [progress, need] of a challenge (lifetime counter on its hero, capped at need).
+func challenge_progress(challenge_id: String) -> Array:
+	var c: Dictionary = GameData.HERO_CHALLENGES[challenge_id]
+	var have := int(get_hero_record(c["hero"]).get(c["stat"], 0))
+	return [mini(have, int(c["need"])), int(c["need"])]
+
+
+## Unlocks every hero trait of the hero whose challenge is now done. Returns the new ones.
+func _check_hero_unlocks(hero_id: String) -> Array:
+	var fresh: Array = []
+	var have: Array = hero_traits_unlocked.get(hero_id, [])
+	for t in GameData.HERO_TRAITS.get(hero_id, []):
+		var cid := String(t["challenge"])
+		if cid == "" or t["id"] in have or not GameData.HERO_CHALLENGES.has(cid):
+			continue
+		var pr := challenge_progress(cid)
+		if pr[0] >= pr[1]:
+			have.append(t["id"])
+			fresh.append({"hero": hero_id, "trait": t["id"]})
+	if not fresh.is_empty():
+		hero_traits_unlocked[hero_id] = have
+	return fresh
+
+
+## Debug menu: every hero trait unlocked, whatever the challenges say.
+func unlock_all_hero_traits() -> void:
+	for hid in GameData.HERO_TRAITS:
+		hero_traits_unlocked[hid] = GameData.HERO_TRAITS[hid].map(func(t): return t["id"])
+	save_game()
+	changed.emit()
 
 
 ## A hero's lifetime records, with every field present (zeros when never played).

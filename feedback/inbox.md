@@ -182,3 +182,81 @@ Notes written in-game with F5 (scripts/dev/feedback_notes.gd), newest session la
 - [08:03:06] the monster density feels way too high still
   Screen: Run - Test Lab, Moonlit Meadow, 06:17, level 36 - results screen - event Light the Beacon (idle) - at a Camp (alert) - language en
   Screenshot: shots/2026-12-02_080306.png
+
+## Session 2026-12-02 08:21:12
+
+- [08:16:50] mouse click should let you get past the press any button to continue prompt of the intro disclaimer. furthermore, in the debug build, you should be able to skip the disclaimer, despite what the text says.
+  Screen: PC - disclaimer - language en
+  Screenshot: shots/2026-12-02_081650.png
+- [08:21:04] there should be a channel in the mrl fanclub server of the chat app called MRL-S, where users talk about how the game, their recent runs, and one or two users complaining about the game.
+  Screen: PC - desktop - window: Parley - language en
+  Screenshot: shots/2026-12-02_082104.png
+
+## Session 2026-12-02 21:36:08
+
+- [21:26:04] The consumables should have their own tab on the sidebar and shop should remain as a daily deals tab.
+  Screen: PC - desktop - window: Royal Parlor - language en
+  Screenshot: shots/2026-12-02_212604.png
+
+## Session 2026-12-03 05:13:07
+
+- [04:36:02] The pause menu showing stats is great and all but it adds too much clutter to the screen. Not only that but the exit button is off the screen because of it. Just have a button in the pause menu that can bring up all the stat stuff.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 00:06, level 2 - pause menu open - language en
+  Screenshot: shots/2026-12-03_043602.png
+- [04:42:59] When picking cards, Banish should not repopulate that slot.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 04:49, level 19 - level-up menu open - event Burn the Nests (idle) - language en
+  Screenshot: shots/2026-12-03_044259.png
+- [04:50:07] Currently the exp drop merging system feels way too obvious and it simultaneously makes the magnet shrine feel worse since you end up sucking less things to you. I would like to propose an alternative solution that I would have to elaborate further with you.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 03:19, level 12 - event Blood Ritual (idle) - language en
+  Screenshot: shots/2026-12-03_045007.png
+- [04:52:50] The weapon trait into weapon level card screens doesn't feel right and I think we need to decouple them. I have an idea where we rework the event system on top of increasing the frequency and amount of events that spawn at once.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 03:50, level 14 - level-up menu open - language en
+  Screenshot: shots/2026-12-03_045250.png
+- [05:08:55] Enemies tied to camps should have a marker indicating that they are part of an enemy camp.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 03:58, level 15 - event Light the Beacon (idle) - at a Outpost (alert) - language en
+  Screenshot: shots/2026-12-03_050855.png
+- [05:12:12] We should limit the amount of consumables a player can bring into a run.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 06:06, level 27 - event Burn the Nests (idle) - at a Outpost (cleared) - language en
+  Screenshot: shots/2026-12-03_051212.png
+
+## Session 2026-12-03 07:31:03
+
+- [07:16:12] I don't like that event chests have both weapon traits and weapon levels. I think that elite enemies that spawn throughout the run should be the source of weapon levels rather than them dropping a free level up.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 02:55, level 10 - level-up menu open - language en
+  Screenshot: shots/2026-12-03_071612.png
+
+## Session 2026-12-03 07:47:43
+
+- [07:45:54] debug screen goes off the screen now. we should categorize it into tabs.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 06:58, level 28 - at a Outpost (cleared) - debug menu open - language en
+  Screenshot: shots/2026-12-03_074554.png
+
+## Session 2026-12-03 23:41:56
+
+- [22:48:21] Choose stage should be a menu after hero selection.
+  Screen: Run setup - MRL-Survivors - language en
+  Screenshot: shots/2026-12-03_224821.png
+- [22:49:04] The consumables should be shown on the right side of the screen rather than the bottom center.
+  Screen: Run setup - MRL-Survivors - language en
+  Screenshot: shots/2026-12-03_224904.png
+- [22:50:57] The left side of the character select screen should show the currently selected character's hero traits. If the trait is locked, it should show a lock icon.
+  Screen: Run setup - MRL-Survivors - language en
+  Screenshot: shots/2026-12-03_225057.png
+- [22:53:34] Each consumable should have an up and down arrow to change the amount the player wants to purchase and the ability to type in the number they wish to purchase.
+  Screen: PC - desktop - window: Royal Parlor - language en
+  Screenshot: shots/2026-12-03_225334.png
+- [22:56:09] I want a debug menu during the run that allows me to adjust enemy health scaling on the fly. It should allow me to set health scaling at time based intervals. The debug menu should also have a section that carries each enemy relevant to the current map, so that I can adjust that enemies base health and spawn density.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 00:07, level 3 - language en
+  Screenshot: shots/2026-12-03_225609.png
+- [22:59:56] The blood ritual event needs to be reworked. Currenly it is too difficult to kill enemies inside of the circle because the player character is always attacking and killing enemies before they enter the circle. We need to discuss ideas for how to make it flow better and be more interesting.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 01:40, level 7 - event Blood Ritual (active) - language en
+  Screenshot: shots/2026-12-03_225956.png
+- [23:11:24] There needs to be better health sustain. We should discuss ways to do this.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 10:02, level 37 - results screen - boss fight - at a Camp (alert) - language en
+  Screenshot: shots/2026-12-03_231124.png
+- [23:12:46] When banishing a card on the level up screen, the card should be crossed out and say "BANISHED!" across it, instead of it disappearing from the UI. It still should reroll when using a reroll consumable.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 00:05, level 2 - level-up menu open - language en
+  Screenshot: shots/2026-12-03_231246.png
+- [23:41:47] The blue ghost enemies that teleport on you might need to be toned down.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 07:49, level 27 - results screen - at a Stronghold (alert) - language en
+  Screenshot: shots/2026-12-03_234147.png

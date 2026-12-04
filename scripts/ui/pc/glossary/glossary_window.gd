@@ -1,7 +1,7 @@
 extends "res://scripts/ui/pc/pc_window.gd"
-## Glossary (PC desktop app): reference pages for the game's rules. For now one section, Weapons
-## (moved here from Haven's Armory): each gun's stats, full upgrade path, traits, event traits and
-## your lifetime records with it. Add sections by adding to SECTIONS and a _fill_<id>() page.
+## Glossary (PC desktop app): reference pages for the game's rules. Two sections: Weapons (each gun's stats, full upgrade path, traits, event traits and your lifetime
+## records with it) and Status effects (every effect and how elites and bosses take it, from
+## GameData.STATUSES). The nav list's first button opens the status page, then one per weapon.
 
 const PS = preload("res://scripts/ui/pc/parlor/parlor_style.gd")
 const WeaponIcon = preload("res://scripts/ui/weapon_icon.gd")
@@ -33,6 +33,8 @@ func _build() -> void:
 	root.add_child(nav)
 	var nv := UI.vbox(6)
 	nav.add_child(nv)
+	nv.add_child(UI.label(Loc.t("Rules"), 13, PS.FAINT))
+	nv.add_child(_status_button())
 	nv.add_child(UI.label(Loc.t("Weapons   %d") % GameData.WEAPONS.size(), 13, PS.FAINT))
 	var sc := ScrollContainer.new()
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -55,6 +57,15 @@ func _build() -> void:
 	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail_scroll.add_child(detail)
 	_show(viewing_weapon)
+
+
+func _status_button() -> Button:
+	var b := UI.button(Loc.t("Status effects"), 15, Color.GRAY)
+	b.custom_minimum_size = Vector2(0, 40)
+	b.focus_mode = Control.FOCUS_ALL
+	b.pressed.connect(func(): _show("status"))
+	nav_buttons["status"] = b
+	return b
 
 
 func _nav_button(id: String) -> Button:
@@ -90,11 +101,61 @@ func _show(id: String) -> void:
 		b.add_theme_stylebox_override("hover", PS.box(PS.SELECTED if on else PS.CARD_HOVER, PS.ACCENT if on else Color(0, 0, 0, 0), 10, 1 if on else 0, 0.0))
 	for c in detail.get_children():
 		c.queue_free()
-	_weapon_detail(id)
+	if id == "status":
+		_status_detail()
+	else:
+		_weapon_detail(id)
 	detail_scroll.scroll_vertical = 0
 
 
-# --- Weapon page (moved from the Haven Armory) ---------------------------------------------------
+# --- Status effects page (GameData.STATUSES) -----------------------------------------------------
+
+func _status_detail() -> void:
+	detail.add_child(UI.label(Loc.t("Status effects"), 32, UI.GOLD, HORIZONTAL_ALIGNMENT_LEFT, 4))
+	detail.add_child(UI.wrap_label(Loc.t("Every effect your weapons can put on enemies. Timed effects last longer with the Status Duration stat (Chill is a meter, so it doesn't). Elites and bosses take some of them differently: it is listed under each."), 15, Color(0.88, 0.9, 0.97)))
+	for kind in GameData.STATUS_KINDS:
+		detail.add_child(HSeparator.new())
+		detail.add_child(UI.label(Loc.t(kind), 20, UI.GOLD))
+		for id in GameData.STATUSES:
+			var st: Dictionary = GameData.STATUSES[id]
+			if st["kind"] == kind:
+				detail.add_child(_status_card(id, st))
+
+
+func _status_card(id: String, st: Dictionary) -> PanelContainer:
+	var col: Color = st["color"]
+	var card := PS.panel(PS.CARD, col.darkened(0.35), 10, 10.0)
+	var v := UI.vbox(3)
+	card.add_child(v)
+	v.add_child(UI.label(Loc.t(st["name"]), 18, col.lightened(0.25)))
+	var text: String = Loc.t(st["desc"])
+	if st.has("args"):
+		text = text % st["args"]
+	v.add_child(UI.wrap_label(text, 14, Color(0.9, 0.92, 0.98)))
+	var parts: PackedStringArray = []
+	for who in ["elite", "boss"]:
+		var row: Dictionary = st["resist"].get(who, {})
+		var bits: PackedStringArray = []
+		if row.has("time"):
+			bits.append(Loc.t("lasts %d%% as long") % roundi(float(row["time"]) * 100.0))
+		if row.has("power"):
+			bits.append(Loc.t("is %d%% as strong") % roundi(float(row["power"]) * 100.0))
+		if row.has("meter"):
+			bits.append(Loc.t("needs %d%% of the meter") % roundi(float(row["meter"]) * 100.0))
+		if not bits.is_empty():
+			parts.append((Loc.t("Elites and champions: ") if who == "elite" else Loc.t("Bosses: ")) + Loc.t(", ").join(bits))
+	if not parts.is_empty():
+		v.add_child(UI.wrap_label("    ".join(parts), 13, PS.MUTED))
+	var leaders: Array = GameData.weapons_leading(id)
+	if not leaders.is_empty():
+		var names: PackedStringArray = []
+		for n in leaders:
+			names.append(Loc.t(n))
+		v.add_child(UI.wrap_label(Loc.t("Led by: ") + Loc.t(", ").join(names), 13, Color("9fe8a0")))
+	return card
+
+
+# --- Weapon page ---------------------------------------------------
 
 func _starter_heroes(wid: String) -> Array:
 	var names: Array = []
@@ -124,7 +185,8 @@ func _weapon_detail(id: String) -> void:
 	names.add_child(UI.label("Melee weapon: fits the melee slot (one per run)" if GameData.is_melee(id) else "Ranged weapon: fits either of the two ranged slots", 15, Color("9fe8a0")))
 	detail.add_child(UI.wrap_label(w["desc"], 16, Color(0.88, 0.9, 0.97)))
 
-	for lv in [1, GameData.WEAPON_MAX_LEVEL]:
+	var max_lv := GameData.WEAPON_MAX_LEVEL
+	for lv in [1, max_lv]:
 		var row := UI.hbox(12)
 		detail.add_child(row)
 		var lvl := UI.label(Loc.t("Level %d") % lv, 15, UI.MUTED)
@@ -139,7 +201,8 @@ func _weapon_detail(id: String) -> void:
 
 	detail.add_child(HSeparator.new())
 	detail.add_child(UI.label("Upgrade path", 20, UI.GOLD))
-	for lv in range(2, GameData.WEAPON_MAX_LEVEL + 1):
+	detail.add_child(UI.wrap_label("Weapon levels come from rewards, not level-ups: Outposts give new weapons, and Camps, Strongholds and Event Chests level them up.", 13, UI.MUTED))
+	for lv in range(2, max_lv + 1):
 		var row := UI.hbox(12)
 		var lvl := UI.label(Loc.t("Lv %d") % lv, 14, UI.MUTED)
 		lvl.custom_minimum_size.x = 52
@@ -147,9 +210,17 @@ func _weapon_detail(id: String) -> void:
 		row.add_child(UI.label(GameData.describe_step(id, GameData.step_for_level(id, lv)), 14, Color.WHITE))
 		detail.add_child(row)
 	detail.add_child(UI.label("Weapon traits", 20, UI.GOLD))
-	detail.add_child(UI.wrap_label(Loc.t("Traits come in tiers, taken in order: pick one of the three, for the rest of the run. A Weapon Trait pick replaces the level-up at player levels %s, and a cleared Camp leaves a Trait Chest with one more.") % ", ".join(GameData.TRAIT_MILESTONES.map(func(x): return str(x))), 13, UI.MUTED))
+	detail.add_child(UI.wrap_label(Loc.t("Traits come in tiers, taken in order: pick one of the three, for the rest of the run. Level-ups never give traits: a cleared Camp leaves a Trait Chest with a Weapon Trait pick."), 13, UI.MUTED))
 	for tier in GameData.trait_tiers(id):
 		detail.add_child(_trait_fork(id, tier, col))
+		var pk := GameData.tier_package(id, tier)
+		if not pk.is_empty():  # weapon rewards: every trait of the tier also carries these stats
+			var pk_row := UI.hbox(6)
+			var pad := Control.new()
+			pad.custom_minimum_size.x = 52
+			pk_row.add_child(pad)
+			pk_row.add_child(UI.label(Loc.t("Any pick also gives:  %s") % GameData.describe_step(id, pk), 13, Color("9fe8a0")))
+			detail.add_child(pk_row)
 
 	var evs: Array = GameData.EVENT_TRAITS.get(id, [])
 	if evs.is_empty():

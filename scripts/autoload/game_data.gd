@@ -8,21 +8,60 @@ const RUN_LENGTH := 600.0  # seconds until the boss appears; defeating it wins t
 # full run (the boss defeated) 2 to 3 (200-300), with only a chance at higher-tier currency.
 # Run reward = (minutes x RUN_CRYSTALS_PER_MIN + kills x RUN_CRYSTALS_PER_KILL + crystals picked
 # up + VICTORY_BONUS on a win) x crystal gain x the stage's reward_mult.
-const VICTORY_BONUS := 75              # crystals for defeating the boss (was 200)
+const VICTORY_BONUS := 75              # crystals for defeating the boss
 const RUN_CRYSTALS_PER_MIN := 7.0      # was 12
 const RUN_CRYSTALS_PER_KILL := 0.015   # was 0.08
 const KILL_CRYSTAL_CHANCE := 0.012     # a normal kill drops a small crystal pickup...
-const KILL_CRYSTALS := [1, 2]          # ...worth this much (was 2-5)
-const ELITE_CHEST_CRYSTALS := 5        # an elite's chest, beside its level-up (was 20)
+const KILL_CRYSTALS := [1, 2]          # ...worth this much
+const ELITE_CHEST_CRYSTALS := 5        # an elite's chest, beside its level-up
 const BOSS_CRYSTALS := 12              # crystals in the boss's burst (12 pickups of 1; was 36)
-const CHEST_FALLBACK_CRYSTALS := 20    # an Event / Camp / Trait Chest with nothing left to give (was 60)
-const CRYSTAL_CARD := 5                # the "Crystal Cache" level-up card (was 15)
-const VICTORY_TOKEN_CHANCE := 0.35     # each gold currency in a stage's victory_tokens drops with this chance (was certain)
+const CHEST_CHOICES := 3                # an Event / Camp Chest offers up to this many traits to pick from (feedback 58e)
+const CHEST_FALLBACK_CRYSTALS := 20    # an Event / Camp / Trait Chest with nothing left to give
+const CRYSTAL_CARD := 5                # the "Crystal Cache" level-up card
+const VICTORY_TOKEN_CHANCE := 0.35     # each gold currency in a stage's victory_tokens drops with this chance
 
 # Spawn ramp: enemy spawning starts at SPAWN_RAMP_START of full rate and rises linearly to
 # full rate at SPAWN_RAMP_TIME seconds. Applies to the steady spawns and swarm sizes.
 const SPAWN_RAMP_START := 0.25
 const SPAWN_RAMP_TIME := 480.0  # 8 minutes
+# The steady spawn rate is (1 + time / SPAWN_GROWTH_TIME) enemies a second times the stage's
+# spawn_mult and the ramp above: it gains one extra enemy a second every SPAWN_GROWTH_TIME
+# seconds.
+const SPAWN_GROWTH_TIME := 24.0
+# Global multiplier on the steady spawn rate and swarm sizes (0.5 = half as many enemies).
+const SPAWN_COUNT_SCALE := 0.5
+# Hoarder Goblin: a skittish, harmless thief that gathers XP gems off screen and drops all the XP
+# it collected when killed. It is not in ENEMIES (never in a stage roster, never baked).
+const GOBLIN_ID := "hoarder_goblin"
+const GOBLIN_MAX_ALIVE := 2
+const GOBLIN_COOLDOWN := 45.0         # seconds between spawns
+const GOBLIN_CHECK_EVERY := 2.0       # how often the spawner looks for a gem cluster
+const GOBLIN_CLUSTER_GEMS := 40       # an off-screen cluster this big attracts one
+const GOBLIN_CLUSTER_CELL := 500.0    # cluster = gems in one grid square of this size (px)
+const GOBLIN_SPAWN_NEAR := 260.0      # it appears within this distance of the cluster's centre
+const GOBLIN_SPAWN_MARGIN := 250.0    # ...and always at least this far off screen
+const GOBLIN_HP := 22.0               # base HP, times the run's enemy HP multiplier
+const GOBLIN_RADIUS := 12.0
+const GOBLIN_SPEED_MULT := 0.85       # of the hero's move speed
+const GOBLIN_FLEE_DIST := 420.0       # it runs when the hero is closer than this
+const GOBLIN_SEEK_DIST := 1400.0      # it heads for the nearest gem within this distance
+const GOBLIN_COLLECT_RADIUS := 60.0   # gems this close are picked up
+const GOBLIN_SCAN_EVERY := 0.2        # seconds between gem scans
+const GOBLIN_COLLECT_PER_SCAN := 12   # gems picked up per scan, at most
+const GOBLIN_BURST_MAX := 100         # gems its death burst makes, at most (also limited by room under the cap)
+const GOBLIN_SACK_FULL := 300         # gem count at which the sack stops growing
+const GOBLIN_SACK_GROWTH := 1.4       # extra sack size at full (1.0 = twice as big)
+const GOBLIN_COLOR := Color("d9b24a")
+# Vault Elite (feedback 58h): a rare, tougher elite on a timer that always drops a Trait Chest
+# (a weapon trait pick plus a free weapon level). One at a time, never a camp guard, never in the
+# last VAULT_LAST_CALL seconds before the boss; it despawns if it is still alive after VAULT_LIFETIME.
+const VAULT_FIRST := 120.0            # seconds into a run before the first one can appear
+const VAULT_INTERVAL := 150.0         # seconds from one spawn to the next
+const VAULT_LIFETIME := 90.0          # it despawns this long after appearing
+const VAULT_LAST_CALL := 60.0         # none appear in the last minute before the boss
+const VAULT_HP_MULT := 2.0            # on top of an elite's own HP multiplier
+const VAULT_SIZE_MULT := 1.15
+const VAULT_COLOR := Color("ffc94d")
 # Global HP scale for non-boss enemies (regular, elite, champion, nests). Bosses are unaffected.
 const ENEMY_HP_SCALE := 0.7
 
@@ -169,6 +208,108 @@ const MAX_POISON_CLOUDS := 8
 const BLEED_BURST_PCT := 0.10       # Crimson Chalice: a bleeding enemy's death blast, x its max HP
 const BLEED_BURST_RADIUS := 70.0    # x area, plus the enemy's radius
 
+# --- Status effects (rules since 3 Dec 2026; the old one-slot rules were deleted) ---------------------------------------
+# Starting values, to tune in play. See the GDD's Status effects section.
+const POISON_PCT_PER_SEC := 0.01    # poison deals this share of the enemy's max HP per second, plus its flat damage
+const POISON_TICK_CAP_HITS := 8.0   # one poison tick never exceeds this many of the weapon's base hits
+const BLEED_CASH_COOLDOWN := 0.2    # a bleeding enemy cashes in 1 s of bleed per direct hit, at most this often
+const CHILL_FREEZE_BASE := 100.0    # Chill meter needed to freeze (x1.5, x2, x2.5 for repeated freezes)
+const FREEZE_STEP := 0.5
+const FREEZE_STEPS_MAX := 3
+const FREEZE_TIME := 1.5
+const CHILL_DRAIN := 20.0           # meter lost per second
+const CHILL_SLOW_MAX := 0.5         # the meter slows by its own value, up to this
+# Trigger vocabulary (status effects plan, step 4): the events a weapon trait can react to. A weapon
+# script reacts by defining _on_<event>(e, arg) (see Weapon.trigger); `arg` is the amount for hit /
+# crit / shatter and the status id for applied / expired. Counting helpers: Weapon.every_n (every Nth
+# time something happens) and Weapon.every_seconds (a repeating timer in _tick); stat inputs:
+# Weapon.scaled_by (damage that scales with armor, projectile speed or any player stat).
+const TRIGGERS := {
+	"hit": "A direct hit by this weapon landed on an enemy (damage over time ticks, arcs and bleed pay-outs are not hits).",
+	"crit": "That hit was a critical hit.",
+	"kill": "An enemy died of damage this weapon dealt (a damage over time tick counts).",
+	"applied": "This weapon put a status on an enemy (arg: the status id from STATUSES).",
+	"expired": "A status this weapon put on an enemy ran out (arg: the status id).",
+	"freeze": "A Chill meter this weapon filled froze an enemy.",
+	"shatter": "A hit this weapon dealt shattered a frozen enemy (arg: the damage after the bonus).",
+}
+
+# Damage-taken pool: every "takes X% more damage" effect on an enemy (timed ones from apply_vuln, each
+# kept under its own key, and the "while Shocked / Chilled..." bonuses a weapon reports through
+# damage_taken_bonus) adds into one sum; the sum is capped here and applied as one multiplier.
+const DAMAGE_TAKEN_CAP := 1.0       # +100%
+const SHATTER_BONUS := 0.5          # a crit on a frozen enemy (or any trait that sets world.shatter_bonus; none does now): +50% damage, ends the freeze
+const STUN_DR := 0.5                # each stun within the reset window lasts this much of the one before
+const STUN_MIN := 0.2               # a stun shorter than this is ignored
+const CONTROL_RESET := 5.0          # stun and freeze counts reset after this long without the effect
+const SHOCK_ARC_COOLDOWN := 0.25
+const SHOCK_ARC_RANGE := 120.0
+const SHOCK_ARC_PCT := 0.3
+
+# Status catalogue (status effects plan, step 2): one entry per effect. "kind" groups the Glossary page;
+# "desc" is the rule in one or two sentences, a format string filled from "args" when shown. "resist" is
+# how elites (champions count as elites) and bosses take it, in one place: "time" x how long it lasts,
+# "power" x how strong it is (slow amount, weaken amount, poison's share of max HP), "meter" x the Chill
+# meter needed to freeze. A missing entry means 1.0. Enemy._res reads these.
+var STATUS_KINDS := ["Damage over time", "Control", "Debuff"]
+var STATUSES := {
+	"burn": {"name": "Burn", "kind": "Damage over time", "color": Color("ff6a3d"),
+		"desc": "Damage over time, a tick every 0.5s. Each kind has its own slot, so a burn never replaces a poison or a bleed. Traits can make a burning enemy spread the flames when it dies.",
+		"resist": {}},
+	"poison": {"name": "Poison", "kind": "Damage over time", "color": Color("b6ff5a"),
+		"desc": "Damage over time that grows with the enemy's max HP: %d%% of it every second plus the trait's own damage, with a cap on each tick.",
+		"args": [roundi(POISON_PCT_PER_SEC * 100.0)],
+		"resist": {"boss": {"power": 0.25}}},
+	"bleed": {"name": "Bleed", "kind": "Damage over time", "color": Color("d8434e"),
+		"desc": "Damage over time. Every direct hit on a bleeding enemy pays out one second of the bleed at once (at most every %.1fs).",
+		"args": [BLEED_CASH_COOLDOWN],
+		"resist": {}},
+	"chill": {"name": "Chill", "kind": "Control", "color": Color("8fe3ff"),
+		"desc": "A meter, not a timer: cold hits fill it, it slows the enemy by its own value (up to %d%%) and drains %d a second. A full meter (%d) freezes the enemy, and each recent freeze makes the next one need up to 2.5x as much.",
+		"args": [roundi(CHILL_SLOW_MAX * 100.0), roundi(CHILL_DRAIN), roundi(CHILL_FREEZE_BASE)],
+		"resist": {"elite": {"meter": 2.0}, "boss": {"meter": 3.0}}},
+	"frozen": {"name": "Frozen", "kind": "Control", "color": Color("bfeaff"),
+		"desc": "Can't move, attack or touch you for %.1fs. Only a crit shatters the ice: it deals +%d%% damage and ends the freeze. Back-to-back freezes within %ds need a fuller meter.",
+		"args": [FREEZE_TIME, roundi(SHATTER_BONUS * 100.0), roundi(CONTROL_RESET)],
+		"resist": {"elite": {"time": 0.5}, "boss": {"time": 0.25}}},
+	"slow": {"name": "Slow", "kind": "Control", "color": Color("9fdcff"),
+		"desc": "Cuts move speed by a set amount for a short time. It never builds up to anything; cold effects use Chill instead.",
+		"resist": {"boss": {"power": 0.5}}},
+	"stun": {"name": "Stun", "kind": "Control", "color": Color("ffe066"),
+		"desc": "Can't move or touch you. Each stun within %ds of the last lasts half as long, and a stun under %.1fs is ignored.",
+		"args": [roundi(CONTROL_RESET), STUN_MIN],
+		"resist": {"elite": {"time": 0.5}, "boss": {"time": 0.25}}},
+	"shocked": {"name": "Shocked", "kind": "Debuff", "color": Color("fff3a0"),
+		"desc": "Hits on a Shocked enemy arc to nearby enemies within %d px for %d%% of the damage, at most every %.2fs.",
+		"args": [roundi(SHOCK_ARC_RANGE), roundi(SHOCK_ARC_PCT * 100.0), SHOCK_ARC_COOLDOWN],
+		"resist": {"boss": {"time": 0.5}}},
+	"vulnerable": {"name": "Vulnerable", "kind": "Debuff", "color": Color("c58cff"),
+		"desc": "Takes extra damage from everything for a short time. Also called Marked. Every source adds up (each trait refreshes its own), and the total, with the weapon bonuses against Shocked, Chilled, Stunned, Burning, Poisoned, Bleeding or Weakened enemies, is capped at +%d%%.",
+		"args": [roundi(DAMAGE_TAKEN_CAP * 100.0)],
+		"resist": {}},
+	"weakened": {"name": "Weakened", "kind": "Debuff", "color": Color("9aa86a"),
+		"desc": "Deals less damage with its touch and shots (up to 80% less) for a short time.",
+		"resist": {"boss": {"power": 0.5}}},
+}
+
+# Which statuses each weapon's traits lead with (the weapon identity table of the status plan):
+# the Glossary's "Led by" line, and tests/status_test.gd keeps every trait list inside it.
+const WEAPON_STATUSES := {
+	"pistol": ["burn"], "shotgun": ["stun", "burn"], "smg": ["chill", "frozen", "slow"], "rifle": ["shocked", "vulnerable"],
+	"launcher": ["burn", "stun"], "grenade": ["poison", "weakened", "vulnerable"], "riot_shield": ["stun", "weakened"],
+	"greataxe": ["bleed", "stun"], "rapier": ["bleed", "slow"],
+}
+
+
+## Names of the weapons that lead with a status (see WEAPON_STATUSES).
+func weapons_leading(status: String) -> Array:
+	var names: Array = []
+	for wid in WEAPON_STATUSES:
+		if status in WEAPON_STATUSES[wid]:
+			names.append(WEAPONS[wid]["name"])
+	return names
+
+
 # Modifier keys shared by hero perks, relics, equipment and in-run traits.
 # [label, is_percent] or [label, false, true] for an on/off effect (shown as the label alone)
 var MOD_LABELS := {
@@ -196,7 +337,7 @@ var MOD_LABELS := {
 	"dodge_dist_pct": ["Dodge Distance", true],
 	"damage_reduction": ["Damage Reduction", true],  # after armor; capped (DAMAGE_REDUCTION_CAP)
 	"block_chance": ["Block Chance", true],  # enemy shots blocked outright; capped (BLOCK_CHANCE_CAP)
-	"stun_pct": ["Stun Duration", true],
+	"stun_pct": ["Status Duration", true],  # x how long every timed status you cause lasts
 	"powerup_pct": ["Power-up Duration", true],
 	"proj_pierce": ["Pierce (projectile weapons)", false],
 	"proj_amount": ["Projectiles (projectile weapons)", false],
@@ -279,6 +420,56 @@ var HEROES := {
 	},
 }
 
+# --- Hero traits (feedback/hero_traits_plan.md) ---------------------------------------------
+# Signature effects that belong to a hero, not their gun: always on once unlocked. "slot" is the
+# kind of effect (weapon / dodge / trigger / capstone). "challenge" = "" is unlocked from the start;
+# the unlock system comes later, so only those load into a run for now. A "weapon" trait applies to
+# the hero's starter weapon only (Weapon.has() checks it), so another hero's pistol never gets it.
+const FOX_SHOT_CHANCE := 0.15  # Vixen's Gambit: how many shots are fox shots
+const FOX_SHOT_DAMAGE := 3.0   # ...their damage multiplier (they also pierce everything)
+const FOX_SHOT_FREE_WAIT := 0.04  # ...and the wait before the next shot after one (seconds)
+# Foxfire Dash (dodge): a trail of foxfire where she dashed, and a damage boost on her next shots.
+const DASH_TRAIL_PIECES := 5
+const DASH_TRAIL_RADIUS := 46.0
+const DASH_TRAIL_TIME := 3.0       # how long the trail lingers (s)
+const DASH_BURN_DPS := 0.8         # burn per second, x her pistol damage
+const DASH_BURN_TIME := 3.0
+const DASH_BOOST_SHOTS := 6        # her next shots after a dodge...
+const DASH_BOOST_DAMAGE := 1.8     # ...hit this much harder
+# Kindling (trigger: a burning enemy dies): a foxfire spirit leaps to the nearest other enemy.
+const KINDLE_RANGE := 450.0
+const KINDLE_DAMAGE := 0.6         # the spirit's hit, x her pistol damage
+const KINDLE_BURN_DPS := 0.8
+const KINDLE_BURN_TIME := 3.0
+const KINDLE_COOLDOWN := 0.15      # seconds between spirits, so a crowd can't chain forever in one frame
+# Nine Tails (capstone): every 9th shot releases homing foxfire spirits that burn what they hit.
+const TAILS_EVERY := 9
+const TAILS_SPIRITS := 3
+const TAILS_DAMAGE := 0.6          # each spirit's hit, x her pistol damage
+const TAILS_BURN_DPS := 0.8
+const TAILS_BURN_TIME := 3.0
+# A hero trait with a "challenge" id stays locked until that challenge is done (HERO_CHALLENGES below).
+# A challenge is a lifetime counter on that hero (Meta.get_hero_record) reaching "need". Counters:
+# any HERO_RECORD_KEYS entry ("wins", "kills", "burned": enemies set ablaze, "guards_killed": camp
+# guards defeated...). Unlocks are checked at the end of each run (Meta.record_run) and then kept.
+var HERO_CHALLENGES := {
+	"vx_burn_500": {"hero": "vixen", "stat": "burned", "need": 500, "title": "Set 500 enemies ablaze with Vixen"},
+	"vx_guards_25": {"hero": "vixen", "stat": "guards_killed", "need": 25, "title": "Defeat 25 camp guards with Vixen"},
+	"vx_win": {"hero": "vixen", "stat": "wins", "need": 1, "title": "Win a run with Vixen"},
+}
+var HERO_TRAITS := {
+	"vixen": [
+		{"id": "vx_gambit", "slot": "weapon", "name": "Vixen's Gambit", "challenge": "",
+			"desc": "15% of her shots are fox shots: they pierce everything and deal 3x damage, and her next shot fires with no wait."},
+		{"id": "vx_dash", "slot": "dodge", "name": "Foxfire Dash", "challenge": "vx_burn_500",
+			"desc": "Dodging leaves a trail of foxfire that burns enemies for 3s, and her next 6 shots hit 80% harder."},
+		{"id": "vx_kindle", "slot": "trigger", "name": "Kindling", "challenge": "vx_guards_25",
+			"desc": "When a burning enemy dies, a foxfire spirit leaps to the nearest other enemy and sets it ablaze."},
+		{"id": "vx_tails", "slot": "capstone", "name": "Nine Tails", "challenge": "vx_win",
+			"desc": "Every 9th shot releases 3 homing foxfire spirits that burn the enemies they hit."},
+	],
+}
+
 # --- Equipment (account-wide, the PC Equipment app; summoned on Equipment Banners) --------
 # Every item is its own record with rolled stats (see roll_equipment), so items never stack as
 # copies the way relics do. One item per slot, worn by whichever hero is active; the bonuses go
@@ -343,7 +534,7 @@ var EQUIPMENT_AFFIXES := {
 	"pickup_radius": {"slots": ["helmet"], "mod": "magnet_pct", "values": [[0.08, 0.08], [0.15, 0.15], [0.25, 0.25]], "step": 0.01, "prefix": "Magnetic", "suffix": "Attraction"},
 	"area": {"slots": ["helmet"], "mod": "area_pct", "values": [[0.03, 0.03], [0.05, 0.05], [0.08, 0.08]], "step": 0.01, "prefix": "Sweeping", "suffix": "Reach"},
 	"area_damage": {"slots": ["helmet"], "mod": "area_damage_pct", "values": [[0.04, 0.04], [0.07, 0.07], [0.11, 0.11]], "step": 0.01, "prefix": "Blasting", "suffix": "Detonation"},
-	"stun_duration": {"slots": ["helmet"], "mod": "stun_pct", "values": [[0.08, 0.08], [0.15, 0.15], [0.25, 0.25]], "step": 0.01, "prefix": "Thundering", "suffix": "Stunning"},
+	"stun_duration": {"slots": ["helmet"], "mod": "stun_pct", "values": [[0.08, 0.08], [0.15, 0.15], [0.25, 0.25]], "step": 0.01, "prefix": "Prolonged", "suffix": "Affliction"},
 	"powerup_duration": {"slots": ["helmet"], "mod": "powerup_pct", "values": [[0.08, 0.08], [0.15, 0.15], [0.25, 0.25]], "step": 0.01, "prefix": "Charged", "suffix": "Empowerment"},
 	# Ring (projectile weapons only)
 	"pierce": {"slots": ["ring"], "mod": "proj_pierce", "values": [null, [1.0, 1.0], [1.0, 1.0]], "step": 1.0, "prefix": "Piercing", "suffix": "Piercing"},
@@ -578,30 +769,24 @@ var RELICS := {
 }
 
 # --- Weapons (in-run) ---------------------------------------------------------
-# Weapons level 1..WEAPON_MAX_LEVEL, and every level is stats: level n applies "steps"[n - 2] to
-# "base" (additive, except "interval", which multiplies); 9 steps for levels 2..10.
+# Weapons level 1..WEAPON_MAX_LEVEL from "base": the level steps and trait-tier stat packages are
+# in WEAPON_LEVELS (see "Weapon rewards" below). Weapons come from rewards, not level-ups.
 # Traits (5 tiers of 3, taken in tier order) are separate from levels (feedback 2026-12-01, the
-# weapon trait redesign): a Weapon Trait pick replaces the level-up at each TRAIT_MILESTONES
-# player level, and a Camp's Trait Chest gives one more. The player picks a weapon, then one of
-# the three traits of its next tier.
-const WEAPON_MAX_LEVEL := 10
-const TRAIT_MILESTONES := [6, 12, 18]  # player levels whose level-up is a Weapon Trait pick
+# weapon trait redesign): level-ups never give traits (feedback 47); a Camp's Trait Chest gives a
+# Weapon Trait pick. The player picks a weapon, then one of the three traits of its next tier.
+const WEAPON_MAX_LEVEL := 5
 
 var WEAPONS := {
 	"pistol": {
 		"name": "Foxfire Pistol", "projectile": true, "desc": "Rapid-fire shots at the nearest enemy. Low damage per shot, very high attack speed.", "unit": "barrel",
 		"base": {"damage": 4.0, "count": 1, "interval": 0.4, "pierce": 1},
-		"steps": [
-			{"interval": 0.88}, {"damage": 3.0}, {"count": 1}, {"interval": 0.88}, {"pierce": 1},
-			{"damage": 4.0}, {"interval": 0.88}, {"count": 1}, {"damage": 5.0},
-		],
 		"traits": [
 			[{"id": "piercing", "name": "Piercing Rounds", "desc": "Bullets pierce 2 more enemies and hit 20% harder for each enemy they pass through."},
 			 {"id": "quickdraw", "name": "Quickdraw", "desc": "Every 6th shot is a charged round: 3x damage, pierces everything."},
 			 {"id": "magnum", "name": "Magnum Rounds", "desc": "+60% damage and heavy knockback, but -20% attack speed."}],
 			[{"id": "hot", "name": "Hot Rounds", "dot_chance": 0.3, "dot_kind": "burn", "desc": "Hits have a 30% chance to set enemies ablaze for 50% of the damage over 2s. Burning enemies that die spread the flames to everything around them."},
 			 {"id": "ricochet", "name": "Ricochet", "desc": "Bullets bounce to 2 more enemies after their last hit."},
-			 {"id": "shock", "name": "Shock Rounds", "desc": "Every 5th hit arcs lightning to 3 more enemies nearby for 60% damage."}],
+			 {"id": "flashpoint", "name": "Flashpoint", "dot_kind": "burn", "desc": "+15% critical hit chance. Critical hits set enemies ablaze for 100% of the hit's damage over 3s."}],
 			[{"id": "akimbo", "name": "Akimbo", "desc": "A second pistol fires at the second-nearest enemy every shot."},
 			 {"id": "fan", "name": "Fan the Hammer", "desc": "Every 3s, unload 10 rapid shots, each at a different nearby enemy."},
 			 {"id": "triple", "name": "Triple Tap", "desc": "Every shot also fires 2 extra bullets in a narrow spread for 60% damage."}],
@@ -616,48 +801,40 @@ var WEAPONS := {
 	"shotgun": {
 		"name": "Breacher Shotgun", "projectile": true, "desc": "Blasts a short-range spread of pellets with heavy knockback. Each pellet pierces one enemy.", "unit": "pellet",
 		"base": {"damage": 5.0, "count": 5, "interval": 1.2, "pierce": 2},  # pierce = enemies a pellet hits: 2 = passes through 1 (feedback 2026-12-01)
-		"steps": [
-			{"count": 1}, {"damage": 3.0}, {"interval": 0.88}, {"count": 1}, {"damage": 4.0},
-			{"pierce": 1}, {"interval": 0.88}, {"count": 2}, {"damage": 5.0},
-		],
 		"traits": [
 			[{"id": "slug", "name": "Slug Rounds", "desc": "Fire one heavy slug instead of pellets: all the pellets' damage x1.2, piercing everything."},
 			 {"id": "choke", "name": "Wide Choke", "desc": "+3 pellets and a much wider spread."},
 			 {"id": "sawed", "name": "Sawed-Off", "desc": "+40% damage and stronger knockback, but 25% shorter range."}],
 			[{"id": "dragon", "name": "Dragon's Breath", "dot_chance": 0.3, "dot_kind": "burn", "desc": "Pellets have a 30% chance to set enemies ablaze for 60% of the damage over 2s. Burning enemies that die spread the flames to everything around them."},
 			 {"id": "big_game", "name": "Big Game Shells", "priority": true, "desc": "Blasts aim at elites and bosses first. Pellets deal +50% damage to them and stun them."},
-			 {"id": "salt", "name": "Rock Salt", "desc": "Pellets weaken enemies (they deal 30% less damage) and make them take 15% more damage, for 3s."}],
+			 {"id": "salt", "name": "Flash Powder", "desc": "Pellets have a 15% chance to stun enemies for 0.6s. Stunned enemies take 20% more damage from the shotgun."}],
 			[{"id": "double", "name": "Double Barrel", "desc": "Every blast is followed by a second blast 0.2s later."},
 			 {"id": "flechette", "name": "Flechettes", "desc": "Pellets pierce 2 more enemies and fly 50% farther."},
 			 {"id": "frag_shell", "name": "Frag Shells", "desc": "The first pellet of each blast to hit explodes, dealing 150% damage to everything around the target."}],
-			[{"id": "concussive", "name": "Concussive Shells", "desc": "Huge knockback, and hits slow enemies by 40% for 1.5s."},
+			[{"id": "concussive", "name": "Concussive Shells", "desc": "Huge knockback, and hits stun enemies for 0.3s."},
 			 {"id": "ricochet", "name": "Ricochet", "desc": "Pellets bounce to 2 more enemies after their last hit."},
 			 {"id": "stagger", "name": "Stagger", "desc": "An enemy hit by 3 or more pellets from one blast is stunned for 1s."}],
 			[{"id": "auto", "name": "Full Auto", "desc": "Every 5s, fire 6 blasts in quick succession."},
-			 {"id": "ring", "name": "Thunder Blast", "desc": "Every 4th blast also fires a ring of 16 pellets all around you."},
+			 {"id": "ring", "name": "Inferno Blast", "dot_chance": 0.5, "dot_kind": "burn", "desc": "Every 4th blast also fires a ring of 16 pellets all around you. Each pellet has a 50% chance to set enemies ablaze for 60% of the damage over 2s."},
 			 {"id": "breach", "name": "Breaching Charge", "desc": "Every 6s, a shaped charge blasts a wide cone in front of you for 400% damage with huge knockback."}],
 		],
 	},
 	"smg": {
 		"name": "Viper SMG", "projectile": true, "desc": "Sprays quick bursts of inaccurate rounds at the nearest enemy.", "unit": "round",
 		"base": {"damage": 3.0, "count": 5, "interval": 1.0, "pierce": 1},
-		"steps": [
-			{"count": 2}, {"damage": 2.0}, {"interval": 0.88}, {"count": 2}, {"damage": 2.0},
-			{"pierce": 1}, {"interval": 0.88}, {"count": 2}, {"damage": 3.0},
-		],
 		"traits": [
 			[{"id": "mag", "name": "Extended Mag", "desc": "+4 rounds per burst."},
-			 {"id": "tracer", "name": "Tracer Rounds", "priority": true, "desc": "Bursts lock onto elites and bosses first. Hits mark enemies: they take 15% more damage from everything for 2s."},
+			 {"id": "tracer", "name": "Tracer Rounds", "priority": true, "desc": "Bursts lock onto elites and bosses first. Hits add 3 Chill."},
 			 {"id": "light", "name": "Light Rounds", "desc": "Rounds fly 40% faster, and +20% attack speed."}],
 			[{"id": "spray", "name": "Spray and Pray", "desc": "Bursts spread across up to 5 different targets."},
 			 {"id": "laser", "name": "Laser Sight", "desc": "A tight spread and +1 pierce."},
-			 {"id": "suppressor", "name": "Suppressor", "desc": "Hits slow enemies by 25% for 1.5s."}],
+			 {"id": "frostbite", "name": "Frostbite Rounds", "desc": "Each round adds 6 Chill. A sustained burst freezes one enemy in about a second."}],
 			[{"id": "hose", "name": "Bullet Hose", "desc": "+100% attack speed, at 25% less damage per round."},
 			 {"id": "hot", "name": "Hot Barrel", "desc": "Each round in a burst deals 8% more than the last."},
 			 {"id": "twin", "name": "Twin SMGs", "desc": "Every round is matched by a round from a second SMG at the second-nearest enemy, for 50% damage."}],
-			[{"id": "toxic", "name": "Toxic Rounds", "dot_chance": 0.3, "dot_kind": "poison", "desc": "Hits have a 30% chance to poison enemies for 50% of the damage over 3s. Poisoned enemies that die burst, poisoning everything around them."},
-			 {"id": "ricochet", "name": "Ricochet", "desc": "Rounds bounce to 2 more enemies after their last hit."},
-			 {"id": "corrode", "name": "Corrosive Rounds", "desc": "Each hit makes the enemy take 3% more damage from everything for 3s, stacking up to +30%."}],
+			[{"id": "toxic", "name": "Winter Rounds", "desc": "Hits slow enemies by 30% for 2s, or by 50% if they have any Chill."},
+			 {"id": "livewire", "name": "Deep Freeze", "desc": "Every enemy you freeze sends out a burst of frost: 40 Chill to enemies within 120 px."},
+			 {"id": "corrode", "name": "Brittle Cold", "desc": "Enemies with any Chill take 15% more damage from the SMG."}],
 			[{"id": "storm", "name": "Lead Storm", "desc": "Every 8s, spin and spray rounds in every direction for 2s."},
 			 {"id": "drum", "name": "Drum Mag", "desc": "Every 3rd burst is three times as long."},
 			 {"id": "sentry", "name": "Sentry Turret", "desc": "Every 10s, drop a turret for 6s that fires rounds at the nearest enemy 8 times a second."}],
@@ -666,46 +843,38 @@ var WEAPONS := {
 	"rifle": {
 		"name": "Vanguard Rifle", "projectile": true, "desc": "Fires accurate 3-round bursts that pierce, at long range.", "unit": "round",
 		"base": {"damage": 8.0, "count": 3, "interval": 1.2, "pierce": 2},
-		"steps": [
-			{"damage": 4.0}, {"count": 1}, {"interval": 0.88}, {"pierce": 1}, {"damage": 5.0},
-			{"count": 1}, {"interval": 0.88}, {"damage": 6.0}, {"pierce": 1},
-		],
 		"traits": [
 			[{"id": "marksman", "name": "Marksman", "desc": "Fire one heavy round per burst that deals the whole burst's damage x1.5, with +3 pierce."},
 			 {"id": "auto", "name": "Full Auto", "desc": "+3 rounds per burst."},
 			 {"id": "barrel", "name": "Long Barrel", "desc": "+40% damage, +2 pierce, and rounds fly 30% faster."}],
 			[{"id": "ap", "name": "Armor Piercing", "priority": true, "desc": "Bursts aim at elites and bosses first. +3 pierce, and +40% damage to elites and bosses."},
-			 {"id": "incendiary", "name": "Incendiary", "dot_chance": 0.4, "dot_kind": "burn", "desc": "Hits have a 40% chance to set enemies ablaze for 50% of the damage over 2s."},
+			 {"id": "incendiary", "name": "Marking Rounds", "desc": "Hits make enemies take 15% more damage from everything for 3s."},
 			 {"id": "headhunter", "name": "Headhunter", "desc": "Hits deal +60% damage to enemies above 75% HP."}],
 			[{"id": "grenade", "name": "Underbarrel Grenade", "desc": "Every 4th burst also fires a grenade that explodes for 200% damage."},
-			 {"id": "suppress", "name": "Suppressing Fire", "desc": "Hits slow enemies by 30% for 1.5s."},
+			 {"id": "suppress", "name": "Arc Rounds", "desc": "Hits have a 25% chance to leave enemies Shocked for 3s."},
 			 {"id": "bayonet", "name": "Bayonet", "desc": "Every 0.8s, stab an enemy that gets within close range for 150% damage, shoving it away."}],
 			[{"id": "explosive", "name": "Explosive Rounds", "desc": "Every hit sets off a small blast that deals 40% damage to enemies around the target."},
-			 {"id": "shred", "name": "Shredder", "desc": "Hits make enemies take 20% more damage from everything for 2s."},
+			 {"id": "conduct", "name": "Conductive Rounds", "desc": "Hits leave every enemy the round pierces Shocked for 3s, and Shocked enemies take 20% more damage from the rifle."},
 			 {"id": "execute", "name": "Executioner", "desc": "Hits deal +60% damage to enemies under 40% HP."}],
 			[{"id": "overwatch", "name": "Overwatch", "desc": "Every 4s, a sniper round hits the toughest enemy in range (elites and bosses first) for 10x damage."},
-			 {"id": "sweep", "name": "Sweeping Fire", "desc": "Every 6s, spray 20 rounds across a 120 degree arc."},
+			 {"id": "coldfront", "name": "Storm Front", "desc": "Every 6s, fire a fan of 20 lightning shards across a 120 degree arc. Each deals 40% damage and leaves enemies Shocked for 3s."},
 			 {"id": "drone", "name": "Support Drone", "desc": "A drone circles you, firing a round at a random nearby enemy 4 times a second."}],
 		],
 	},
 	"launcher": {
 		"name": "40mm Launcher", "desc": "Fires 40mm shells that explode and knock enemies back. Traits load crowd-control shells.", "unit": "shell",
 		"base": {"damage": 22.0, "count": 1, "interval": 2.0, "radius": 55.0},
-		"steps": [
-			{"damage": 10.0}, {"radius": 10.0}, {"interval": 0.88}, {"count": 1}, {"damage": 12.0},
-			{"radius": 10.0}, {"interval": 0.88}, {"damage": 14.0}, {"count": 1},
-		],
 		"traits": [
 			[{"id": "concussion", "name": "Concussion Shells", "desc": "Blasts stun enemies for 1.2s."},
 			 {"id": "incendiary", "name": "Incendiary Shells", "dot_chance": 0.5, "dot_kind": "burn", "desc": "Blasts leave burning ground for 3s. Every 0.5s, enemies on it have a 50% chance to catch fire."},
-			 {"id": "cryo", "name": "Cryo Shells", "desc": "Blasts slow enemies by 50% for 2.5s."}],
+			 {"id": "cryo", "name": "Thermobaric Shells", "dot_kind": "burn", "desc": "Blasts set every enemy hit ablaze for 30% of the damage over 3s. Burning enemies take 25% more damage from the launcher."}],
 			[{"id": "bunker", "name": "Bunker Buster", "priority": true, "desc": "Shells aim at elites and bosses first and deal +60% damage to them."},
-			 {"id": "shock", "name": "Shock Shells", "desc": "Blasts arc to 5 more enemies nearby for 60% damage, stunning them for 0.5s."},
+			 {"id": "shock", "name": "Cinder Shells", "dot_kind": "burn", "desc": "Blasts set every enemy hit ablaze for 40% of the damage over 3s, and scatter embers that ignite up to 5 more enemies nearby."},
 			 {"id": "loader", "name": "Autoloader", "desc": "+35% attack speed, at 15% less damage per shell."}],
 			[{"id": "cluster", "name": "Cluster Shells", "desc": "Blasts scatter 4 bomblets that explode for 40% damage."},
 			 {"id": "gravity", "name": "Gravity Shells", "desc": "Blasts pull enemies in toward the center."},
 			 {"id": "skip", "name": "Skip Shells", "desc": "Shells bounce on after landing and explode again a little farther on, for 60% damage."}],
-			[{"id": "gas", "name": "Tear Gas", "desc": "Blasts leave a gas cloud for 4s: enemies inside are slowed 35% and take 25% more damage."},
+			[{"id": "gas", "name": "Burning Gas", "dot_kind": "burn", "desc": "Blasts leave a gas cloud for 4s that sets the enemies inside ablaze."},
 			 {"id": "airburst", "name": "Airburst", "desc": "Blasts are 60% bigger."},
 			 {"id": "shrapnel", "name": "Shrapnel Shells", "desc": "Blasts throw 8 shrapnel pieces that pierce 2 enemies each for 35% damage."}],
 			[{"id": "barrage", "name": "Barrage", "desc": "Every 7s, fire 8 shells in a ring around you."},
@@ -716,10 +885,6 @@ var WEAPONS := {
 	"riot_shield": {
 		"name": "Riot Shield", "desc": "Has a 50% chance to block each enemy shot from the front, and bashes nearby enemies, knocking them back and stunning them. +2 armor.", "unit": "bash", "melee": true,
 		"base": {"damage": 14.0, "interval": 2.2, "radius": 95.0, "stun": 0.5},
-		"steps": [
-			{"damage": 8.0}, {"radius": 12.0}, {"stun": 0.2}, {"interval": 0.88}, {"damage": 10.0},
-			{"radius": 12.0}, {"stun": 0.2}, {"interval": 0.88}, {"damage": 12.0},
-		],
 		"traits": [
 			[{"id": "charge", "name": "Shield Charge", "priority": true, "desc": "The shield turns toward elites and bosses first. Bashes surge 90 px further, deal +50% damage, and double damage to elites and bosses."},
 			 {"id": "wall", "name": "Riot Wall", "desc": "Bashes hit all around you, and the shield's 50% block chance covers every side."},
@@ -729,9 +894,9 @@ var WEAPONS := {
 			 {"id": "second_wind", "name": "Second Wind", "desc": "Each bash heals 0.5 HP for every enemy it hits (up to 3 HP)."}],
 			[{"id": "concuss", "name": "Concussion", "desc": "Stuns last twice as long, and stunned enemies take 25% more damage."},
 			 {"id": "shockwave", "name": "Shockwave", "desc": "Bashes send 3 piercing shockwaves out in a fan (70% damage each)."},
-			 {"id": "rebound", "name": "Rebound", "desc": "Each bash is followed 0.4s later by a pulse all around you for 50% damage."}],
+			 {"id": "static", "name": "Stun Pulse", "desc": "Each bash is followed 0.4s later by a pulse all around you for 50% damage that stuns enemies for 0.6s."}],
 			[{"id": "deflect", "name": "Deflector", "desc": "Blocked shots are fired back as your own, dealing 100% bash damage."},
-			 {"id": "riot", "name": "Riot Control", "desc": "Bashes slow enemies by 50% for 2.5s."},
+			 {"id": "coldsnap", "name": "Dead Weight", "desc": "Bashes weaken enemies for 4s (they deal 30% less damage). Weakened enemies take 25% more damage from the shield."},
 			 {"id": "intimidate", "name": "Intimidate", "desc": "Enemies within bash range are weakened: they deal 30% less damage."}],
 			[{"id": "aegis", "name": "Aegis", "desc": "Every 12s, gain an overshield worth 15% of max HP (up to 50%)."},
 			 {"id": "quake", "name": "Earthshaker", "desc": "Every 3rd bash slams the ground: twice the radius, double damage and a 1.5s stun all around."},
@@ -741,10 +906,6 @@ var WEAPONS := {
 	"greataxe": {
 		"name": "Great-Axe", "desc": "Slow, crushing swings that cleave through everything in a wide arc in front of you.", "unit": "swing", "melee": true,
 		"base": {"damage": 26.0, "interval": 1.8, "radius": 115.0},
-		"steps": [
-			{"damage": 10.0}, {"radius": 12.0}, {"interval": 0.88}, {"damage": 12.0}, {"radius": 12.0},
-			{"interval": 0.88}, {"damage": 14.0}, {"radius": 14.0}, {"damage": 16.0},
-		],
 		"traits": [
 			[{"id": "whirlwind", "name": "Whirlwind", "desc": "Swings spin all the way around you, at 85% damage."},
 			 {"id": "heavy", "name": "Heavy Head", "desc": "+60% damage and huge knockback, but -13% attack speed."},
@@ -756,20 +917,16 @@ var WEAPONS := {
 			 {"id": "backswing", "name": "Backswing", "desc": "Every swing is followed by a backswing 0.25s later for 70% damage."},
 			 {"id": "chop", "name": "Overhead Chop", "desc": "Every 3rd swing is an overhead chop: a narrow strike with double the reach for 250% damage."}],
 			[{"id": "frenzy", "name": "Blood Frenzy", "desc": "Each kill gives +4% attack speed for 4s, stacking up to +40%."},
-			 {"id": "sunder", "name": "Sunder", "desc": "Hits make enemies take 25% more damage from everything for 3s."},
-			 {"id": "cripple", "name": "Hamstring", "desc": "Hits slow enemies by 40% for 2s."}],
+			 {"id": "sunder", "name": "Open Wounds", "desc": "Bleeding enemies take 25% more damage from the axe."},
+			 {"id": "glacial", "name": "Concussive Edge", "desc": "Hits stun enemies for 0.4s. Stunned enemies take 50% more damage from the axe."}],
 			[{"id": "earthsplitter", "name": "Earthsplitter", "desc": "Every 4th swing slams the ground: a shockwave all around you with double the reach, 200% damage and a 1s stun."},
 			 {"id": "harvest", "name": "Reaper's Harvest", "desc": "Kills heal 0.5 HP. Every 25 kills, unleash a huge spinning sweep with triple the reach for 300% damage."},
-			 {"id": "warcry", "name": "War Cry", "desc": "Every 10s, roar: enemies around you are stunned for 1.2s and take 30% more damage for 4s, and you get +30% attack speed for 4s."}],
+			 {"id": "warcry", "name": "War Cry", "desc": "Every 10s, roar: enemies around you are stunned for 1.2s, and you get +30% attack speed for 4s."}],
 		],
 	},
 	"rapier": {
 		"name": "Duelist's Rapier", "desc": "Lightning-fast thrusts that pierce everything in a narrow line toward the nearest enemies.", "unit": "thrust", "melee": true,
 		"base": {"damage": 9.0, "count": 1, "interval": 0.7, "length": 135.0},
-		"steps": [
-			{"damage": 4.0}, {"interval": 0.88}, {"count": 1}, {"damage": 5.0}, {"length": 20.0},
-			{"interval": 0.88}, {"damage": 6.0}, {"count": 1}, {"damage": 7.0},
-		],
 		"traits": [
 			[{"id": "riposte", "name": "Riposte", "desc": "When you're hit, instantly counter with 5 thrusts at nearby enemies for 150% damage (at most once per second)."},
 			 {"id": "longblade", "name": "Long Blade", "desc": "+60% reach and wider thrusts."},
@@ -791,23 +948,19 @@ var WEAPONS := {
 	"grenade": {
 		"name": "Tactical Grenades", "desc": "Lobs grenades into the thickest crowds. Blasts weaken enemies (they deal 30% less damage) and slow them by 20%.", "unit": "grenade",
 		"base": {"damage": 10.0, "count": 1, "interval": 2.4, "radius": 70.0, "duration": 2.5},
-		"steps": [
-			{"radius": 10.0}, {"duration": 0.5}, {"interval": 0.88}, {"count": 1}, {"damage": 6.0},
-			{"radius": 10.0}, {"duration": 0.5}, {"interval": 0.88}, {"count": 1},
-		],
 		"traits": [
-			[{"id": "flashbang", "name": "Flashbang", "desc": "Blasts stun enemies for 1s."},
+			[{"id": "flashbang", "name": "Rot Grenades", "dot_kind": "poison", "desc": "Blasts poison enemies for 40% of the damage over 3s."},
 			 {"id": "frag", "name": "Fragmentation", "desc": "+100% blast damage, and each blast throws 6 shrapnel pieces for 40% damage."},
 			 {"id": "impact", "name": "Impact Fuse", "desc": "Grenades fly twice as fast, and you throw 1 more each time."}],
 			[{"id": "smoke", "name": "Smoke Screen", "desc": "Blasts leave smoke for 4s: enemies inside are weakened by 50%, and enemy shots that enter it are snuffed out."},
 			 {"id": "disruptor", "name": "Disruptor", "desc": "Blasts make enemies vulnerable: they take 30% more damage from everything while the debuff lasts."},
-			 {"id": "emp", "name": "EMP", "desc": "Blasts destroy enemy shots inside them and stun enemies for 0.5s."}],
+			 {"id": "emp", "name": "EMP", "desc": "Blasts destroy enemy shots inside them and weaken enemies by 50% instead of 30%."}],
 			[{"id": "sticky", "name": "Sticky Bombs", "priority": true, "desc": "Grenades are thrown at elites and bosses first and stick to them, exploding 1s later for 250% damage."},
 			 {"id": "cluster", "name": "Cluster Charge", "desc": "Each blast scatters 3 bomblets that burst for 50% damage with the same debuffs."},
 			 {"id": "mines", "name": "Proximity Mines", "desc": "Every 3rd grenade also leaves a mine for up to 8s that goes off for 200% damage when an enemy comes close."}],
 			[{"id": "nerve", "name": "Nerve Gas", "dot_chance": 0.5, "dot_kind": "poison", "desc": "Blasts have a 50% chance to poison each enemy for 100% damage over 4s. Poisoned enemies that die spread it to everything around them."},
-			 {"id": "cryo", "name": "Cryo Charge", "desc": "Blasts slow enemies by 60% instead of 20%, and slowed enemies take 20% more damage from grenades."},
-			 {"id": "shock", "name": "Shock Charge", "desc": "Blasts arc to 4 enemies outside the blast for 80% damage, debuffing them too."}],
+			 {"id": "cryo", "name": "Corrosive Charge", "desc": "Poisoned enemies take 20% more damage from grenades."},
+			 {"id": "shock", "name": "Chain Charge", "desc": "Blasts also chain to 4 enemies outside the blast for 80% damage, debuffing them too."}],
 			[{"id": "saturation", "name": "Saturation", "desc": "Every 8s, throw 8 grenades at enemies all around you."},
 			 {"id": "lingering", "name": "Lingering Agents", "desc": "Debuffs from grenades last twice as long, and blasts are 40% bigger."},
 			 {"id": "carpet", "name": "Carpet Bomb", "desc": "Every 10s, 7 grenades land one after another in a line through the thickest crowd nearby."}],
@@ -816,18 +969,20 @@ var WEAPONS := {
 }
 
 
-# --- Weapon rewards (GAME_MODES "weapon_rewards": Test Lab only) -----------------------------
+# --- Weapon rewards ----------------------------------------------------------------------------
+# Tried in the Test Lab, the only rules since 3 Dec 2026 (the old 10-level rules, where level-ups
+# rolled weapon cards, were deleted then).
 # Weapons are earned, not rolled on level-ups: level-ups offer generic traits only. An Outpost's
-# Supply Cache offers a new weapon (the first LAB_OUTPOST_WEAPONS of them); a Camp's Trait Chest, a
+# Supply Cache offers a new weapon (the first OUTPOST_WEAPONS of them); a Camp's Trait Chest, a
 # Stronghold's Camp Chest and an Event Chest each also give one weapon level. Weapons level
-# 1..LAB_WEAPON_MAX_LEVEL with 4 bigger steps, and the stats of the 5 removed steps are baked into
+# 1..WEAPON_MAX_LEVEL with 4 bigger steps, and the stats of the old rules' 5 other steps are baked into
 # the trait tiers: picking any trait of tier n also grants "packages"[n] (so power is the same as the
-# old 9 steps, whatever trait is picked). Standard mode keeps WEAPONS' 9 steps and WEAPON_MAX_LEVEL.
+# old 9 steps, whatever trait is picked).
 # Per weapon: steps + packages together equal WEAPONS' 9 steps (checked in tests/camp_test.gd).
-const LAB_WEAPON_MAX_LEVEL := 5
-const LAB_OUTPOST_WEAPONS := 2         # Outposts that offer a new weapon (the 3 slots less the hero's)
-const LAB_REWARD_CARDS := 3            # cards on a weapon reward screen
-var LAB_WEAPONS := {
+const OUTPOST_WEAPONS := 2         # Outposts that offer a new weapon (the 3 slots less the hero's)
+const WEAPON_REWARD_CARDS := 3            # cards on a weapon reward screen
+const REWARD_BONUS_MIN_TIER := 1          # fallback (no weapon card to offer): a level-up of Rare (1) or better traits
+var WEAPON_LEVELS := {
 	"pistol": {
 		"steps": [{"interval": 0.88, "damage": 2.0}, {"count": 1, "damage": 2.0}, {"interval": 0.88, "pierce": 1, "damage": 1.0}, {"damage": 3.0}],
 		"packages": [{"damage": 1.0}, {"damage": 1.0}, {"damage": 1.0}, {"count": 1}, {"interval": 0.88, "damage": 1.0}],
@@ -879,6 +1034,9 @@ const DODGE_GRACE := 0.1       # extra invulnerability after the dash ends
 # between runs, and used up one per use: on level-up cards and Event/Camp Chests. "price" in
 # crystals (placeholder prices: tune them here).
 const CONSUMABLE_MAX_STOCK := 99
+## How many of each a run brings in (the rest of your stock stays home). A quest challenge will
+## raise these later.
+const CONSUMABLE_RUN_LIMIT := {"reroll": 4, "banish": 3, "echo": 2}
 const CONSUMABLE_ORDER := ["reroll", "banish", "echo"]
 var CONSUMABLES := {
 	"reroll": {"name": "Reroll Token", "short": "Reroll", "color": Color("4fa8ff"), "price": 25,
@@ -893,10 +1051,14 @@ var CONSUMABLES := {
 # Now and then an event site appears somewhere off-screen (an arrow on the screen edge points
 # to it). Walking up to it shows a short summary of its task; stepping into its area starts
 # it, with a time limit. Clearing it drops an Event Chest holding an event trait for one of
-# the guns you have (EVENT_TRAITS below). Only one event is on the map at a time, and each
-# event type appears at most once per run.
-const EVENT_FIRST := 60.0         # seconds into a run before the first event appears
-const EVENT_GAP := 30.0           # seconds after one event ends before the next appears
+# the guns you have (EVENT_TRAITS below). Up to three are on the map at once (EVENT_SECOND_AT), and each
+# event type doesn't repeat until every type has appeared (then a new round starts).
+const EVENT_FIRST := 45.0         # seconds into a run before the first event appears
+const EVENT_GAP := 15.0           # seconds after one event ends before the next appears
+const EVENT_SPAWN_GAP := 30.0         # seconds after one spawns before another may (while there is room)
+const EVENT_SECOND_AT := 120.0        # from this run time two events may be on the map at once
+const EVENT_THIRD_AT := 300.0         # ...and from this time three
+const EVENT_MIN_SEPARATION := 2000.0  # a new event appears at least this far from the others
 const EVENT_LAST_CALL := 60.0     # no new events in the last minute before the boss
 const EVENT_SPAWN_DIST := [2850.0, 4050.0]  # how far from you a new event appears
 const EVENT_NOTICE_DIST := 430.0  # the task panel (right edge) appears when you get this close
@@ -913,7 +1075,7 @@ var EVENTS := {
 		"color": Color("ffb13d"), "weight": 3, "radius": 120.0, "time": 90.0,
 		"count": 3, "hp_mult": 7.0, "damage_mult": 1.5},
 	"beacon": {"name": "Light the Beacon", "task": "Stand in the light for %d seconds to kindle the beacon.", "start_hint": "Step into the light to begin.",
-		"color": Color("7fe3ff"), "weight": 2, "radius": 150.0, "time": 60.0,
+		"color": Color("7fe3ff"), "weight": 2, "radius": 280.0, "time": 60.0,
 		"charge": 15, "wave_every": 4.0, "wave_size": 6},
 	"nests": {"name": "Burn the Nests", "task": "Destroy the %d nests before they overrun you.", "start_hint": "Get close to wake them.",
 		"color": Color("9be36b"), "weight": 2, "radius": 240.0, "time": 75.0,
@@ -988,13 +1150,13 @@ var EVENT_TRAITS := {
 var CAMP_TRAITS := {
 	"pistol": [{"id": "cp_bounty", "name": "Bounty Rounds", "desc": "+50% damage to elites, champions and camp guards. Killing one fires a ring of 8 bullets."}],
 	"shotgun": [{"id": "cp_breach", "name": "Breach and Clear", "desc": "Hits on enemies at full HP deal +60% damage and stun them for 0.4s."}],
-	"smg": [{"id": "cp_suppress", "name": "Suppressing Fire", "desc": "An enemy hit 4 times within 1s is slowed by 30% and weakened by 25% for 2s."}],
+	"smg": [{"id": "cp_suppress", "name": "Suppressing Fire", "desc": "An enemy hit 4 times within 1s is slowed by 40% for 2s and gains 30 Chill."}],
 	"rifle": [{"id": "cp_watch", "name": "Watchtower", "desc": "After standing still for 1s: +50% damage and +30% attack speed until you move."}],
 	"launcher": [{"id": "cp_siege", "name": "Siege Shells", "desc": "Enemies it kills leave burning ground for 2.5s that deals 40% of its damage per second."}],
 	"riot_shield": [{"id": "cp_bulwark", "name": "Bulwark", "desc": "Every bash hit gives 3 shield, up to 20% of your max HP."}],
 	"greataxe": [{"id": "cp_pillage", "name": "Pillage", "desc": "Every 25 axe kills drop a healing orb and 3 crystals. Each kill has a 10% chance to drop a 5 XP gem."}],
 	"rapier": [{"id": "cp_duel", "name": "Duelist's Prize", "desc": "The toughest enemy near you is challenged: +75% damage against it. Killing it gives +30% attack speed for 5s."}],
-	"grenade": [{"id": "cp_keg", "name": "Powder Keg", "desc": "Every 12th hit sets off a powder keg: 250% damage in a wide blast that sets enemies on fire."}],
+	"grenade": [{"id": "cp_keg", "name": "Powder Keg", "desc": "Every 12th hit sets off a powder keg: 250% damage in a wide blast that poisons enemies for 30% of the damage over 3s."}],
 }
 
 
@@ -1015,7 +1177,6 @@ func find_event_trait(weapon_id: String, trait_id: String) -> Dictionary:
 # Unlimited, stackable stat boosts mixed into level-up choices. Each roll picks a rarity tier:
 # low tiers give small flat bonuses, high tiers give percentage bonuses or much larger flats.
 # They have no slots and never max out, so they also keep late-game menus fresh.
-const GENERIC_TRAIT_CHANCE := 0.35        # chance each level-up slot is a generic trait
 const GENERIC_TIER_WEIGHTS := [60, 28, 10, 2]
 var GENERIC_TIER_NAMES := ["Common", "Rare", "Epic", "Legendary"]
 var GENERIC_TIER_COLORS := [Color("7d8597"), Color("3a7bd5"), Color("8e44c9"), Color("d4a017")]
@@ -1058,16 +1219,18 @@ var GENERIC_TRAITS := {
 }
 
 
-func roll_generic_tier() -> int:
+## A rarity tier by GENERIC_TIER_WEIGHTS; with `min_tier` only tiers from there up can roll (the
+## weights keep their proportions).
+func roll_generic_tier(min_tier: int = 0) -> int:
 	var total := 0
-	for w in GENERIC_TIER_WEIGHTS:
-		total += w
+	for i in range(min_tier, GENERIC_TIER_WEIGHTS.size()):
+		total += GENERIC_TIER_WEIGHTS[i]
 	var roll := randi() % total
-	for i in GENERIC_TIER_WEIGHTS.size():
+	for i in range(min_tier, GENERIC_TIER_WEIGHTS.size()):
 		roll -= GENERIC_TIER_WEIGHTS[i]
 		if roll < 0:
 			return i
-	return 0
+	return min_tier
 
 
 # --- Destructible props ----------------------------------------------------------------
@@ -1123,13 +1286,14 @@ const SHRINE_LINGER := 3.0
 # Which program a run was started from. "standard" is MRL-Survivors; "test" is the Test Lab
 # desktop app, a sandbox for trying new game modes. A run knows its mode (World.game_mode /
 # World.mode). Test Lab runs pay real rewards and progress like any run, and try one new rule
-# at a time behind a flag: "weapon_rewards" (see LAB_WEAPONS). "title" heads the pre-run screen.
+# at a time behind a flag. "title" heads the pre-run screen, "desc" (optional) goes under it.
 var GAME_MODES := {
 	# Enemy camps and the Tab map / corner minimap were tried in the Test Lab first and are in the
-	# main game since 1 Dec 2026 (feedback): both modes have them.
+	# main game since 1 Dec 2026 (feedback): both modes have them. Weapon rewards (WEAPON_LEVELS, now
+	# the only rules) and the frost and shock status effects followed on 3 Dec 2026.
 	"standard": {"name": "MRL-Survivors", "title": "PREPARE FOR THE RUN", "color": Color("ffd36b"), "camps": true, "minimap": true},
 	"test": {"name": "Test Lab", "title": "TEST LAB", "color": Color("5fe08a"),
-		"desc": "Testing: weapons are rewards. Level-ups offer traits only; Outposts give weapons, Camps and events level them.", "camps": true, "minimap": true, "weapon_rewards": true},
+		"desc": "Nothing in testing right now: the same rules as MRL-Survivors.", "camps": true, "minimap": true},
 }
 
 # --- Enemy camps (GAME_MODES "camps": both modes) --------------------------------------------
@@ -1165,7 +1329,7 @@ const CAMP_ORDER := ["small", "medium", "large"]
 # Camp reward: a Trait Chest (a Weapon Trait pick). Stronghold: the Warchief's Camp Chest.
 const CAMP_CACHE_BONUS := 5           # crystals on top of CAMP_CACHE_CRYSTALS (the elite chest's, ELITE_CHEST_CRYSTALS)
 var TRAIT_CHEST_COLOR := Color("ffc94d")
-const CAMP_CACHE_CRYSTALS := [3, 6]   # (was 6-10; crystal economy)
+const CAMP_CACHE_CRYSTALS := [3, 6]   # crystal economy
 const CAMP_CACHE_XP := 25
 const CAMP_CACHE_HEAL := 0.3          # chance of a healing orb too
 const CAMP_CHIEF_CRYSTALS := 10       # the Warchief bursts into this many 1-crystal pickups (were 3 each)
@@ -1246,7 +1410,7 @@ var ENEMY_ABILITIES := {
 	"fireball": {"kind": "shoot", "name": "Fireball", "desc": "Hurls fireballs from range.", "cooldown": 3.4, "range": [0.0, 340.0], "windup": 0.3, "speed": 290.0, "damage": 0.75, "color": Color("ff8a3d")},
 	"charge": {"kind": "dash", "name": "Charge", "desc": "Winds up, then charges in a straight line.", "cooldown": 5.0, "range": [60.0, 340.0], "windup": 0.8, "speed": 470.0, "time": 0.6, "lane": true, "color": Color("ff4a3a")},
 	"lava_charge": {"kind": "dash", "name": "Molten Charge", "desc": "Charges in a straight line, leaving lava behind.", "cooldown": 5.5, "range": [60.0, 340.0], "windup": 0.8, "speed": 450.0, "time": 0.6, "lane": true, "lava_dps": 0.6, "lava_time": 2.2, "color": Color("ff7a2e")},
-	"blink": {"kind": "blink", "name": "Phase Step", "desc": "Fades out and reappears close to you.", "cooldown": 6.0, "range": [200.0, 520.0], "windup": 0.45, "near": [90.0, 130.0], "color": Color("8ff0f0")},
+	"blink": {"kind": "blink", "name": "Phase Step", "desc": "Marks a spot near you, fades out and reappears there.", "cooldown": 9.0, "range": [200.0, 520.0], "windup": 0.7, "near": [150.0, 220.0], "mark": true, "color": Color("8ff0f0")},
 	"blink_burst": {"kind": "blink", "name": "Flame Step", "desc": "Fades out, reappears near you and bursts into a ring of fireballs.", "cooldown": 6.5, "range": [200.0, 520.0], "windup": 0.45, "near": [110.0, 150.0], "burst": 8, "speed": 170.0, "damage": 0.6, "color": Color("ffb347")},
 	"leap": {"kind": "leap", "name": "Leap Slam", "desc": "Leaps onto a marked spot where you stand and slams the ground.", "cooldown": 5.5, "range": [110.0, 320.0], "windup": 0.25, "time": 0.85, "radius": 46.0, "damage": 1.3, "color": Color("ff9a6a")},
 	# Frostveil. "chill" = [slow amount, seconds] on hit; "frost_trail" leaves chilling ice.
@@ -1306,8 +1470,8 @@ var STAGES := {
 		# every 4 minutes, plus a health surge from 4:30, so flat armor and regen from gear pay
 		# off and a fresh save rarely sees 6:00 (about 1 in 4), while a full R set with ~25 toys
 		# clears about two runs in three.
-		"hp_mult": 1.0, "hp_growth": 150.0, "spawn_mult": 1.35, "damage_mult": 0.72,
-		"damage_growth": 240.0, "hp_surge_start": 270.0, "hp_surge_growth": 35.0,
+		"hp_mult": 1.0, "hp_growth": 150.0, "spawn_mult": 1.0, "damage_mult": 0.72,  # spawn_mult was 1.35 (3 Dec 2026: late game too crowded)
+		"damage_growth": 240.0, "hp_surge_start": 330.0, "hp_surge_growth": 70.0,  # was 270 / 35: late enemy HP was far too high (3 Dec 2026)
 		"elite_interval": 60.0, "swarm_interval": 45.0,
 		"reward_mult": 1.0, "victory_tokens": {"gold_sigil": 1, "gold_key": 1, "gold_ingot": 1},
 		"ground": Color("17211d"), "grid": Color(1, 1, 1, 0.035), "decor": "meadow", "accent": Color("8fb3d9"),
@@ -1360,41 +1524,28 @@ func find_trait(weapon_id: String, trait_id: String) -> Dictionary:
 	return {}
 
 
-## Highest weapon level: WEAPON_MAX_LEVEL, or LAB_WEAPON_MAX_LEVEL with `lab` (a mode with
-## "weapon_rewards"; see weapon_rewards()).
-func weapon_max_level(lab: bool = false) -> int:
-	return LAB_WEAPON_MAX_LEVEL if lab else WEAPON_MAX_LEVEL
-
-
-## True if a game mode (World.mode) uses the weapon-rewards rules.
-func weapon_rewards(mode: Dictionary) -> bool:
-	return bool(mode.get("weapon_rewards", false))
-
-
-## Stat step applied when reaching a level (2..max level).
-func step_for_level(weapon_id: String, level: int, lab: bool = false) -> Dictionary:
-	var steps: Array = LAB_WEAPONS[weapon_id]["steps"] if lab else WEAPONS[weapon_id]["steps"]
+## Stat step applied when reaching a level (2..WEAPON_MAX_LEVEL).
+func step_for_level(weapon_id: String, level: int) -> Dictionary:
+	var steps: Array = WEAPON_LEVELS[weapon_id]["steps"]
 	return steps[clampi(level - 2, 0, steps.size() - 1)]
 
 
-## The stats a trait pick of tier `tier` (0 = the first) grants its weapon (lab only; {} otherwise).
-func tier_package(weapon_id: String, tier: int, lab: bool = true) -> Dictionary:
-	if not lab or not LAB_WEAPONS.has(weapon_id):
-		return {}
-	var pk: Array = LAB_WEAPONS[weapon_id]["packages"]
+## The stats a trait pick of tier `tier` (0 = the first) grants its weapon.
+func tier_package(weapon_id: String, tier: int) -> Dictionary:
+	var pk: Array = WEAPON_LEVELS[weapon_id]["packages"]
 	return pk[tier] if tier >= 0 and tier < pk.size() else {}
 
 
-## Full stats of a weapon at a level. With `lab`, the lab steps apply instead, plus the packages
-## of the first `tiers` trait tiers taken (traits themselves not included).
-func weapon_stats(weapon_id: String, level: int, lab: bool = false, tiers: int = 0) -> Dictionary:
+## Full stats of a weapon at a level, plus the packages of the first `tiers` trait tiers taken
+## (traits themselves not included).
+func weapon_stats(weapon_id: String, level: int, tiers: int = 0) -> Dictionary:
 	var stats: Dictionary = WEAPONS[weapon_id]["base"].duplicate()
-	var steps: Array = LAB_WEAPONS[weapon_id]["steps"] if lab else WEAPONS[weapon_id]["steps"]
-	for lv in range(2, mini(level, weapon_max_level(lab)) + 1):
+	var steps: Array = WEAPON_LEVELS[weapon_id]["steps"]
+	for lv in range(2, mini(level, WEAPON_MAX_LEVEL) + 1):
 		_apply_step(stats, steps[lv - 2])
-	if lab:
-		for t in mini(tiers, LAB_WEAPONS[weapon_id]["packages"].size()):
-			_apply_step(stats, LAB_WEAPONS[weapon_id]["packages"][t])
+	var pk: Array = WEAPON_LEVELS[weapon_id]["packages"]
+	for t in mini(tiers, pk.size()):
+		_apply_step(stats, pk[t])
 	return stats
 
 

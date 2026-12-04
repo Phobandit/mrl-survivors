@@ -58,7 +58,7 @@ const STEPS := [
 	{"id": "survivors", "target": "app:survivors", "who": "yukiko", "until": "run_setup_shown", "checkpoint": "survivors",
 		"hint": "Double-click MRL-Survivors to open the game."},
 	{"id": "start_run", "target": "start_run", "who": "yukiko", "until": "run_started", "checkpoint": "survivors",
-		"hint": "Press Start Run. Survive as long as you can!"},
+		"hint": "Press Next, pick a stage, then press Start Run. Survive as long as you can!"},
 	{"id": "first_run", "until": "run_ended", "checkpoint": "survivors"},
 	{"id": "exit_program", "target": "exit_program", "who": "yukiko", "until": "desktop_shown", "checkpoint": "abby",
 		"hint": "Someone messaged you on the PC. Go back to the desktop."},

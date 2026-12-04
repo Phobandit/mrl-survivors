@@ -12,7 +12,8 @@ const FeaturedPage = preload("res://scripts/ui/pc/parlor/parlor_featured.gd")
 const SummonPage = preload("res://scripts/ui/pc/parlor/parlor_summon.gd")
 const ResultsPage = preload("res://scripts/ui/pc/parlor/parlor_results.gd")
 const ShopPage = preload("res://scripts/ui/pc/parlor/parlor_shop.gd")
-const RatesPage = preload("res://scripts/ui/pc/parlor/parlor_rates.gd")
+const ConsumablesPage = preload("res://scripts/ui/pc/parlor/parlor_consumables.gd")
+const RatesPage =preload("res://scripts/ui/pc/parlor/parlor_rates.gd")
 const SIZE := Vector2(1120, 570)  # fits above the taskbar at 1280 x 720
 const HISTORY_MAX := 50
 
@@ -23,6 +24,7 @@ const TABS := [
 	{"id": "equipment", "name": "Equipment Summons", "glyph": "E", "pool": "equipment"},
 	{"id": "relic", "name": "Mystery Boxes", "glyph": "M", "pool": "relic"},
 	{"id": "shop", "name": "Shop", "glyph": "$", "divider": true},
+	{"id": "consumables", "name": "Consumables", "glyph": "C"},
 	{"id": "rates", "name": "Rates & History", "glyph": "%", "divider": true},
 ]
 
@@ -98,6 +100,8 @@ func _make_page(id: String) -> Control:
 			scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 			scroll.add_child(shop)
 			p = scroll
+		"consumables":
+			p = ConsumablesPage.new()
 		"rates":
 			p = RatesPage.new()
 		_:

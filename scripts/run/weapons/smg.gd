@@ -1,7 +1,8 @@
 extends "res://scripts/run/weapons/weapon.gd"
 ## Viper SMG: rapid bursts of inaccurate rounds at the nearest enemy.
 ## "count" = rounds per burst, fired ROUND_GAP apart. Traits: mag/tracer/light,
-## spray/laser/suppressor, hose/hot/twin, toxic/ricochet/corrode, storm/drum/sentry.
+## spray/laser/frostbite, hose/hot/twin, toxic (Winter Rounds)/livewire (Deep Freeze)/corrode
+## (Brittle Cold), storm/drum/sentry. Leads with Chill and Slow.
 
 const COLOR := Color("7dffb0")
 const RANGE := 520.0
@@ -27,6 +28,26 @@ const SENTRY_RANGE := 420.0
 var sentry_t := 4.0
 var sentries: Array = []   # {"pos", "t", "shot", "fx"}
 
+
+const FROSTBITE_CHILL := 6.0   # Frostbite Rounds: Chill added per round
+const TRACER_CHILL := 3.0      # Tracer Rounds: Chill added per hit
+const DEEP_FREEZE_CHILL := 40.0  # Deep Freeze: Chill the burst adds
+const DEEP_FREEZE_RADIUS := 120.0
+
+
+## Deep Freeze: an enemy this SMG froze bursts frost on its neighbours (a trigger, see Weapon.trigger).
+func _on_freeze(e, _arg) -> void:
+	if not has("livewire"):
+		return
+	world.spawn_effect("ring", e.position, GameData.CHILL_COLOR, DEEP_FREEZE_RADIUS, 0.3)
+	for o in world.query_enemies(e.position, DEEP_FREEZE_RADIUS):
+		if o != e and not o.dead and not o.is_prop and o.position.distance_to(e.position) <= DEEP_FREEZE_RADIUS + o.radius:
+			o.apply_chill(DEEP_FREEZE_CHILL)
+
+
+## Brittle Cold: enemies with any Chill take 15% more damage from the SMG (the damage-taken pool).
+func damage_taken_bonus(e) -> float:
+	return 0.15 if has("corrode") and (e.chill > 0.0 or e.frozen_t > 0.0) else 0.0
 
 func interval() -> float:
 	return super() * (0.5 if has("hose") else 1.0) / (1.2 if has("light") else 1.0)
@@ -161,29 +182,26 @@ func _round(dir: Vector2, damage: float):
 	var spd := SPEED * (1.4 if has("light") else 1.0)
 	var p = spawn_projectile(player.position + dir * 14.0, dir * spd * randf_range(0.92, 1.08), damage, int(stats["pierce"]) + (1 if has("laser") else 0), 0.7, 3.0 * area(), COLOR, 5)
 	p.knockback = 25.0
-	if has("ricochet"):
-		p.bounces = 2
 	return p
+
+
+## Endless Mag: a kill during a burst adds 2 rounds to it (kill trigger, see Weapon.trigger).
+func _on_kill(e, _amount) -> void:
+	if has("ev_endless") and not e.is_prop and queue_left > 0 and endless_added < 24:
+		queue_left += 2
+		endless_added += 2
 
 
 func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
 	e.take_damage(amount, kb)
 	if e.dead:
-		if has("ev_endless") and not e.is_prop and queue_left > 0 and endless_added < 24:
-			queue_left += 2
-			endless_added += 2
 		return
 	if has("tracer"):
-		e.apply_vuln(0.15, 2.0)
-	if has("suppressor"):
-		e.apply_slow(0.25, 1.5)
-	if has("corrode") and not e.is_prop:
-		var stacks := mini(10, (int(e.get_meta("corrode", 0)) if e.vuln_t > 0.0 else 0) + 1)
-		e.set_meta("corrode", stacks)
-		e.apply_vuln(0.03 * stacks, 3.0)  # keeps the strongest, so the stacks build up
-	if has("toxic") and dot_roll("toxic"):
-		afflict(e, amount * 0.5 / 3.0, 3.0, "toxic")
-		spread_dot(e, VENOM_COLOR)
+		e.apply_chill(TRACER_CHILL)  # Tracer Rounds: hits add Chill
+	if has("frostbite"):
+		e.apply_chill(FROSTBITE_CHILL)  # Frostbite Rounds: every round builds Chill
+	if has("toxic") and not e.is_prop:  # Winter Rounds
+		e.apply_slow(0.5 if (e.chill > 0.0 or e.frozen_t > 0.0) else 0.3, 2.0)
 	if has("ev_viper") and not venom_busy:  # Viper Strike: every 6th hit on one enemy bursts
 		var n: int = int(e.get_meta("viper", 0)) + 1
 		if n >= 6:

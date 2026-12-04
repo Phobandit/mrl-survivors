@@ -55,6 +55,8 @@ func _ready() -> void:
 	if "stocked" in args:  # some crystals and consumables
 		Meta.crystals = 2400
 		Meta.stock = {"reroll": 2, "banish": 1}
+	if "traits_locked" in args:  # no hero traits earned yet (Start Run shows locks)
+		Meta.hero_traits_unlocked = {}
 	var lang_arg := args.find("lang")  # lang <code>: show the screen in that language (not saved)
 	if lang_arg >= 0 and lang_arg + 1 < args.size():
 		Loc.set_language(args[lang_arg + 1], false)
@@ -92,6 +94,9 @@ func _ready() -> void:
 				main.show_test_lab("pc")
 			else:
 				main.show_run_setup()
+			if "stage" in args:  # the stage page (after Next)
+				await get_tree().process_frame
+				main.current.show_stage_page()
 			if "details" in args:  # the hero popup, on the active hero or the one named after it
 				await get_tree().process_frame
 				var di := args.find("details")
@@ -222,9 +227,9 @@ func _ready() -> void:
 				lp.name_edit.caret_column = 3
 				lp._update_name_box()
 			for a in args:
-				if a in ["disclaimer", "boot", "login", "desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "parley_patch", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates", "parlor_results", "parlor_star", "parlor_relic", "parlor_toy_results", "collection", "collection_dolls", "collection_figures", "collection_merch", "collection_detail", "glossary"]:
+				if a in ["disclaimer", "boot", "login", "desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "parley_patch", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_consumables", "parlor_rates", "parlor_results", "parlor_star", "parlor_relic", "parlor_toy_results", "collection", "collection_dolls", "collection_figures", "collection_merch", "collection_detail", "glossary"]:
 					page = a
-			if page in ["desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "parley_patch", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates", "parlor_results", "parlor_star", "parlor_relic", "parlor_toy_results", "collection", "collection_dolls", "collection_figures", "collection_merch", "collection_detail", "glossary"]:
+			if page in ["desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "parley_patch", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_consumables", "parlor_rates", "parlor_results", "parlor_star", "parlor_relic", "parlor_toy_results", "collection", "collection_dolls", "collection_figures", "collection_merch", "collection_detail", "glossary"]:
 				SaveSlots.active_slot = 0 if "named" in args else 1  # shown as logged in, keeping the loaded save
 				main.show_pc("desktop")
 			elif not "name_box" in args and not "delete_box" in args:
@@ -256,14 +261,14 @@ func _ready() -> void:
 				if page == "daisy_chat":
 					main.current.page.window.close()
 					main.current.page.open_conversation("dm_daisy")
-			if page == "glossary":  # Glossary app: glossary [<weapon id>] [scrolled]
+			if page == "glossary":  # Glossary app: glossary [<weapon id> | status] [scrolled]
 				for app in load("res://scripts/ui/pc/pc_apps.gd").APPS:
 					if app["id"] == "glossary":
 						main.current.open_app(app)
 				await get_tree().process_frame
 				var gw = main.current.page.window
 				for a in args:
-					if GameData.WEAPONS.has(a):
+					if GameData.WEAPONS.has(a) or a == "status":
 						gw._show(a)
 				if "scrolled" in args:
 					await get_tree().process_frame
@@ -297,13 +302,19 @@ func _ready() -> void:
 				await get_tree().process_frame
 				var pa = main.current.page.window
 				match page:
-					"parlor_hero", "parlor_equipment", "parlor_shop", "parlor_rates", "parlor_relic":
+					"parlor_hero", "parlor_equipment", "parlor_shop", "parlor_consumables", "parlor_rates", "parlor_relic":
 						if page == "parlor_rates":  # a couple of summons for the history list
 							Meta.crystals += 1800
 							pa.summon("hero_common", 10)
 							Meta.tutorial = "done"  # (Equipment Banners open after the equipment tutorial)
 							pa.summon("equip_common", 10)
 						pa.show_tab(page.substr(7))
+						if page == "parlor_consumables" and "buy" in args:  # the Buy popup open on an Echo Charm, 3 chosen
+							await get_tree().process_frame
+							pa.find_child("Buy_echo", true, false).pressed.emit()
+							await get_tree().process_frame
+							pa.find_child("Plus", true, false).pressed.emit()
+							pa.find_child("Plus", true, false).pressed.emit()
 					"parlor_toy_results":  # a 10x Legendary Mystery Box
 						seed(5)
 						Meta.tokens["gold_key"] = 12
@@ -324,9 +335,9 @@ func _ready() -> void:
 				if page == "parley_dm":
 					pw.show_dms()
 				elif page == "parley_empty":
-					pw.open_thread("haven_hall/off_topic")
+					pw.open_thread("mrl_fanclub/off_topic")
 				elif page == "parley_patch":  # MRL Fanclub > #patch-notes (the bot's patch notes, the Mod group)
-					pw.open_thread("haven_hall/patch_notes")
+					pw.open_thread("mrl_fanclub/patch_notes")
 		"debug":  # the debug panel over the PC desktop (Start > Debug), after pressing a few of its buttons
 			load("res://scripts/ui/pc/save_slot_manager.gd").active_slot = 1  # shown as logged in, keeping the loaded save
 			main.show_pc("desktop")
@@ -947,7 +958,7 @@ func _ready() -> void:
 				await get_tree().create_timer(0.3).timeout
 				print("TOOLTIP visible=%s" % hud.tooltip.visible)
 			get_tree().paused = true
-		"weapon_reward":  # weapon_reward [new|level] [trait]: a Test Lab weapon reward pick (new weapons, or weapon levels)
+		"weapon_reward":  # weapon_reward [new|level|bonus] [melee]: a Test Lab weapon reward pick (new weapons, or weapon levels)
 			main.game_mode = "test"
 			main.start_run()
 			await get_tree().process_frame
@@ -957,7 +968,22 @@ func _ready() -> void:
 				w.player.weapons["shotgun"].level = 2
 				if "melee" in args:
 					w.player.add_weapon("greataxe")
-			w.queue_weapon_reward("level" if "level" in args else "new", "Camp" if "level" in args else "Outpost")
+			if "bonus" in args:  # every weapon maxed: the fallback bonus level-up
+				for wp in w.player.weapons.values():
+					wp.set_level(wp.max_level())
+				w.queue_weapon_reward("level", "Camp")
+			else:
+				w.queue_weapon_reward("level" if "level" in args else "new", "Camp" if "level" in args else "Outpost")
+		"debug_run":  # debug_run [tab name]: the debug panel over a run, on a tab (default Tuning)
+			main.start_run()
+			await get_tree().process_frame
+			main.open_debug_menu()
+			await get_tree().process_frame
+			for tc in main.debug_menu.find_children("*", "TabContainer", true, false):
+				var want_tab: String = args[2] if args.size() > 2 else "Tuning"
+				for i in tc.get_tab_count():
+					if tc.get_tab_title(i) == want_tab:
+						tc.current_tab = i
 		"pause":
 			main.start_run()
 			await get_tree().process_frame
@@ -974,7 +1000,7 @@ func _ready() -> void:
 			w.player.weapons[demo].add_trait(GameData.tier_choices(demo, 0)[0]["id"])
 			w.player.weapons[demo].level = 5
 			var opts := [{"kind": "trait", "id": demo, "tier": 1}, {"kind": "generic", "id": "crit_chance", "tier": 1}, {"kind": "generic", "id": "toughness", "tier": 3}]
-			if "milestone" in args:  # a Weapon Trait pick (player level 6): one card per held weapon
+			if "milestone" in args:  # a Weapon Trait pick (a Trait Chest): one card per held weapon
 				w.player.level = 6
 				opts = w.player.get_trait_options()
 			if "commons" in args:
@@ -995,7 +1021,7 @@ func _ready() -> void:
 			elif "chest" in args:  # an Event Chest instead
 				w.open_event_chest()
 			else:
-				w.hud.show_level_up(opts, false, "level" if "milestone" in args else "")
+				w.hud.show_level_up(opts, false, "chest" if "milestone" in args else "")
 		_:
 			main.show_menu()
 	await get_tree().process_frame

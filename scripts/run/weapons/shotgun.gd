@@ -1,7 +1,7 @@
 extends "res://scripts/run/weapons/weapon.gd"
 ## Breacher Shotgun: a short-range spread of pellets at the nearest enemy, heavy knockback.
 ## "count" = pellets per blast. Traits: slug/choke/sawed, dragon/big_game/salt,
-## double/flechette/frag_shell, concussive/ricochet/stagger, auto/ring/breach.
+## double/flechette/frag_shell, concussive/ricochet/stagger, auto/ring/breach. Leads with Stun and Burn (salt = Flash Powder, ring = Inferno Blast).
 
 const COLOR := Color("ffb347")
 const SLUG_COLOR := Color("fff1a8")
@@ -58,7 +58,8 @@ func _blast(dir: Vector2) -> void:
 			_pellet(dir.rotated(off), dmg(), randf_range(0.85, 1.15))
 	if has("ring") and blasts % 4 == 0:
 		for i in 16:
-			_pellet(Vector2.from_angle(TAU * i / 16.0), dmg(), 1.0)
+			var rp = _pellet(Vector2.from_angle(TAU * i / 16.0), dmg(), 1.0)
+			rp.tags["fire_ring"] = true  # Inferno Blast: these pellets may set enemies ablaze
 
 
 func _pellet(dir: Vector2, damage: float, speed_k: float):
@@ -86,6 +87,8 @@ func _four_winds() -> void:
 
 
 func on_projectile_hit(p, e) -> void:
+	if p.tags.has("fire_ring") and not e.is_prop and dot_roll("ring"):
+		afflict(e, p.damage * 0.6 / 2.0, 2.0, "ring")
 	# Frag Shells: the first pellet of a blast to hit explodes around its target
 	if has("frag_shell") and p.tags.has("blast") and int(p.tags["blast"]) != fragged_blast:
 		fragged_blast = int(p.tags["blast"])
@@ -160,6 +163,12 @@ func _breach(dir: Vector2) -> void:
 		deal(e, dmg() * 4.0, diff.normalized() * 700.0)
 
 
+## Close Quarters: a kill within point-blank range heals 1 HP (kill trigger, see Weapon.trigger).
+func _on_kill(e, _amount) -> void:
+	if has("ev_close") and not e.is_prop and e.position.distance_to(player.position) <= POINT_BLANK:
+		player.heal(1.0)
+
+
 func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
 	var dist: float = e.position.distance_to(player.position)
 	var big: bool = has("big_game") and is_big(e)
@@ -168,15 +177,17 @@ func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
 	if has("ev_close"):  # Close Quarters: up to double damage at point blank
 		amount *= 1.0 + clampf(1.0 - dist / RANGE, 0.0, 1.0)
 	e.take_damage(amount, kb)
-	if has("ev_close") and e.dead and not e.is_prop and dist <= POINT_BLANK:
-		player.heal(1.0)
 	if big:
 		e.apply_stun(0.6)  # elites shrug off half of it, bosses three quarters
 	if has("dragon") and dot_roll("dragon"):
 		afflict(e, amount * 0.6 / 2.0, 2.0, "dragon")
 		spread_dot(e, Color("ff7a2e"))
-	if has("concussive"):
-		e.apply_slow(0.4, 1.5)
-	if has("salt") and not e.dead and not e.is_prop:
-		e.apply_weaken(0.3, 3.0)
-		e.apply_vuln(0.15, 3.0)
+	if has("concussive") and not e.dead and not e.is_prop:
+		e.apply_stun(0.3)
+	if has("salt") and not e.dead and not e.is_prop and randf() < 0.15:
+		e.apply_stun(0.6)
+
+
+## Flash Powder: stunned enemies take 20% more damage from the shotgun.
+func damage_taken_bonus(e) -> float:
+	return 0.2 if has("salt") and e.stun_t > 0.0 else 0.0

@@ -2,7 +2,7 @@
 	"_help": "Parley conversations. Every text field (server, category and channel names, message text) is either plain text or {\"en\": ..., \"zh_CN\": ...}; a missing language falls back to en. Messages: author = a profiles.json id (\"player\" = the logged-in user), time = \"YYYY-MM-DDTHH:MM\". Thread ids: \"<server id>/<channel id>\" for channels, the dm id for direct messages.",
 	"servers": [
 		{
-			"id": "haven_hall",
+			"id": "mrl_fanclub",
 			"name": {"en": "MRL Fanclub", "zh_CN": "MRL 粉丝团"},
 			"icon": "",
 			"color": "#c0733a",
@@ -57,6 +57,25 @@
 								{"author": "kurikuripaniya", "time": "2026-11-29T10:31", "text": {"en": "Postman come!! ...is not my box. Is neighbor box. I am sad now."}}
 							]
 						},
+							{
+								"id": "mrl_s",
+								"name": {"en": "MRL-S", "zh_CN": "MRL-S"},
+								"messages": [
+									{"author": "chaos", "time": "2026-12-02T19:12", "text": {"en": "new pb!! 6:17 on Moonlit Meadow. got swarmed by a camp at the end but it was a good run", "zh_CN": "新纪录！月光草地 6:17。最后被营地围了，不过这局不错"}},
+									{"author": "kurikuripaniya", "time": "2026-12-02T19:14", "text": {"en": "Congratulation!! My best is 3 minute. I stand in the light of beacon and the enemies come, many many.", "zh_CN": "恭喜！！我最好是 3 分钟。我站在灯塔的光里，敌人来了，好多好多。"}},
+									{"author": "chaos", "time": "2026-12-02T19:15", "text": {"en": "the beacon one is rough early. go for the pistol first, shotgun later", "zh_CN": "灯塔那个前期很难。先拿手枪，后面再拿霰弹枪"}},
+									{"author": "goon_lord", "time": "2026-12-02T19:21", "text": {"en": "i got the frost grenade build going and everything just stands there. FROZEN. i am a god", "zh_CN": "我弄出了冰霜手雷流，所有敌人都呆在原地。冻住了。我是神"}},
+									{"author": "chaos", "time": "2026-12-02T19:22", "text": {"en": "shock chains on the SMG are also kind of silly. try it", "zh_CN": "冲锋枪的感电连锁也有点离谱。试试看"}},
+									{"author": "b_gt_a", "time": "2026-12-02T19:30", "text": {"en": "there are too many enemies. I can't see my own character. is that on purpose"}},
+									{"author": "kurikuripaniya", "time": "2026-12-02T19:31", "text": {"en": "Yes!! Many many enemy. Is like a party.", "zh_CN": "对！！好多好多敌人。像派对一样。"}},
+									{"author": "b_gt_a", "time": "2026-12-02T19:33", "text": {"en": "a party I did not RSVP to"}},
+									{"author": "goon_lord", "time": "2026-12-02T19:40", "text": {"en": "ok real complaint, the crystals. I did a whole run and got enough for HALF a pull. half!!"}},
+									{"author": "chaos", "time": "2026-12-02T19:41", "text": {"en": "that's the point, a good run is supposed to be about one pull"}},
+									{"author": "goon_lord", "time": "2026-12-02T19:42", "text": {"en": "the point is to suffer?"}},
+									{"author": "chaos", "time": "2026-12-02T19:43", "text": {"en": "...kind of yeah", "zh_CN": "……差不多吧"}},
+									{"author": "kurikuripaniya", "time": "2026-12-02T19:50", "text": {"en": "I like this game. I will play one more run then sleep. (this is a lie)", "zh_CN": "我喜欢这个游戏。我再玩一局就睡觉。（这是谎话）"}}
+								]
+							},
 						{
 							"id": "off_topic",
 							"name": {"en": "off-topic", "zh_CN": "闲聊"},

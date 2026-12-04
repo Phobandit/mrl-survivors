@@ -26,6 +26,7 @@ const HIT_INVULN := 0.4
 var world
 var hero_id := ""
 var hero: Dictionary = {}
+var hero_traits: Array = []  # ids of this hero's unlocked hero traits (GameData.HERO_TRAITS)
 var copies := 1
 var radius := 14.0
 var hp := 100.0
@@ -63,6 +64,10 @@ func setup(w, id: String) -> void:
 	world = w
 	hero_id = id
 	hero = GameData.HEROES[id]
+	hero_traits = []
+	for t in GameData.HERO_TRAITS.get(id, []):
+		if Meta.hero_trait_unlocked(id, t["id"]):
+			hero_traits.append(t["id"])
 	sprite = GameData.hero_sprite(id)
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	copies = int(Meta.heroes.get(id, 1))
@@ -107,7 +112,7 @@ func _recalc(initial: bool = false) -> void:
 		"dodge_dist": GameData.DODGE_DISTANCE * maxf(0.3, 1.0 + float(m.get("dodge_dist_pct", 0.0))),
 		"damage_reduction": clampf(float(m.get("damage_reduction", 0.0)), 0.0, GameData.DAMAGE_REDUCTION_CAP),
 		"block_chance": clampf(float(m.get("block_chance", 0.0)), 0.0, GameData.BLOCK_CHANCE_CAP),
-		"stun": maxf(0.0, 1.0 + float(m.get("stun_pct", 0.0))),          # x every stun you cause
+		"status_dur": maxf(0.0, 1.0 + float(m.get("stun_pct", 0.0))),    # x how long every timed status you cause lasts (Status Duration)
 		"powerup": maxf(0.1, 1.0 + float(m.get("powerup_pct", 0.0))),     # x timed power-up duration
 		# Ring stats: only weapons that fire projectiles use these (Weapon.is_projectile)
 		"proj_pierce": int(m.get("proj_pierce", 0.0)),
@@ -306,8 +311,6 @@ func add_xp(amount: float) -> void:
 		xp -= xp_next
 		level += 1
 		xp_next = 5.0 + (level - 1) * 9.0 + maxi(0, level - 20) * 6.0
-		if level in GameData.TRAIT_MILESTONES:
-			world.queue_trait_pick("level")  # this level-up is a Weapon Trait pick
 		world.request_level_up()
 
 
@@ -335,38 +338,22 @@ func add_weapon(id: String) -> void:
 
 # --- Level-up choices ------------------------------------------------------------
 
-## Rolls n level-up cards. `exclude` = option keys (option_key) already on screen, so a
-## refilled slot never repeats a card. Banished cards (Banish Seal) never appear.
+## Rolls n level-up cards: generic stat traits with a rolled rarity tier (weapons come from rewards,
+## see weapon_reward_options). `exclude` = option keys (option_key) already on screen, so a
+## refilled slot never repeats a card. Banished cards (Banish Seal) never appear. No repeated
+## generic stat per menu.
 func get_upgrade_options(n: int = 3, exclude: Array = []) -> Array:
-	var opts: Array = []
-	for o in _candidate_options():
-		if not option_key(o) in exclude:
-			opts.append(o)
-	# Each slot is either a weapon upgrade or (by chance, or when nothing else is
-	# left) a generic stat trait with a rolled rarity tier. No repeated generic stat per menu.
-	opts.shuffle()
 	var result: Array = []
 	var used_generic := {}
 	for o in exclude:
 		if o.begins_with("generic:"):
 			used_generic[o.trim_prefix("generic:")] = true
 	for i in n:
-		var generic := _roll_generic(used_generic) if opts.is_empty() or randf() < GameData.GENERIC_TRAIT_CHANCE else {}
+		var generic := _roll_generic(used_generic)
 		if not generic.is_empty():
 			result.append(generic)
-		elif not opts.is_empty():
-			result.append(opts.pop_back())
-		# else: nothing left to offer (everything maxed or banished), so the menu is shorter
+		# else: nothing left to offer (everything banished), so the menu is shorter
 	return result
-
-
-## Every weapon card a level-up could offer now (no generic traits), banishes removed. Test Lab
-## ("weapon_rewards"): none, weapons come from rewards (weapon_reward_options) and level-ups are
-## generic traits only.
-func _candidate_options() -> Array:
-	if GameData.weapon_rewards(world.mode):
-		return []
-	return _weapon_cards(true, true)
 
 
 ## Weapon cards: a level for each held weapon below its cap (`levels`) and a new weapon for each
@@ -385,7 +372,7 @@ func _weapon_cards(levels: bool, new_weapons: bool) -> Array:
 	return opts
 
 
-## Test Lab weapon reward cards: kind "new" = new weapons you could carry, "level" = a level for each
+## Weapon reward cards: kind "new" = new weapons you could carry, "level" = a level for each
 ## held weapon below its cap. Up to n, never one of `exclude` (option keys), banishes removed.
 func weapon_reward_options(kind: String, n: int = 3, exclude: Array = []) -> Array:
 	var cards: Array = []
@@ -396,7 +383,7 @@ func weapon_reward_options(kind: String, n: int = 3, exclude: Array = []) -> Arr
 	return cards.slice(0, n)
 
 
-## A Weapon Trait pick (a TRAIT_MILESTONES level-up or a Trait Chest): one card per held weapon
+## A Weapon Trait pick (a Trait Chest): one card per held weapon
 ## with a trait tier left, for its next tier ({"kind": "trait", "id", "tier"}). [] if none has.
 func get_trait_options() -> Array:
 	var opts: Array = []
@@ -407,20 +394,33 @@ func get_trait_options() -> Array:
 	return opts
 
 
+## Weapon reward fallback: n generic trait cards that are all at least `min_tier` rarity, none of
+## `exclude` (option keys), no repeated stat.
+func bonus_options(n: int, exclude: Array = [], min_tier: int = 1) -> Array:
+	var used := {}
+	for o in exclude:
+		if o.begins_with("generic:"):
+			used[o.trim_prefix("generic:")] = true
+	var cards: Array = []
+	for i in n:
+		var c := _roll_generic(used, min_tier)
+		if not c.is_empty():
+			cards.append(c)
+	return cards
+
+
 ## A generic trait card, or {} when every generic stat is used in this menu or banished.
-func _roll_generic(used: Dictionary) -> Dictionary:
+func _roll_generic(used: Dictionary, min_tier: int = 0) -> Dictionary:
 	var ids: Array = GameData.GENERIC_TRAITS.keys().filter(func(k): return not used.has(k) and generic_available(k))
 	if ids.is_empty():
 		return {}
 	var id: String = ids.pick_random()
 	used[id] = true
-	return {"kind": "generic", "id": id, "tier": GameData.roll_generic_tier()}
+	return {"kind": "generic", "id": id, "tier": GameData.roll_generic_tier(min_tier)}
 
 
 ## True if a level-up menu could show at least one card right now.
 func has_any_option() -> bool:
-	if not _candidate_options().is_empty():
-		return true
 	for k in GameData.GENERIC_TRAITS:
 		if generic_available(k):
 			return true
@@ -485,7 +485,7 @@ func echo_check(o: Dictionary) -> Array:
 			if int(o["level"]) == 1:
 				return [false, Loc.t("A new weapon is a one-time unlock: it can't be taken twice.")]
 			var after := int(o["level"]) + 1
-			var cap := GameData.weapon_max_level(GameData.weapon_rewards(world.mode))
+			var cap := GameData.WEAPON_MAX_LEVEL
 			if after > cap:
 				return [false, Loc.t("This weapon reaches its level cap (%d) with this pick.") % cap]
 			return [true, Loc.t("Echo: %s gains two levels (to %d).") % [GameData.WEAPONS[o["id"]]["name"], after]]

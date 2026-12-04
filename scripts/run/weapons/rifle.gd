@@ -1,6 +1,6 @@
 extends "res://scripts/run/weapons/weapon.gd"
 ## Vanguard Rifle: accurate piercing bursts at long range. "count" = rounds per burst.
-## Traits: marksman/auto/barrel, ap/incendiary/headhunter, grenade/suppress/bayonet,
+## Traits: marksman/auto/barrel, ap/incendiary (Marking Rounds)/headhunter, grenade/suppress (Arc Rounds)/bayonet,
 ## explosive/shred/execute, overwatch/sweep/drone.
 
 const COLOR := Color("9fd0ff")
@@ -103,7 +103,7 @@ func _tick(delta: float) -> void:
 		if overwatch_t <= 0.0:
 			overwatch_t = 4.0
 			_overwatch()
-	if has("sweep"):
+	if has("coldfront"):
 		sweep_t -= delta
 		if sweep_t <= 0.0:
 			sweep_t = 6.0
@@ -115,7 +115,13 @@ func _tick(delta: float) -> void:
 			if sweep_tick <= 0.0:
 				sweep_tick = 0.03
 				Sfx.play("rifle", -1.0, 0.6)
-				_round(Vector2.from_angle(sweep_base + deg_to_rad(120.0) * (20 - sweep_left) / 19.0), dmg())
+				var sdir := Vector2.from_angle(sweep_base + deg_to_rad(120.0) * (20 - sweep_left) / 19.0)
+				if has("coldfront"):  # Storm Front: the same sweep, in lightning shards that Shock
+					var sp = _round(sdir, dmg() * 0.4)
+					sp.tags["frost"] = true
+					sp.color = Color("fff36b")
+				else:
+					_round(sdir, dmg())
 				sweep_left -= 1
 
 
@@ -149,7 +155,14 @@ func _rail(dir: Vector2, damage: float) -> void:
 			_try_mark(e)
 
 
+## Conductive Rounds: Shocked enemies take 20% more damage from the rifle (the damage-taken pool).
+func damage_taken_bonus(e) -> float:
+	return 0.2 if has("conduct") and e.shock_t > 0.0 else 0.0
+
+
 func on_projectile_hit(p, e) -> void:
+	if p.tags.has("frost"):
+		e.apply_shock(3.0)  # Storm Front shards
 	if has("explosive") and not p.tags.has("grenade"):
 		_blast(e.position, p.damage * 0.4, e)
 	if has("ev_penetrator"):  # each enemy pierced makes the round hit harder
@@ -174,7 +187,7 @@ func _try_mark(e) -> void:
 	if not mark_pending or e.dead or e.is_prop:
 		return
 	mark_pending = false
-	e.apply_vuln(0.75, 4.0)
+	e.apply_vuln(0.75, 4.0, "mark")
 	e.set_meta("rifle_mark", world.time + 4.0)
 	world.spawn_effect("ring", e.position, MARK_COLOR, e.radius + 12.0, 0.35)
 
@@ -210,6 +223,8 @@ func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
 		if has("execute") and e.hp < e.max_hp * 0.4:
 			amount *= 1.6
 	e.take_damage(amount, kb)
+	if has("conduct"):
+		e.apply_shock(3.0)  # every enemy a round pierces is left Shocked
 	if e.dead and e.has_meta("rifle_mark") and world.time <= float(e.get_meta("rifle_mark")):
 		e.remove_meta("rifle_mark")
 		cd_timer = 0.0  # the marked prey fell: reload at once, and hunt the next one
@@ -218,12 +233,10 @@ func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
 		if next != null:
 			mark_pending = true
 			_try_mark(next)
-	if has("incendiary") and dot_roll("incendiary"):
-		afflict(e, amount * 0.5 / 2.0, 2.0, "incendiary")
-	if has("suppress"):
-		e.apply_slow(0.3, 1.5)
-	if has("shred"):
-		e.apply_vuln(0.2, 2.0)
+	if has("incendiary") and not e.is_prop:
+		e.apply_vuln(0.15, 3.0, "marking")  # Marking Rounds
+	if has("suppress") and not e.is_prop and randf() < 0.25:
+		e.apply_shock(3.0)  # Arc Rounds
 
 
 ## Support Drone, circling the player (the rifle node moves with the player).

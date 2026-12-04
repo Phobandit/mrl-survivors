@@ -200,12 +200,12 @@ func _flow() -> void:
 	_check(not wf.pickups.any(func(p): return p.kind == "event_chest"), "no chest for a failed event")
 	_check(wf.events.stats["failed"] == 1, "failure counted")
 
-	# Each event type appears at most once per run
+	# No event type repeats until every type has appeared; then a new round starts
 	var wo = await _start("vixen")
 	wo.events.next_t = 0.0
 	wo.time = 120.0
 	var seen: Array = []
-	for i in GameData.EVENTS.size() + 2:
+	for i in GameData.EVENTS.size() + 4:
 		await _sim(wo, 0.2)
 		var ls = wo.events.live_site()
 		if ls == null:
@@ -217,13 +217,18 @@ func _flow() -> void:
 	var uniq := {}
 	for s in seen:
 		uniq[s] = true
-	_check(seen.size() == GameData.EVENTS.size() and uniq.size() == seen.size(), "every type appears exactly once (%s)" % str(seen))
-	_check(wo.events.spawn_event() == null, "no random event once every type was used")
+	_check(seen.size() > GameData.EVENTS.size() and uniq.size() == GameData.EVENTS.size(), "every type appears before any repeats (%s)" % str(seen))
+	var round1 := seen.slice(0, GameData.EVENTS.size())
+	var round1_ok := true
+	for s in round1.size():
+		round1_ok = round1_ok and round1.count(round1[s]) == 1
+	_check(round1_ok, "the first round has each type once")
+	_check(seen[GameData.EVENTS.size()] != seen[GameData.EVENTS.size() - 1], "the new round doesn't open with the last type")
 
 	# Natural scheduling: nothing before EVENT_FIRST, then the first event appears on its own,
 	# and the boss cancels a live one
 	var wn = await _start("vixen")
-	_check(GameData.EVENT_FIRST == 60.0, "first event at 1:00 (EVENT_FIRST %.0f)" % GameData.EVENT_FIRST)
+	_check(GameData.EVENT_FIRST == 45.0, "first event at 0:45 (EVENT_FIRST %.0f)" % GameData.EVENT_FIRST)
 	wn.events.next_t = GameData.EVENT_FIRST
 	wn.time = GameData.EVENT_FIRST - 3.0
 	await _sim(wn, 2.0)
@@ -237,6 +242,46 @@ func _flow() -> void:
 		wn.time = GameData.RUN_LENGTH - 0.1
 		await _sim(wn, 0.5)
 		_check(wn.boss_spawned and not ns.is_live(), "the boss ends a waiting event")
+
+	# Several events at once: 1 early, 2 from EVENT_SECOND_AT, 3 from EVENT_THIRD_AT, spread apart
+	var wmulti = await _start("vixen")
+	wmulti.events.next_t = 0.0
+	wmulti.time = 60.0
+	await _sim(wmulti, 1.0)
+	_check(wmulti.events.max_live() == 1 and wmulti.events.live_sites().size() == 1, "one event on the map early (%d)" % wmulti.events.live_sites().size())
+	wmulti.time = GameData.EVENT_SECOND_AT + 1.0
+	wmulti.events.next_t = 0.0
+	await _sim(wmulti, 1.0)
+	_check(wmulti.events.max_live() == 2 and wmulti.events.live_sites().size() == 2, "a second event once EVENT_SECOND_AT passes (%d)" % wmulti.events.live_sites().size())
+	wmulti.events.next_t = 0.0
+	await _sim(wmulti, 1.0)
+	_check(wmulti.events.live_sites().size() == 2, "never more than the cap (2) at once")
+	wmulti.time = GameData.EVENT_THIRD_AT + 1.0
+	wmulti.events.next_t = 0.0
+	await _sim(wmulti, 1.0)
+	var live: Array = wmulti.events.live_sites()
+	_check(live.size() == 3, "a third event once EVENT_THIRD_AT passes (%d)" % live.size())
+	var apart := true
+	for i in live.size():
+		for j in range(i + 1, live.size()):
+			apart = apart and live[i].position.distance_to(live[j].position) >= GameData.EVENT_MIN_SEPARATION - 1.0
+	_check(apart, "events appear at least %d px apart" % int(GameData.EVENT_MIN_SEPARATION))
+	_check(wmulti.events.next_t >= wmulti.time, "a spawn pushes the next one back")
+
+	# A chest offers up to 3 different traits and you pick one (feedback 58e)
+	var wp3 = await _start("pip")
+	wp3.open_event_chest()
+	await _frames(2)
+	var offer3: Array = wp3.pending_rewards[0]["options"] if not wp3.pending_rewards.is_empty() else []
+	var ids3: Array = offer3.map(func(o): return o["trait"]["id"])
+	_check(offer3.size() == GameData.CHEST_CHOICES and ids3.size() == ids3.duplicate().filter(func(x): return ids3.count(x) == 1).size(), "a chest offers %d different traits (%s)" % [GameData.CHEST_CHOICES, str(ids3)])
+	_check(wp3.hud.mode == "reward" and wp3.hud.option_actions.size() == offer3.size(), "the chest window has a card for each")
+	if offer3.size() >= 3:
+		wp3.hud.option_actions[2].call()
+		await _frames(2)
+		var owned3: Array = wp3.player.start_weapon().event_traits
+		_check(owned3.size() == 1 and owned3[0] == ids3[2], "picking card 3 gives that trait (%s)" % str(owned3))
+		_check(wp3.pending_rewards.is_empty() and wp3.hud.mode == "", "the chest closes after the pick")
 
 	# Two chests at once: both rewards come one after the other, never the same trait
 	var wc = await _start("pip")
@@ -326,7 +371,7 @@ func _avg_run(wid: String, ids: Array, secs: float, reps: int) -> Array:
 	return [dmg / reps, kills / reps, notes]
 
 
-## One run with the hero for this gun at weapon level 8, given event traits, for secs of run
+## One run with the hero for this gun at max weapon level (5) with its first two trait tiers, given event traits, for secs of run
 ## time, dodging every 1.5s and walking in circles. Returns [damage, kills, notes].
 func _trait_run(wid: String, ids: Array, secs: float, rng: int = 1234) -> Array:
 	var w = await _start(HERO_FOR.get(wid, "wren"), rng)
@@ -337,7 +382,7 @@ func _trait_run(wid: String, ids: Array, secs: float, rng: int = 1234) -> Array:
 		sw.queue_free()
 		w.player.add_weapon(wid)
 		sw = w.player.weapons[wid]
-	while sw.level < 8:
+	while sw.level < sw.max_level():  # (was level 8 before the 5-level cap: looped forever)
 		sw.level_up()
 	for tier in 2:  # (two Weapon Trait picks)
 		sw.add_trait(GameData.tier_choices(wid, tier)[0]["id"])

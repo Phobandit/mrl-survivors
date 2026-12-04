@@ -8,7 +8,7 @@ extends "res://scripts/ui/pc/pc_window.gd"
 ##     an item to wear or take it off at once. Lock protects an item from Salvage; Salvage (for Scrap, a
 ##     placeholder currency) breaks an item down; Salvage all clears out every unlocked, unworn
 ##     item up to the rarity picked on its left (Up to R / SR / SSR, saved per user).
-## Equipment is shared by every hero (Meta.equipped). This replaced the Haven Armory's Equipment tab.
+## Equipment is shared by every hero (Meta.equipped).
 
 const EquipIcon = preload("res://scripts/ui/equipment_icon.gd")
 const Portrait = preload("res://scripts/ui/hero_portrait.gd")

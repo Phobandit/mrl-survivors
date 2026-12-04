@@ -129,7 +129,7 @@ func _tick_task(delta: float) -> void:
 				var n: int = int(def["wave_size"]) + int(world.time / 90.0)
 				var off := randf() * TAU
 				for i in n:
-					_spawn_foe(position + Vector2.from_angle(off + TAU * i / n) * 430.0)
+					_spawn_foe(position + Vector2.from_angle(off + TAU * i / n) * (float(def["radius"]) + 280.0))  # always outside the light
 
 
 func _spawn_foe(pos: Vector2) -> void:

@@ -24,7 +24,7 @@ const SaveSlots = preload("res://scripts/ui/pc/save_slot_manager.gd")
 const PROFILES_PATH := "res://data/parley/profiles.json"
 const CONVERSATIONS_PATH := "res://data/parley/conversations.json"
 const PATCH_NOTES_PATH := "res://data/patch_notes.json"
-const PATCH_NOTES_THREAD := "haven_hall/patch_notes"  # (the server's id predates its MRL Fanclub name)
+const PATCH_NOTES_THREAD := "mrl_fanclub/patch_notes"
 const PATCH_BOT := "fanclub_bot"
 const MOD_COLOR := Color("ff6fb5")  # = parley_theme.gd MOD_COLOR
 const PLAYER := "player"

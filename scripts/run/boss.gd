@@ -72,7 +72,7 @@ func _physics_process(delta: float) -> void:
 		"chase":
 			position += to_p.normalized() * speed * move_mult() * (1.35 if enraged else 1.0) * delta
 			attack_cd -= delta
-			if attack_cd <= 0.0:
+			if attack_cd <= 0.0 and frozen_t <= 0.0:
 				_start_attack(to_p)
 		"windup":
 			state_t -= delta
@@ -267,6 +267,7 @@ func _draw() -> void:
 			_draw_rime(r, pulse)
 		_:
 			_draw_gloom(r, pulse)
+	_draw_status(r)
 
 
 # --- Looks -------------------------------------------------------------------------------------

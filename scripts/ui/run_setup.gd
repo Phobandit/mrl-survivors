@@ -1,6 +1,7 @@
 extends Control
-## Pre-run screen (the PC desktop's MRL-Survivors icon): shows the active hero, lets you pick the stage, lists
-## the consumables you own (used up in runs), and starts the run. Heroes are chosen right here: the
+## Pre-run screen (the PC desktop's MRL-Survivors icon), in two steps: the hero page shows the active hero, his or her
+## hero traits and the consumables you own (used up in runs); Next opens the stage page, where you pick the
+## stage and press Start Run (Back or Esc returns to the hero page). Heroes are chosen right here: the
 ## < > buttons, Left/Right, A/D or a gamepad's D-pad / LB / RB flip through owned heroes, and the
 ## roster strip picks one directly. "Details" and "Records" (or a locked hero's token) opens a popup
 ## that browses every hero, owned or locked, with a Choose button. Every run ends back here.
@@ -12,11 +13,17 @@ const Starfield = preload("res://scripts/ui/starfield.gd")
 const Portrait = preload("res://scripts/ui/hero_portrait.gd")
 
 var main
-var start_button: Button
+var start_button: Button  # Start Run (on the stage page)
+var next_button: Button   # Next (on the hero page): goes to the stage page
+var back_button: Button   # Back (on the stage page): returns to the hero page
+var hero_body: Control    # the hero page: hero, traits and consumables
+var stage_page: Control   # the stage page: pick the stage, then Start Run
+var stage_hero_label: Label
 var exit_button: Button
 var stage_buttons := {}  # stage id -> Button
-var tools_row: HBoxContainer
+var tools_row: VBoxContainer
 var hero_holder: HBoxContainer
+var traits_holder: VBoxContainer  # the selected hero's hero traits, left of the hero panel
 var roster_row: HBoxContainer
 var details_overlay: Control
 var details_page := "details"  # "details" or "records": what the popup shows
@@ -44,25 +51,51 @@ func _ready() -> void:
 		root.add_theme_constant_override("separation", 6)
 		root.add_child(UI.label(gm["desc"], 14, gm["color"].lightened(0.3), HORIZONTAL_ALIGNMENT_CENTER))
 
+	# Body: the hero and stage choice on the left, the consumables in a column on the right
+	var body := UI.hbox(16)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root.add_child(body)
+	hero_body = body
+	var left := UI.vbox(10)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(left)
 	var center := CenterContainer.new()
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root.add_child(center)
+	left.add_child(center)
 	center.add_child(_hero_stage())
 
-	root.add_child(UI.label("Choose a stage", 18, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
-	var stages := UI.hbox(14)
+
+	var side := UI.vbox(8)
+	side.custom_minimum_size.x = 210
+	side.alignment = BoxContainer.ALIGNMENT_CENTER
+	body.add_child(side)
+	var tools_title := UI.label("Consumables", 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	tools_title.tooltip_text = "Used up when you use them; buy more in the Royal Parlor's Consumables tab."
+	side.add_child(tools_title)
+	tools_row = UI.vbox(10)
+	side.add_child(tools_row)
+	_build_tools()
+
+	# The stage page (shown by Next): big stage cards, then Start Run
+	stage_page = UI.vbox(14)
+	stage_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stage_page.alignment = BoxContainer.ALIGNMENT_CENTER
+	stage_page.visible = false
+	root.add_child(stage_page)
+	stage_page.add_child(UI.label("Choose a stage", 30, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 4))
+	stage_hero_label = UI.label("", 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	stage_page.add_child(stage_hero_label)
+	var stages := UI.hbox(20)
 	stages.alignment = BoxContainer.ALIGNMENT_CENTER
-	root.add_child(stages)
+	stage_page.add_child(stages)
 	for sid in GameData.STAGE_ORDER:
 		var sb := _stage_button(sid)
 		stage_buttons[sid] = sb
 		stages.add_child(sb)
 	_style_stages()
-	root.add_child(UI.label("Consumables  (used up when you use them; buy more in the Royal Parlor shop)", 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
-	tools_row = UI.hbox(14)
-	tools_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	root.add_child(tools_row)
-	_build_tools()
+	var bottom_gap := Control.new()  # keeps the cards clear of Start Run
+	bottom_gap.custom_minimum_size.y = 64
+	stage_page.add_child(bottom_gap)
 	# Start Run: bottom right, level with Exit Program, so the hero stage gets the height.
 	start_button = UI.button("Start Run", 26, Color("3a6fd8"))
 	start_button.anchor_left = 1
@@ -74,9 +107,24 @@ func _ready() -> void:
 	start_button.offset_top = -76
 	start_button.offset_bottom = -20
 	start_button.pressed.connect(func(): main.start_run())
+	start_button.visible = false
 	add_child(start_button)
-	start_button.call_deferred("grab_focus")
 	Tutorial.tag(start_button, "start_run")
+	# Next: the hero page's way forward, in the same corner (the tutorial's "Start Run" step
+	# points at whichever of the two is showing)
+	next_button = UI.button("Next", 26, Color("3a6fd8"))
+	next_button.anchor_left = 1
+	next_button.anchor_right = 1
+	next_button.anchor_top = 1
+	next_button.anchor_bottom = 1
+	next_button.offset_left = -300
+	next_button.offset_right = -20
+	next_button.offset_top = -76
+	next_button.offset_bottom = -20
+	next_button.pressed.connect(show_stage_page)
+	add_child(next_button)
+	next_button.call_deferred("grab_focus")
+	Tutorial.tag(next_button, "start_run")
 
 	# Exit Program: closes MRL-Survivors and goes back to the PC desktop (Esc too). Runs end
 	# back on this screen, so this is the only way out.
@@ -91,7 +139,47 @@ func _ready() -> void:
 	exit_button.pressed.connect(exit_program)
 	add_child(exit_button)
 	Tutorial.tag(exit_button, "exit_program")
+	back_button = UI.button("Back", 16, Color("555c78"))
+	back_button.custom_minimum_size = Vector2(170, 44)
+	back_button.anchor_top = 1
+	back_button.anchor_bottom = 1
+	back_button.offset_left = 20
+	back_button.offset_right = 190
+	back_button.offset_top = -64
+	back_button.offset_bottom = -20
+	back_button.pressed.connect(show_hero_page)
+	back_button.visible = false
+	add_child(back_button)
 	Tutorial.notify("run_setup_shown")
+
+
+## The stage page: the hero is set, now the stage and Start Run.
+func show_stage_page() -> void:
+	if stage_page.visible:
+		return
+	hero_body.visible = false
+	stage_page.visible = true
+	next_button.visible = false
+	exit_button.visible = false
+	start_button.visible = true
+	back_button.visible = true
+	stage_hero_label.text = Loc.t("Playing as %s") % GameData.HEROES[Meta.selected_hero]["name"]
+	_style_stages()
+	var pick: Button = stage_buttons.get(Meta.selected_stage, start_button)
+	pick.call_deferred("grab_focus")
+
+
+## Back to the hero page.
+func show_hero_page() -> void:
+	if not stage_page.visible:
+		return
+	hero_body.visible = true
+	stage_page.visible = false
+	next_button.visible = true
+	exit_button.visible = true
+	start_button.visible = false
+	back_button.visible = false
+	next_button.call_deferred("grab_focus")
 
 
 ## The hero stage: arrows (or Left/Right, A/D) flip through your owned heroes around the big
@@ -99,9 +187,16 @@ func _ready() -> void:
 ## strip as silhouettes. The pick is saved right away.
 func _hero_stage() -> Control:
 	var box := UI.vbox(6)
-	hero_holder = UI.hbox(14)
+	var hero_row := UI.hbox(16)
+	hero_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(hero_row)
+	traits_holder = UI.vbox(6)
+	traits_holder.custom_minimum_size.x = 200
+	traits_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hero_row.add_child(traits_holder)
+	hero_holder = UI.hbox(32)  # (wide gap: the portrait overhangs its panel's edge)
 	hero_holder.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_child(hero_holder)
+	hero_row.add_child(hero_holder)
 	roster_row = UI.hbox(8)
 	roster_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_child(roster_row)
@@ -137,12 +232,77 @@ func _refresh_hero() -> void:
 	hero_holder.add_child(right)
 	for id in _owned_order():
 		roster_row.add_child(_roster_token(id))
+	_refresh_traits()
+
+
+## The selected hero's hero traits: slot, name, and a lock icon (with the challenge that opens
+## it) on the ones not earned yet. The full text is in each tooltip.
+func _refresh_traits() -> void:
+	for c in traits_holder.get_children():
+		traits_holder.remove_child(c)
+		c.queue_free()
+	traits_holder.add_child(UI.label("Hero traits", 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	var id := Meta.selected_hero
+	var list: Array = GameData.HERO_TRAITS.get(id, [])
+	if list.is_empty():
+		traits_holder.add_child(UI.label("None yet", 13, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+		return
+	for t in list:
+		var open: bool = Meta.hero_trait_unlocked(id, t["id"])
+		var col := Color("b98cf0")
+		var card := PanelContainer.new()
+		card.name = "Trait_" + String(t["id"])
+		card.add_theme_stylebox_override("panel", UI.style(col.darkened(0.8) if open else Color(0.1, 0.1, 0.13), col.darkened(0.3) if open else Color(0.25, 0.27, 0.35), 10, 2, 8.0))
+		card.custom_minimum_size.x = 200
+		var tip := "%s
+%s" % [t["name"], t["desc"]]
+		var ch := String(t["challenge"])
+		var sub := ""
+		if not open and ch != "":
+			var pr: Array = Meta.challenge_progress(ch)
+			sub = "%s  (%d / %d)" % [GameData.HERO_CHALLENGES[ch]["title"], pr[0], pr[1]]
+			tip += "
+
+" + Loc.t("Locked: ") + sub
+		card.tooltip_text = tip
+		var h := UI.hbox(8)
+		card.add_child(h)
+		var text := UI.vbox(0)
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(text)
+		text.add_child(UI.label(t["name"], 14, col.lightened(0.25) if open else Color(0.55, 0.55, 0.62)))
+		text.add_child(UI.label(String(t["slot"]).capitalize(), 11, UI.GOLD if open else UI.MUTED))
+		if sub != "":
+			var sl := UI.wrap_label(sub, 10, UI.MUTED)
+			sl.custom_minimum_size.x = 140
+			text.add_child(sl)
+		if not open:
+			var lock := LockIcon.new()
+			lock.custom_minimum_size = Vector2(20, 24)
+			lock.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			h.add_child(lock)
+		traits_holder.add_child(card)
+
+
+## A small padlock, drawn: a body with a keyhole and a shackle.
+class LockIcon extends Control:
+	func _draw() -> void:
+		var c := Color(0.75, 0.78, 0.9)
+		var w := size.x
+		var h := size.y
+		draw_arc(Vector2(w * 0.5, h * 0.4), w * 0.28, PI, TAU, 12, c, 2.5)
+		draw_line(Vector2(w * 0.22, h * 0.4), Vector2(w * 0.22, h * 0.5), c, 2.5)
+		draw_line(Vector2(w * 0.78, h * 0.4), Vector2(w * 0.78, h * 0.5), c, 2.5)
+		draw_rect(Rect2(w * 0.1, h * 0.48, w * 0.8, h * 0.46), c)
+		draw_circle(Vector2(w * 0.5, h * 0.68), w * 0.1, Color(0.15, 0.16, 0.22))
 
 
 ## -1 / +1 when `event` steps the hero, else 0: A/D, a gamepad's LB/RB, and Left/Right or the
 ## D-pad (ui_left / ui_right), except that those stay keyboard navigation while a stage button
 ## has focus, so the stages can still be picked without a mouse.
 func _hero_step(event: InputEvent) -> int:
+	if stage_page != null and stage_page.visible:  # the stage page: Left/Right only move focus
+		return 0
 	var focus := get_viewport().gui_get_focus_owner()
 	if focus is LineEdit or focus is TextEdit:  # typing (the debug menu, F5 notes) is not a hero key
 		return 0
@@ -234,7 +394,7 @@ func _hero_panel() -> Control:
 	var s := Meta.get_hero_stats(id)
 	var copies: int = Meta.heroes.get(id, 1)
 	var panel := UI.panel(Color(0.07, 0.08, 0.13, 0.96), col.darkened(0.2))
-	panel.custom_minimum_size.x = 760
+	panel.custom_minimum_size.x = 580
 	var row := UI.hbox(20)
 	panel.add_child(row)
 	var p := Portrait.new()
@@ -252,7 +412,7 @@ func _hero_panel() -> Control:
 	v.add_child(UI.label(Loc.t("Max HP %d     Move speed %d     Damage %+d%%") % [roundi(s["max_hp"]), roundi(s["speed"]), roundi((s["might"] - 1.0) * 100.0)], 17, Color.WHITE))
 	var w: Dictionary = GameData.WEAPONS[h["weapon"]]
 	var wl := UI.wrap_label(Loc.t("Starting weapon:  %s  -  %s") % [w["name"], w["desc"]], 15, Color(0.88, 0.9, 0.97))
-	wl.custom_minimum_size.x = 540
+	wl.custom_minimum_size.x = 400
 	v.add_child(wl)
 	v.add_child(UI.wrap_label(Loc.t("Perk:  %s") % GameData.describe_mods(h["perk"]), 15, Color("9fe8a0")))
 	var btns := UI.hbox(10)
@@ -421,8 +581,8 @@ func close_details() -> void:
 	details_overlay = null
 	details_id = ""
 	details_page = "details"
-	if start_button != null:
-		start_button.call_deferred("grab_focus")
+	if next_button != null and next_button.visible:
+		next_button.call_deferred("grab_focus")
 
 
 func _fmt_duration(seconds: float) -> String:
@@ -441,7 +601,7 @@ func _stage_button(sid: String) -> Button:
 	var s: Dictionary = GameData.STAGES[sid]
 	var unlocked := Meta.is_stage_unlocked(sid)
 	var b := UI.button("", 16, s["accent"])
-	b.custom_minimum_size = Vector2(290, 60)
+	b.custom_minimum_size = Vector2(330, 150)
 	b.disabled = not unlocked
 	var v := UI.vbox(0)
 	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -458,7 +618,10 @@ func _stage_button(sid: String) -> Button:
 		sub = Loc.t("Locked: defeat %s") % GameData.BOSSES[GameData.STAGES[need]["boss"]]["name"]
 	elif s["number"] > 1:
 		sub += Loc.t("   (harder)")
-	v.add_child(UI.label(sub, 12, UI.MUTED))
+	v.add_child(UI.label(sub, 13, UI.MUTED))
+	var dl := UI.wrap_label(s["desc"], 13, Color(0.82, 0.86, 0.96) if unlocked else UI.MUTED)
+	dl.custom_minimum_size.x = 300
+	v.add_child(dl)
 	b.tooltip_text = s["desc"]
 	b.pressed.connect(func():
 		Meta.select_stage(sid)
@@ -475,13 +638,14 @@ func _build_tools() -> void:
 		var card := PanelContainer.new()
 		card.add_theme_stylebox_override("panel", UI.style(col.darkened(0.8) if n > 0 else Color(0.1, 0.1, 0.13), col.darkened(0.3) if n > 0 else Color(0.25, 0.27, 0.35), 10, 2, 8.0))
 		card.tooltip_text = Loc.t("%s: %s
-Buy more in the Royal Parlor's Shop (Consumables).") % [c["name"], c["desc"]]
-		card.custom_minimum_size.x = 190
+Buy more in the Royal Parlor's Consumables tab.") % [c["name"], c["desc"]]
+		card.custom_minimum_size.x = 210
 		tools_row.add_child(card)
 		var text := UI.vbox(0)
 		card.add_child(text)
 		text.add_child(UI.label(c["name"], 15, col.lightened(0.25) if n > 0 else Color(0.55, 0.55, 0.62)))
-		var sub := (Loc.t("x%d owned") % n) if n > 0 else "None (Royal Parlor shop)"
+		var lim: int = int(GameData.CONSUMABLE_RUN_LIMIT.get(id, 0))
+		var sub := (Loc.t("Bringing %d of %d  (max %d)") % [Meta.consumable_brought(id), n, lim]) if n > 0 else Loc.t("None (Royal Parlor Consumables)")
 		text.add_child(UI.label(sub, 12, UI.GOLD if n > 0 else UI.MUTED))
 
 func _style_stages() -> void:
@@ -513,7 +677,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
-		exit_program()
+		if stage_page.visible:  # Esc backs out of the stage page first
+			show_hero_page()
+		else:
+			exit_program()
 
 
 ## Closes MRL-Survivors: back to the PC desktop.

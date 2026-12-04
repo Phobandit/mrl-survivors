@@ -1,12 +1,13 @@
 extends "res://scripts/run/weapons/weapon.gd"
 ## 40mm Launcher: fires shells at enemies that explode on arrival, knocking enemies back.
-## Its traits load crowd-control shells: concussion/incendiary/cryo, bunker/shock/loader,
-## cluster/gravity/skip, gas/airburst/shrapnel, barrage/payload/orbital.
+## Its traits load crowd-control shells: concussion/incendiary/cryo (Thermobaric), bunker/shock (Cinder)/loader,
+## cluster/gravity/skip, gas (Burning Gas)/airburst/shrapnel, barrage/payload/orbital.
 
 const COLOR := Color("ff8a3d")
 const FIRE_COLOR := Color("ff5a2a")
 const BUNKER_COLOR := Color("ff4f6a")
 const SHOCK_COLOR := Color("fff36b")
+
 const GAS_COLOR := Color("b8d86b")
 const GRAV_COLOR := Color("b98cf0")
 const RANGE := 560.0
@@ -148,7 +149,9 @@ func _explode(pos: Vector2, r: float, damage: float, heavy: bool, full: bool) ->
 			elif has("concussion"):
 				e.apply_stun(1.2)
 			if has("cryo"):
-				e.apply_slow(0.5, 2.5)
+				afflict(e, damage * 0.3 / 3.0, 3.0, "cryo")  # Thermobaric Shells
+			if has("shock"):
+				afflict(e, damage * 0.4 / 3.0, 3.0, "shock")  # Cinder Shells
 	if not full:
 		return
 	if has("skip"):  # the shell bounces on and goes off again a little farther along
@@ -169,7 +172,7 @@ func _explode(pos: Vector2, r: float, damage: float, heavy: bool, full: bool) ->
 			sh.tags["shrapnel"] = true
 	if has("ev_aftershock") and aftershocks.size() < 30:
 		aftershocks.append({"pos": pos, "r": r * 1.6, "dmg": damage * 0.5, "t": 0.5})
-	if has("shock"):
+	if has("shock"):  # Cinder Shells: embers ignite more enemies
 		var arcs := 0
 		for e in enemies_near(pos, r * 2.5):
 			if arcs >= 5:
@@ -177,10 +180,9 @@ func _explode(pos: Vector2, r: float, damage: float, heavy: bool, full: bool) ->
 			if e in hit:
 				continue
 			arcs += 1
-			var fx = world.spawn_effect("arc", pos, SHOCK_COLOR, 0.0, 0.2)
+			var fx = world.spawn_effect("arc", pos, FIRE_COLOR, 0.0, 0.2)
 			fx.target = e.position - pos
-			deal(e, damage * 0.6)
-			e.apply_stun(0.5)
+			afflict(e, damage * 0.4 / 3.0, 3.0, "shock")
 	if has("cluster"):
 		for i in 4:
 			var to := pos + Vector2.from_angle(TAU * i / 4.0 + randf_range(-0.4, 0.4)) * r * randf_range(0.9, 1.4)
@@ -221,9 +223,8 @@ func _zone(pos: Vector2, r: float, damage: float, duration: float, col: Color, k
 					afflict(e, zz.damage * 2.0, 1.0, "incendiary")
 			else:
 				e.take_damage(zz.damage * area_dmg(), Vector2.ZERO, false)
-				if not e.dead:
-					e.apply_slow(0.35, 0.6)
-					e.apply_vuln(0.25, 0.6)
+				if not e.dead and not e.is_prop:
+					afflict(e, zz.damage * 2.0, 1.0, "gas")  # Burning Gas
 	zones.append(z)
 
 
@@ -241,6 +242,11 @@ func _crowd(r: float):
 			best_n = n
 			best = targets[i].position
 	return best
+
+
+## Thermobaric Shells: burning enemies take 25% more damage from the launcher (the damage-taken pool).
+func damage_taken_bonus(e) -> float:
+	return 0.25 if has("cryo") and e.dots.has("burn") else 0.0
 
 
 func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:

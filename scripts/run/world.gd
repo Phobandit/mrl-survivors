@@ -17,13 +17,17 @@ const HudScript = preload("res://scripts/run/hud.gd")
 const CELL := 64.0
 const MAX_ENEMIES := 320
 const MAX_XP_GEMS := 2000
-# Gems left far behind are slowly folded into gems near the hero, so their XP isn't stranded:
-# every GEM_MERGE_EVERY seconds, up to GEM_MERGE_COUNT gems further than GEM_FAR_DIST (well
-# off screen) give their XP to a gem within GEM_NEAR_DIST of the hero, if there is one.
+# Gem merging happens only while there are more than GEM_MERGE_MIN_COUNT gems on the floor, and
+# only between two gems that are both off screen (camera rect + GEM_MERGE_MARGIN) and in the same
+# GEM_MERGE_CELL px grid cell (so at most ~1.4 cells apart). Every GEM_MERGE_EVERY seconds up to
+# GEM_MERGE_BASE + excess / GEM_MERGE_EXCESS_DIV merges happen (more gems = faster catch-up).
+# MAX_XP_GEMS stays the hard backstop (see spawn_pickup).
+const GEM_MERGE_MIN_COUNT := 1500
 const GEM_MERGE_EVERY := 0.25
-const GEM_MERGE_COUNT := 4
-const GEM_FAR_DIST := 1500.0
-const GEM_NEAR_DIST := 550.0
+const GEM_MERGE_BASE := 8
+const GEM_MERGE_EXCESS_DIV := 20
+const GEM_MERGE_MARGIN := 200.0
+const GEM_MERGE_CELL := 140.0
 const MAX_DAMAGE_NUMBERS := 40
 const DESPAWN_MARGIN := 350.0
 const HazardScript = preload("res://scripts/run/hazard.gd")
@@ -43,7 +47,11 @@ var enemies: Array = []
 var pickups: Array = []
 var enemy_bullets: Array = []
 var burst_depth := 0  # limits death-explosion chain reactions
+var shatter_bonus := 0.0   # >0 while a trait makes every hit of a weapon shatter frozen enemies for this bonus
+var shock_arcing := false  # true while a Shocked enemy's arc lands: arcs never arc again
 var status_blocked := false  # true while a chained / forked projectile hits: no status effects
+var trigger_depth := 0      # weapon triggers firing inside triggers: Enemy._emit stops at 3
+var status_copy := false     # true while one enemy's statuses are copied to another (Contagion): no Status Duration again
 var lightning_strikes := 0   # Stormcaller (ring unique) hits, counted for tests
 var grid: Dictionary = {}
 var enemies_dirty := false
@@ -59,9 +67,16 @@ var dmg_numbers := 0
 var xp_gems := 0
 var gem_merge_t := 0.0
 var pickup_phase := 0  # which quarter of the resting pickups is checked this step
-var gems_merged := 0  # far gems folded into near ones this run (tests)
+var burned_count := 0       # enemies set ablaze this run (hero challenges, Meta.record_run)
+var guards_killed := 0      # camp guards defeated this run
+var goblin_cd := 0.0        # seconds until another Hoarder Goblin may spawn
+var goblin_check_t := 0.0
+var next_vault := GameData.VAULT_FIRST  # run time of the next Vault Elite (GameData.VAULT_*)
+var vault_elite = null                  # the live Vault Elite, if any
+var vault_spawned := 0                  # this run (tests)
+var gems_merged := 0 # offscreen gems folded into neighbours this run (tests)
 var prop_count := 0
-var guard_count := 0  # camp guards alive (Test Lab): like props, they don't count toward MAX_ENEMIES
+var guard_count := 0  # camp guards alive: like props, they don't count toward MAX_ENEMIES
 var prop_t := 0.0
 var props_broken := 0
 var pending_splits: Array = []  # slimes to split next frame (see _spawn_splits)
@@ -85,22 +100,30 @@ var boss_spawned := false
 var boss_defeated := false
 var victory_timer := 0.0
 var events                         # EventDirector: map events (see event_site.gd)
-var camps = null                   # CampDirector in modes with "camps" (Test Lab), else null
+var camps = null                   # CampDirector in modes with "camps", else null
 var obstacles = null               # its solid walls / buildings (camps/obstacles.gd), else null
 var wall_hits := 0                 # shots (yours and enemies') stopped by camp walls (tests)
-var pending_rewards: Array = []    # Event Chest traits waiting to be shown: {"weapon", "trait"}
+var pending_rewards: Array = []    # Event / Camp Chest picks waiting to be shown: {"kind", "options": [{"weapon", "trait", "kind"}], plus "weapon" / "trait" of the first option}
 var reward_open := false
 var event_traits_taken: Array = []  # event trait ids claimed this run
-var camp_traits_taken: Array = []   # camp trait ids claimed this run (Test Lab)
+var camp_traits_taken: Array = []   # camp trait ids claimed this run
 var consumables_used := {}       # id -> times used this run
+var consumables_brought := {}    # id -> how many this run carries (filled on first look)
 var offer: Array = []            # the level-up cards on screen now
-# Weapon rewards (Test Lab, GAME_MODES "weapon_rewards"): picks waiting to show, {"kind": "new" (a new
+# Debug tuning (F12 > Tuning; this run only, never saved): an extra enemy-health multiplier per
+# minute of the run (the last one holds from then on), and per enemy type a base HP and a spawn
+# weight that replace the data's. They apply to enemies spawned from then on.
+const DEBUG_HP_STEPS := 11
+var debug_hp_steps: Array = []        # extra health multiplier for minute 0, 1, ... (all 1.0 by default)
+var debug_enemy_hp := {}              # enemy id -> base HP override
+var debug_enemy_weight := {}          # enemy id -> spawn weight override (0 stops it spawning)
+# Weapon rewards: picks waiting to show, {"kind": "new" (a new
 # weapon, from an Outpost) or "level" (a weapon level, from a Camp, Stronghold or event), "source"}.
 var weapon_reward_queue: Array = []
 var weapon_reward_open := false  # a weapon reward pick is on screen (its cards are `offer`)
 var weapon_rewards_taken := 0
-var outposts_rewarded := 0       # Outposts that offered a new weapon (GameData.LAB_OUTPOST_WEAPONS)
-var trait_queue: Array = []      # Weapon Trait picks waiting among the level-ups: "level" (a milestone) or "chest" (a Trait Chest)
+var outposts_rewarded := 0       # Outposts that offered a new weapon (GameData.OUTPOST_WEAPONS)
+var trait_queue: Array = []      # Weapon Trait picks waiting among the level-ups: "chest" (a Trait Chest)
 var trait_chests_opened := 0
 
 
@@ -295,6 +318,13 @@ func _spawn_radius() -> float:
 	return view.length() * 0.5 + 40.0
 
 
+## True while pos is on screen (plus a margin). The animated status effects only redraw then.
+func is_on_screen(pos: Vector2, margin: float = 80.0) -> bool:
+	var half := get_viewport_rect().size / camera.zoom * 0.5
+	var d: Vector2 = pos - player.position
+	return absf(d.x) <= half.x + margin and absf(d.y) <= half.y + margin
+
+
 func _spawn_pos() -> Vector2:
 	return player.position + Vector2.from_angle(randf() * TAU) * _spawn_radius()
 
@@ -312,8 +342,9 @@ func _pick_type(strongest: bool = false, at_time: float = -1.0) -> String:
 		if t < d["from"] or t > d["until"]:
 			continue
 		ids.append(id)
-		weights.append(d["weight"])
-		total += d["weight"]
+		var wt: float = float(debug_enemy_weight.get(id, d["weight"]))
+		weights.append(wt)
+		total += wt
 		if d["hp"] > best_hp:
 			best_hp = d["hp"]
 			best_id = id
@@ -336,7 +367,14 @@ func _hp_mult(at_time: float = -1.0) -> float:
 	var surge := float(stage.get("hp_surge_growth", 0.0))
 	if surge > 0.0:
 		growth += maxf(0.0, t - float(stage.get("hp_surge_start", 0.0))) / surge
-	return float(stage["hp_mult"]) * growth * GameData.ENEMY_HP_SCALE
+	return float(stage["hp_mult"]) * growth * GameData.ENEMY_HP_SCALE * debug_hp_factor(t)
+
+
+## The debug "health by minute" multiplier at run time t (1.0 unless set in F12 > Tuning).
+func debug_hp_factor(t: float) -> float:
+	if debug_hp_steps.is_empty():
+		return 1.0
+	return float(debug_hp_steps[clampi(int(t / 60.0), 0, debug_hp_steps.size() - 1)])
 
 
 ## Enemy damage multiplier at this moment: the stage's damage_mult, growing by 100% every
@@ -352,9 +390,9 @@ func _spawn_ramp() -> float:
 
 
 func _update_spawning(delta: float) -> void:
-	var rate := (1.0 + time / 16.0) * float(stage["spawn_mult"]) * _spawn_ramp()  # enemies per second
+	var rate := (1.0 + time / GameData.SPAWN_GROWTH_TIME) * float(stage["spawn_mult"]) * _spawn_ramp() * GameData.SPAWN_COUNT_SCALE  # enemies per second
 	if boss_spawned:
-		rate = (1.0 + GameData.RUN_LENGTH / 16.0) * float(stage["spawn_mult"]) * float(boss_def["spawn_rate_mult"])
+		rate = (1.0 + GameData.RUN_LENGTH / GameData.SPAWN_GROWTH_TIME) * float(stage["spawn_mult"]) * float(boss_def["spawn_rate_mult"]) * GameData.SPAWN_COUNT_SCALE
 	spawn_acc += rate * delta
 	while spawn_acc >= 1.0:
 		spawn_acc -= 1.0
@@ -362,6 +400,8 @@ func _update_spawning(delta: float) -> void:
 			spawn_enemy(_pick_type(), _spawn_pos(), false)
 	if boss_spawned:
 		return  # no swarms or elites during the boss fight
+	_update_goblin_spawner(delta)
+	_update_vault(delta)
 	if time >= next_swarm:
 		next_swarm += float(stage["swarm_interval"])
 		_spawn_swarm()
@@ -371,8 +411,40 @@ func _update_spawning(delta: float) -> void:
 		hud.show_banner("An elite foe approaches!", "warning")
 
 
+## The Vault Elite (GameData.VAULT_*): spawns on a timer, one at a time, and despawns when its
+## time runs out. A kill drops a Trait Chest (on_enemy_killed).
+func _update_vault(delta: float) -> void:
+	if vault_elite != null:
+		if not is_instance_valid(vault_elite) or vault_elite.dead:
+			vault_elite = null
+		else:
+			vault_elite.vault_t -= delta
+			if vault_elite.vault_t <= 0.0:
+				var v = vault_elite
+				vault_elite = null
+				v.dead = true
+				v.visible = false
+				enemies_dirty = true
+				spawn_effect("ring", v.position, GameData.VAULT_COLOR, 80.0, 0.5)
+				hud.show_banner("The Vault Elite slipped away.", "warning")
+		return
+	if time < next_vault or time > GameData.RUN_LENGTH - GameData.VAULT_LAST_CALL:
+		return
+	next_vault = time + GameData.VAULT_INTERVAL
+	spawn_vault_elite(_spawn_pos())
+
+
+func spawn_vault_elite(pos: Vector2):
+	var e = spawn_enemy(_pick_type(true), pos, true)
+	e.make_vault()
+	vault_elite = e
+	vault_spawned += 1
+	hud.show_banner("A Vault Elite approaches!", "warning")
+	return e
+
+
 func _spawn_swarm() -> void:
-	var n := maxi(4, roundi((14 + int(time / 15.0)) * _spawn_ramp()))
+	var n := maxi(2, roundi((14 + int(time / 15.0)) * _spawn_ramp() * GameData.SPAWN_COUNT_SCALE))
 	var type_id := _pick_type()
 	var r := _spawn_radius() * 0.85
 	for i in n:
@@ -666,6 +738,9 @@ func _update_enemies(delta: float) -> void:
 				enemies_dirty = true
 				prop_count -= 1
 			continue
+		if e.is_goblin:
+			_update_goblin(e, delta, to_p, d, despawn_r)
+			continue
 		if e.custom_move:
 			if d < e.radius + pr and e.can_touch():
 				player.take_damage(e.hit_damage())
@@ -712,6 +787,129 @@ func _update_enemies(delta: float) -> void:
 			e.position = _spawn_pos()
 
 
+# --- Hoarder Goblin ------------------------------------------------------------------
+# A skittish thief (GameData.GOBLIN_*): it gathers XP gems off screen into its sack (sack_xp /
+# sack_count on the enemy) and drops exactly that XP when it dies. Its gems leave the pickup list,
+# so the Magnet cannot pull them out of it, and it never despawns while carrying any.
+
+## Every GOBLIN_CHECK_EVERY seconds (once its cooldown is over, and fewer than GOBLIN_MAX_ALIVE
+## live): looks for an off-screen square holding GOBLIN_CLUSTER_GEMS or more gems and spawns one
+## near the fullest, also off screen.
+func _update_goblin_spawner(delta: float) -> void:
+	goblin_cd -= delta
+	goblin_check_t -= delta
+	if goblin_cd > 0.0 or goblin_check_t > 0.0:
+		return
+	goblin_check_t = GameData.GOBLIN_CHECK_EVERY
+	var alive := 0
+	for e in enemies:
+		if e.is_goblin and not e.dead:
+			alive += 1
+	if alive >= GameData.GOBLIN_MAX_ALIVE or xp_gems < GameData.GOBLIN_CLUSTER_GEMS:
+		return
+	var cells := {}  # Vector2i -> [gem count, sum of positions]
+	for p in pickups:
+		if p.kind != "xp" or p.attracted or is_on_screen(p.position, 0.0):
+			continue
+		var cell := Vector2i((p.position / GameData.GOBLIN_CLUSTER_CELL).floor())
+		var c = cells.get(cell)
+		if c == null:
+			cells[cell] = [1, p.position]
+		else:
+			c[0] += 1
+			c[1] += p.position
+	var best = null
+	for c in cells.values():
+		if c[0] >= GameData.GOBLIN_CLUSTER_GEMS and (best == null or c[0] > best[0]):
+			best = c
+	if best == null:
+		return
+	var centre: Vector2 = best[1] / float(best[0])
+	for i in 8:
+		var pos := centre + Vector2.from_angle(randf() * TAU) * randf_range(60.0, GameData.GOBLIN_SPAWN_NEAR)
+		if not is_on_screen(pos, GameData.GOBLIN_SPAWN_MARGIN):
+			spawn_enemy(GameData.GOBLIN_ID, pos, false, _hp_mult())
+			goblin_cd = GameData.GOBLIN_COOLDOWN
+			return
+
+
+func _update_goblin(e, delta: float, to_p: Vector2, d: float, despawn_r: float) -> void:
+	e.goblin_scan_t -= delta
+	if e.goblin_scan_t <= 0.0:
+		e.goblin_scan_t = GameData.GOBLIN_SCAN_EVERY
+		_goblin_scan(e)
+	var spd: float = float(player.stats["speed"]) * GameData.GOBLIN_SPEED_MULT * e.move_mult()
+	var dir := Vector2.ZERO
+	e.goblin_side_t -= delta
+	if d < GameData.GOBLIN_FLEE_DIST and d > 0.001:
+		if e.goblin_side_t <= 0.0:  # swerve a little so it doesn't pin itself against a wall
+			e.goblin_side_t = randf_range(0.8, 1.8)
+			e.goblin_side = -e.goblin_side
+		dir = (-to_p / d).rotated(0.55 * e.goblin_side)
+	elif e.goblin_goal != Vector2.ZERO:
+		var to_g: Vector2 = e.goblin_goal - e.position
+		if to_g.length_squared() > 64.0:
+			dir = to_g.normalized()
+	var before: Vector2 = e.position
+	e.position += dir * spd * delta + e.knock * delta
+	if obstacles != null:
+		e.position = obstacles.resolve(e.position, e.radius)
+	e.knock *= maxf(0.0, 1.0 - 8.0 * delta)
+	if dir != Vector2.ZERO and before.distance_to(e.position) < spd * delta * 0.3:
+		e.goblin_side = -e.goblin_side  # blocked: try the other way round
+	e.animate(delta)
+	if e.sack_count == 0 and d > despawn_r + 1200.0:  # left far behind and empty: quietly remove
+		e.dead = true
+		e.visible = false
+		enemies_dirty = true
+
+
+## The goblin's gem scan: picks up the XP gems within GOBLIN_COLLECT_RADIUS (up to
+## GOBLIN_COLLECT_PER_SCAN) and remembers the nearest remaining one to walk to. Gems already
+## flying to the hero are left alone.
+func _goblin_scan(e) -> void:
+	var take: Array = []
+	var near_d := GameData.GOBLIN_SEEK_DIST * GameData.GOBLIN_SEEK_DIST
+	var goal := Vector2.ZERO
+	var r2 := GameData.GOBLIN_COLLECT_RADIUS * GameData.GOBLIN_COLLECT_RADIUS
+	for p in pickups:
+		if p.kind != "xp" or p.attracted:
+			continue
+		var dd: float = p.position.distance_squared_to(e.position)
+		if dd <= r2:
+			if take.size() < GameData.GOBLIN_COLLECT_PER_SCAN:
+				take.append(p)
+		elif dd < near_d:
+			near_d = dd
+			goal = p.position
+	for g in take:
+		e.sack_xp += g.value
+		e.sack_count += 1
+		pickups.erase(g)
+		g.queue_free()
+		xp_gems -= 1
+	e.goblin_goal = goal
+	if not take.is_empty():
+		e.queue_redraw()
+
+
+## Drops `total` XP as at most max_gems gems around pos, limited by the room left under
+## MAX_XP_GEMS; with no room (or nothing to split) the XP folds into an existing gem instead
+## (spawn_pickup does that at the cap). The gems' values add up to exactly `total`.
+func deposit_xp(pos: Vector2, total: int, max_gems: int) -> void:
+	if total <= 0:
+		return
+	var n := mini(mini(max_gems, total), MAX_XP_GEMS - xp_gems)
+	if n <= 0:
+		spawn_pickup("xp", pos, total)
+		return
+	var base := total / n
+	var extra := total % n
+	for i in n:
+		var v := base + (1 if i < extra else 0)
+		spawn_pickup("xp", pos + Vector2.from_angle(TAU * i / n + randf()) * randf_range(8.0, 48.0), v)
+
+
 ## A calm camp guard's step: idle guards stroll between open spots inside the walls, now and
 ## then pausing; after a leash they walk back home (through a gate if need be).
 func _guard_walk(e, epos: Vector2, delta: float) -> Vector2:
@@ -736,6 +934,7 @@ func on_enemy_killed(e) -> void:
 		return
 	if e.camp != null:
 		e.camp.on_guard_killed(e)
+		guards_killed += 1
 	kills += 1
 	if not boss_defeated:
 		events.on_enemy_killed(e)
@@ -748,16 +947,26 @@ func on_enemy_killed(e) -> void:
 	if e.is_boss:
 		_on_boss_defeated(e)
 		return
+	if e.is_goblin:  # killed by anything: its whole sack comes back as gems (XP only), even after the boss
+		var sack: int = e.sack_xp
+		e.sack_xp = 0
+		e.sack_count = 0
+		deposit_xp(e.position, sack, GameData.GOBLIN_BURST_MAX)
+		spawn_effect("ring", e.position, GameData.GOBLIN_COLOR, 70.0, 0.35)
+		return
 	if boss_defeated:
 		return  # enemies crumbling after the boss drop nothing
 	if not e.death_burst.is_empty() and burst_depth < 3:
 		_death_burst(e)
-	if player.stats["bleed_burst"] and e.dot_t > 0.0 and e.dot_kind == "bleed" and not e.is_prop and burst_depth < 3:
+	var bleeding: bool = e.dots.has("bleed")
+	if player.stats["bleed_burst"] and bleeding and not e.is_prop and burst_depth < 3:
 		bleed_burst(e)
-	if not e.dot_spread.is_empty() and e.dot_dps > 0.0 and burst_depth < 3:
-		burst_depth += 1
-		_spread_dot(e)
-		burst_depth -= 1
+	for kind in e.dots.keys():  # each slot spreads on its own
+		var sl: Dictionary = e.dots[kind]
+		if not sl["spread"].is_empty() and float(sl["dps"]) > 0.0 and burst_depth < 3:
+			burst_depth += 1
+			_spread_dot(e, kind)
+			burst_depth -= 1
 	if e.has_meta("contagion") and burst_depth < 3:  # Tactical Grenades: Contagion
 		var cw = e.get_meta("contagion")
 		if is_instance_valid(cw):
@@ -781,7 +990,9 @@ func on_enemy_killed(e) -> void:
 	if e.xp <= 0:
 		return  # split-off minis drop nothing
 	if e.elite:
-		if e.camp == null:  # (a Camp's elite guard doesn't: Camps give a Trait Chest instead)
+		if e.vault:  # a Vault Elite always drops a Trait Chest
+			spawn_pickup("trait_chest", e.position, 1, "vault")
+		elif e.camp == null:  # (a Camp's elite guard doesn't: Camps give a Trait Chest instead)
 			spawn_pickup("chest", e.position, 1)
 		if randf() < GameData.ELITE_TOKEN_CHANCE:
 			spawn_token(e.position + Vector2(24, 8), GameData.ELITE_TOKENS.filter(GameData.drops_currency).pick_random())  # Sigil, Key or Ingot, evenly (no Keys while relics are off)
@@ -853,7 +1064,8 @@ func bleed_burst(e) -> void:
 	var col: Color = GameData.DOT_COLORS["bleed"]
 	burst_depth += 1
 	var prev = dmg_source
-	dmg_source = e.dot_source if is_instance_valid(e.dot_source) else null
+	var bsrc = e.dots["bleed"].get("src") if e.dots.has("bleed") else null
+	dmg_source = bsrc if bsrc != null and is_instance_valid(bsrc) else null
 	spawn_effect("ring", e.position, col, r, 0.3)
 	Sfx.play("explode_small", -5.0, 1.2)
 	for o in query_enemies(e.position, r):
@@ -867,18 +1079,21 @@ func bleed_burst(e) -> void:
 ## Called by Enemy.status_tick with dmg_source set to the burn's weapon. Returns that enemy.
 func burn_spread_tick(e):
 	var r: float = GameData.BURN_SPREAD_RANGE * float(player.stats["area"])
+	var e_burn: float = float(e.dots["burn"]["dps"]) if e.dots.has("burn") else 0.0
+	var e_burn_t: float = float(e.dots["burn"]["t"]) if e.dots.has("burn") else 0.0
 	var best = null
 	var best_d := INF
 	for o in query_enemies(e.position, r + 30.0):
 		if o == e or o.dead or o.is_prop:
 			continue
 		var d: float = o.position.distance_to(e.position)
-		if d > r + o.radius or d >= best_d or (o.dot_t > 0.0 and o.dot_dps >= e.dot_dps):
+		var o_burn: float = float(o.dots["burn"]["dps"]) if o.dots.has("burn") else 0.0
+		if d > r + o.radius or d >= best_d or o_burn >= e_burn:
 			continue
 		best = o
 		best_d = d
 	if best != null:
-		best.apply_dot(e.dot_dps, maxf(1.0, e.dot_t), "burn")
+		best.apply_dot(e_burn, maxf(1.0, e_burn_t), "burn")
 		var fx = spawn_effect("arc", e.position, GameData.DOT_COLORS["burn"], 0.0, 0.18)
 		fx.target = best.position - e.position
 	return best
@@ -891,14 +1106,14 @@ var poison_clouds: Array = []
 func maybe_poison_cloud(e) -> void:
 	if not player.stats["poison_cloud"] or e.is_prop or e.has_meta("poison_cloud"):
 		return
-	var w = e.dot_source
-	if not is_instance_valid(w):
+	var w = e.dots["poison"].get("src") if e.dots.has("poison") else null
+	if w == null or not is_instance_valid(w):
 		return
 	poison_clouds = poison_clouds.filter(func(z): return is_instance_valid(z))
 	if poison_clouds.size() >= GameData.MAX_POISON_CLOUDS:
 		return
 	e.set_meta("poison_cloud", true)
-	var dps: float = e.dot_dps
+	var dps: float = float(e.dots["poison"]["dps"]) if e.dots.has("poison") else 0.0
 	var z = w.spawn_zone(e.position, GameData.POISON_CLOUD_RADIUS * float(player.stats["area"]), 0.0, 0.5, GameData.POISON_CLOUD_TIME, GameData.DOT_COLORS["poison"])
 	z.wander = GameData.POISON_CLOUD_WANDER
 	z.on_tick = func(zz):
@@ -910,14 +1125,18 @@ func maybe_poison_cloud(e) -> void:
 
 ## A burning / poisoned enemy died: its flames (or poison) leap onto every enemy around it,
 ## a little weaker each hop, and those spread it again when they die (see Weapon.spread_dot).
-func _spread_dot(e) -> void:
-	var s: Dictionary = e.dot_spread
+func _spread_dot(e, kind: String) -> void:
+	var slot: Dictionary = e.dots.get(kind, {})
+	if slot.is_empty():
+		return
+	var s: Dictionary = slot["spread"]
+	var spread_kind: String = kind
 	var w = s["weapon"]
 	if not is_instance_valid(w):
 		return
 	var strength: float = s["strength"]
 	var r: float = w.DOT_SPREAD_RADIUS * float(player.stats["area"])
-	var dps: float = e.dot_dps * strength
+	var dps: float = float(slot["dps"]) * strength
 	if dps < 0.5:
 		return
 	var prev = dmg_source
@@ -928,8 +1147,8 @@ func _spread_dot(e) -> void:
 			continue
 		o.take_damage(dps * 0.5, Vector2.ZERO, false)  # the flare-up itself
 		if not o.dead:
-			o.apply_dot(dps, 2.0, e.dot_kind)
-			o.dot_spread = {"weapon": w, "color": s["color"], "strength": strength * 0.8}
+			o.apply_dot(dps, 2.0, spread_kind)
+			o.set_dot_spread(spread_kind, {"weapon": w, "color": s["color"], "strength": strength * 0.8})
 	dmg_source = prev
 
 
@@ -966,7 +1185,7 @@ func _update_pickups(delta: float) -> void:
 	gem_merge_t -= delta
 	if gem_merge_t <= 0.0:
 		gem_merge_t = GEM_MERGE_EVERY
-		_merge_far_gems()
+		_merge_offscreen_gems()
 	var ppos: Vector2 = player.position
 	var mag: float = player.stats["magnet"]
 	var grab: float = player.radius + 6.0
@@ -993,33 +1212,38 @@ func _update_pickups(delta: float) -> void:
 				return
 
 
-## Folds up to GEM_MERGE_COUNT of the farthest gems (beyond GEM_FAR_DIST, far off screen) into
-## the gem nearest the hero within GEM_NEAR_DIST, which grows (and changes color) with their XP.
-## Nothing happens when no gem is near the hero: the far ones simply wait.
-func _merge_far_gems() -> void:
-	var ppos: Vector2 = player.position
-	var target = null
-	var target_d := GEM_NEAR_DIST * GEM_NEAR_DIST
-	var far: Array = []  # [distance squared, gem]
+## Folds pairs of nearby, both-off-screen XP gems together while more than GEM_MERGE_MIN_COUNT
+## lie on the floor. One pass over the gems, bucketing them into a grid: a gem landing in an
+## occupied cell gives its XP to the occupant (the bigger of the two survives), so there is no
+## all-pairs search. Gems flying to the hero (Magnet) are left alone. Returns the merges done.
+func _merge_offscreen_gems() -> int:
+	var excess := xp_gems - GEM_MERGE_MIN_COUNT
+	if excess <= 0:
+		return 0
+	var budget := GEM_MERGE_BASE + excess / GEM_MERGE_EXCESS_DIV
+	var cells := {}  # Vector2i -> the surviving gem in that cell
+	var gone: Array = []
 	for p in pickups:
-		if p.kind != "xp":
+		if p.kind != "xp" or p.attracted or is_on_screen(p.position, GEM_MERGE_MARGIN):
 			continue
-		var d: float = p.position.distance_squared_to(ppos)
-		if d < target_d:
-			target_d = d
-			target = p
-		elif d > GEM_FAR_DIST * GEM_FAR_DIST:
-			far.append([d, p])
-	if target == null or far.is_empty():
-		return
-	far.sort_custom(func(a, b): return a[0] > b[0])  # the farthest first
-	for i in mini(GEM_MERGE_COUNT, far.size()):
-		var g = far[i][1]
-		target.add_value(g.value)
+		var cell := Vector2i((p.position / GEM_MERGE_CELL).floor())
+		var other = cells.get(cell)
+		if other == null:
+			cells[cell] = p
+			continue
+		var keep = other if other.value >= p.value else p
+		var lose = p if keep == other else other
+		keep.add_value(lose.value)
+		cells[cell] = keep
+		gone.append(lose)
+		if gone.size() >= budget:
+			break
+	for g in gone:
 		pickups.erase(g)
 		g.queue_free()
 		xp_gems -= 1
-		gems_merged += 1
+	gems_merged += gone.size()
+	return gone.size()
 
 
 ## Magnet power-up: every item on the map flies to the player.
@@ -1053,13 +1277,13 @@ func _collect(p) -> void:
 			request_level_up()
 		"event_chest":
 			open_event_chest()
-			queue_weapon_reward("level", "Event")  # (Test Lab; waits behind the chest's own pick)
+			queue_weapon_reward("level", "Event")  # (waits behind the chest's own pick)
 		"camp_chest":
 			open_camp_chest()
 			queue_weapon_reward("level", "Stronghold")
 		"trait_chest":
 			open_trait_chest()
-			queue_weapon_reward("level", "Camp")
+			queue_weapon_reward("level", "Vault Elite" if p.pid == "vault" else "Camp")
 		"cache":  # an Outpost's Supply Cache: crystals, XP, maybe a heal, and a free level-up
 			Sfx.play("chest")
 			var n := randi_range(int(GameData.CAMP_CACHE_CRYSTALS[0]), int(GameData.CAMP_CACHE_CRYSTALS[1])) + GameData.CAMP_CACHE_BONUS
@@ -1069,8 +1293,8 @@ func _collect(p) -> void:
 				spawn_pickup("heal", player.position + Vector2(18, 0), 1)
 			spawn_effect("ring", player.position, GameData.CAMPS["small"]["color"], 70.0, 0.4)
 			spawn_effect("text", player.position + Vector2(0, -32), GameData.CAMPS["small"]["color"], 0.0, 1.2, Loc.t("Supply Cache: +%d crystals") % n, 16)
-			# Test Lab: the first Outposts offer a new weapon instead of the free level-up
-			if lab_rewards() and outposts_rewarded < GameData.LAB_OUTPOST_WEAPONS and not player.weapon_reward_options("new", 1).is_empty():
+			# The first Outposts offer a new weapon instead of the free level-up
+			if outposts_rewarded < GameData.OUTPOST_WEAPONS and not player.weapon_reward_options("new", 1).is_empty():
 				outposts_rewarded += 1
 				queue_weapon_reward("new", "Outpost")
 			else:
@@ -1079,9 +1303,9 @@ func _collect(p) -> void:
 
 # --- Event Chests ------------------------------------------------------------------------
 
-## An Event Chest holds one event trait you don't have yet, for any gun you're carrying
-## (each unowned trait of each gun is equally likely). With none left, it pays out crystals
-## and healing instead.
+## An Event Chest offers up to GameData.CHEST_CHOICES event traits you don't have yet, for the
+## guns you're carrying (each unowned trait of each gun is equally likely); you pick one. With
+## none left, it pays out crystals and healing instead.
 func open_event_chest() -> void:
 	Sfx.play("chest")
 	spawn_effect("ring", player.position, GameData.EVENT_TRAIT_COLOR, 90.0, 0.45)
@@ -1091,12 +1315,12 @@ func open_event_chest() -> void:
 		player.heal(player.max_hp * 0.3)
 		spawn_effect("text", player.position + Vector2(0, -34), GameData.EVENT_TRAIT_COLOR, 0.0, 1.4, Loc.t("Event Chest: +%d crystals, +30%% HP") % GameData.CHEST_FALLBACK_CRYSTALS, 17)
 		return
-	pending_rewards.append(pool.pick_random())
+	pending_rewards.append(_roll_reward("event"))
 	if pending_levelups == 0 and not reward_open and not weapon_reward_open:
 		_show_reward()
 
 
-## A Trait Chest (a cleared Camp, Test Lab): a Weapon Trait pick, like a milestone level-up's.
+## A Trait Chest (a cleared Camp): a Weapon Trait pick, 
 ## With every held weapon's traits all taken, it pays out crystals and healing instead.
 func open_trait_chest() -> void:
 	Sfx.play("chest")
@@ -1116,7 +1340,7 @@ func queue_trait_pick(source: String) -> void:
 	trait_queue.append(source)
 
 
-## A Camp Chest (Test Lab): the same, from the camp trait pool (GameData.CAMP_TRAITS).
+## A Camp Chest (a Stronghold's Warchief): the same, from the camp trait pool (GameData.CAMP_TRAITS).
 func open_camp_chest() -> void:
 	Sfx.play("chest")
 	spawn_effect("ring", player.position, GameData.CAMP_TRAIT_COLOR, 90.0, 0.45)
@@ -1126,7 +1350,7 @@ func open_camp_chest() -> void:
 		player.heal(player.max_hp * 0.3)
 		spawn_effect("text", player.position + Vector2(0, -34), GameData.CAMP_TRAIT_COLOR, 0.0, 1.4, Loc.t("Camp Chest: +%d crystals, +30%% HP") % GameData.CHEST_FALLBACK_CRYSTALS, 17)
 		return
-	pending_rewards.append(pool.pick_random())
+	pending_rewards.append(_roll_reward("camp"))
 	if pending_levelups == 0 and not reward_open and not weapon_reward_open:
 		_show_reward()
 
@@ -1144,7 +1368,10 @@ func camp_trait_pool() -> Array:
 
 func _trait_pool(kind: String) -> Array:
 	var table: Dictionary = GameData.CAMP_TRAITS if kind == "camp" else GameData.EVENT_TRAITS
-	var queued: Array = pending_rewards.map(func(r): return r["trait"]["id"])
+	var queued: Array = []
+	for r in pending_rewards:
+		for o in r["options"]:
+			queued.append(o["trait"]["id"])
 	var pool: Array = []
 	for wid in player.weapons:
 		var w = player.weapons[wid]
@@ -1152,6 +1379,18 @@ func _trait_pool(kind: String) -> Array:
 			if not w.has(t["id"]) and not t["id"] in queued and not player.banished.has(kind + ":" + t["id"]):
 				pool.append({"weapon": wid, "trait": t, "kind": kind})
 	return pool
+
+
+## A chest's offer: up to CHEST_CHOICES different traits from the pool of `kind`.
+func _roll_reward(kind: String) -> Dictionary:
+	var pool := _trait_pool(kind)
+	pool.shuffle()
+	return _reward_entry(kind, pool.slice(0, GameData.CHEST_CHOICES))
+
+
+## The pending-reward dict for these options (the first option is also mirrored at the top level).
+func _reward_entry(kind: String, options: Array) -> Dictionary:
+	return {"kind": kind, "options": options, "weapon": options[0]["weapon"], "trait": options[0]["trait"]}
 
 
 ## The pool the chest on screen draws from (its kind: "event" or "camp").
@@ -1169,14 +1408,15 @@ func _show_reward() -> void:
 	hud.show_event_reward(pending_rewards[0])
 
 
-## The player took the trait shown in the Event Chest window.
-func claim_event_reward() -> void:
+## The player took the trait at `index` in the Event Chest window.
+func claim_event_reward(index: int = 0) -> void:
 	if pending_rewards.is_empty():
 		return
-	var r: Dictionary = pending_rewards.pop_front()
+	var entry: Dictionary = pending_rewards.pop_front()
+	var r: Dictionary = entry["options"][clampi(index, 0, entry["options"].size() - 1)]
 	var w = player.weapons.get(r["weapon"])
 	if w != null:
-		if r.get("kind", "event") == "camp":
+		if entry.get("kind", "event") == "camp":
 			w.add_camp_trait(r["trait"]["id"])
 			camp_traits_taken.append(r["trait"]["id"])
 		else:
@@ -1257,12 +1497,12 @@ func request_level_up() -> void:
 
 func _show_level_up() -> void:
 	get_tree().paused = true
-	while not trait_queue.is_empty():  # a Weapon Trait pick (milestone level or Trait Chest)
+	while not trait_queue.is_empty():  # a Weapon Trait pick (a Trait Chest)
 		offer = player.get_trait_options()
 		if not offer.is_empty():
 			hud.show_level_up(offer, false, String(trait_queue[0]))
 			return
-		# Every weapon's traits are taken: a milestone becomes a normal level-up; a chest pays out
+		# Every weapon's traits are taken: a chest pays out
 		if trait_queue.pop_front() == "chest":
 			crystals_found += GameData.CHEST_FALLBACK_CRYSTALS
 			player.heal(player.max_hp * 0.3)
@@ -1280,24 +1520,20 @@ func is_trait_offer() -> bool:
 	return not offer.is_empty() and offer.all(func(o): return o["kind"] == "trait")
 
 
-# --- Weapon rewards (Test Lab) -----------------------------------------------------------
+# --- Weapon rewards ------------------------------------------------------------------
 # An Outpost's Supply Cache offers a new weapon; a Camp's Trait Chest, a Stronghold's Camp Chest and an
 # Event Chest also give one weapon level. The pick uses the level-up menu's cards (Reroll and Banish
 # work; Echo doesn't), pauses the game and waits behind whatever menu is open. With no weapon card
-# to offer, the reward becomes level-up chests instead (see _weapon_reward_fallback).
-
-func lab_rewards() -> bool:
-	return GameData.weapon_rewards(mode)
-
+# to offer, the reward becomes one bonus level-up of Rare or better traits (weapon_reward_is_bonus).
 
 func _modal_open() -> bool:
 	return pending_levelups > 0 or reward_open or weapon_reward_open or not pending_rewards.is_empty()
 
 
 ## Queues a weapon reward pick (kind "new" or "level") from `source` (a camp size or "Event").
-## Does nothing outside the Test Lab or once the night is won.
+## Does nothing once the night is won.
 func queue_weapon_reward(kind: String, source: String) -> void:
-	if not lab_rewards() or boss_defeated:
+	if boss_defeated:
 		return
 	weapon_reward_queue.append({"kind": kind, "source": source})
 	if not _modal_open():
@@ -1311,20 +1547,22 @@ func _weapon_reward_kind() -> String:
 func _show_weapon_reward() -> void:
 	get_tree().paused = true
 	var kind := _weapon_reward_kind()
-	offer = player.weapon_reward_options(kind, GameData.LAB_REWARD_CARDS)
-	if offer.is_empty():
-		var r: Dictionary = weapon_reward_queue.pop_front()
-		_weapon_reward_fallback(String(r["kind"]))
-		_next_modal()
-		return
+	offer = player.weapon_reward_options(kind, GameData.WEAPON_REWARD_CARDS)
+	weapon_reward_queue[0]["bonus"] = offer.is_empty()
+	if offer.is_empty():  # nothing to take: a bonus level-up of Rare or better traits
+		offer = player.bonus_options(GameData.WEAPON_REWARD_CARDS, [], GameData.REWARD_BONUS_MIN_TIER)
+		if offer.is_empty():  # every generic stat banished: nothing at all
+			weapon_reward_queue.pop_front()
+			_next_modal()
+			return
 	weapon_reward_open = true
 	hud.show_level_up(offer, false, "weapon")
 
 
-## Nothing to take: a new-weapon reward gives the free level-up of an ordinary cache; a level
-## reward (every weapon maxed) gives two level-up chests (their crystals and level-ups).
-func _weapon_reward_fallback(kind: String) -> void:
-	grant_level_up_chests(1 if kind == "new" else 2)
+## True while the reward on screen is the fallback: no weapon card could be offered, so it is a
+## single level-up whose cards are all Rare or better (REWARD_BONUS_MIN_TIER).
+func weapon_reward_is_bonus() -> bool:
+	return weapon_reward_open and not weapon_reward_queue.is_empty() and bool(weapon_reward_queue[0].get("bonus", false))
 
 
 ## The elite chest's payout, `n` times: crystals and a level-up each (they queue as usual).
@@ -1339,6 +1577,8 @@ func grant_level_up_chests(n: int) -> void:
 func weapon_reward_text() -> Array:
 	var r: Dictionary = weapon_reward_queue[0] if not weapon_reward_queue.is_empty() else {"kind": "level", "source": ""}
 	var src := Loc.t(String(r["source"]))
+	if r.get("bonus", false):
+		return [Loc.t("BONUS LEVEL-UP!"), Loc.t("%s reward: no weapon to offer, so every trait is Rare or better.") % src]
 	if r["kind"] == "new":
 		return [Loc.t("NEW WEAPON!"), Loc.t("%s cleared: choose a new weapon.") % src]
 	return [Loc.t("WEAPON LEVEL!"), Loc.t("%s reward: choose a weapon to level up.") % src]
@@ -1350,6 +1590,19 @@ func grant_weapon_reward(kind: String) -> void:
 
 
 ## echo = the Echo Charm was used on this card: it is applied twice.
+## Continue on a pick whose every card was banished: the pick is spent and nothing is taken.
+func skip_empty_offer() -> void:
+	if not offer.is_empty() and not offer_all_banished():
+		return
+	offer = []
+	if weapon_reward_open:
+		weapon_reward_queue.pop_front()
+		weapon_reward_open = false
+	else:
+		pending_levelups -= 1
+	_next_modal()
+
+
 func choose_upgrade(o: Dictionary, echo: bool = false) -> void:
 	if weapon_reward_open:  # a weapon reward pick: no level-up is spent, Echo doesn't apply
 		player.apply_upgrade(o)
@@ -1374,8 +1627,11 @@ func choose_upgrade(o: Dictionary, echo: bool = false) -> void:
 # --- Consumables --------------------------------------------------------------------------
 
 ## How many of a consumable you own (the run uses Meta's stock directly).
+## Only what the run brought (Meta.consumable_brought at its start) can be used.
 func consumable_left(id: String) -> int:
-	return Meta.consumable_count(id)
+	if not consumables_brought.has(id):
+		consumables_brought[id] = Meta.consumable_brought(id)
+	return maxi(0, mini(int(consumables_brought[id]) - int(consumables_used.get(id, 0)), Meta.consumable_count(id)))
 
 
 ## Uses one up for good (Meta.use_consumable).
@@ -1394,6 +1650,8 @@ func reroll_check() -> Array:
 	if is_trait_offer():
 		return [false, Loc.t("A Weapon Trait pick can't be rerolled: choose the weapon, then its trait.")]
 	if weapon_reward_open:
+		if weapon_reward_is_bonus():
+			return [true, Loc.t("Replace every card with a new roll.")]
 		if player.weapon_reward_options(_weapon_reward_kind(), 99).size() <= offer.size():
 			return [false, Loc.t("Nothing else can be offered.")]
 		return [true, Loc.t("Replace every card with a new roll.")]
@@ -1425,6 +1683,8 @@ func reroll_offer() -> bool:
 
 ## n new cards for the menu on screen (a weapon reward's, or a level-up's), none of `exclude` (option keys).
 func _refill_cards(n: int, exclude: Array) -> Array:
+	if weapon_reward_is_bonus():
+		return player.bonus_options(n, exclude, GameData.REWARD_BONUS_MIN_TIER)
 	if weapon_reward_open:
 		return player.weapon_reward_options(_weapon_reward_kind(), n, exclude)
 	return player.get_upgrade_options(n, exclude)
@@ -1436,14 +1696,7 @@ func use_banish_check(o: Dictionary) -> Array:
 	var check: Array = player.banish_check(o)
 	if not check[0]:
 		return check
-	# The offer must not end up empty: either other cards stay, or the slot can be refilled.
-	if offer.size() <= 1:
-		player.banished[player.option_key(o)] = true
-		var refill: Array = _refill_cards(1, offer.map(func(c): return player.option_key(c)))
-		player.banished.erase(player.option_key(o))
-		if refill.is_empty():
-			return [false, Loc.t("Banishing this would leave nothing to choose.")]
-	return check
+	return check  # banishing the last card is fine: the menu then offers Continue (skip_empty_offer)
 
 
 ## Banish Seal on offer[index]: removes it from the pool for this run and refills the slot.
@@ -1454,14 +1707,14 @@ func banish_card(index: int) -> bool:
 	if not use_banish_check(o)[0] or not _use_consumable("banish"):
 		return false
 	player.banish(o)
-	var shown: Array = offer.map(func(c): return player.option_key(c))
-	var refill: Array = _refill_cards(1, shown)
-	if refill.is_empty():
-		offer.remove_at(index)
-	else:
-		offer[index] = refill[0]
+	o["banished"] = true  # the card stays, crossed out and not pickable; no replacement (feedback 2026-12-03)
 	hud.show_level_up(offer, true, "weapon" if weapon_reward_open else "")
 	return true
+
+
+## True when every card on the level-up menu on screen has been banished (nothing left to take).
+func offer_all_banished() -> bool:
+	return not offer.is_empty() and offer.all(func(o): return o.get("banished", false))
 
 
 func use_echo_check(o: Dictionary) -> Array:
@@ -1482,11 +1735,13 @@ func reward_reroll_check() -> Array:
 	return [true, Loc.t("Roll a different camp trait.") if camp else Loc.t("Roll a different event trait.")]
 
 
-func reward_banish_check() -> Array:
+func reward_banish_check(index: int = 0) -> Array:
 	if consumable_left("banish") <= 0:
 		return [false, Loc.t("You have no Banish Seals.")]
 	var camp := _reward_kind() == "camp"
-	if _reward_pool().is_empty():
+	if not camp:
+		return [false, Loc.t("Event chest traits can't be banished.")]
+	if _reward_pool().is_empty() and (pending_rewards.is_empty() or pending_rewards[0]["options"].size() <= 1):
 		return [false, Loc.t("Banishing this would leave the chest empty: no other camp trait is left.") if camp else Loc.t("Banishing this would leave the chest empty: no other event trait is left.")]
 	return [true, Loc.t("Banish this camp trait for the rest of the run and roll another.") if camp else Loc.t("Banish this event trait for the rest of the run and roll another.")]
 
@@ -1494,17 +1749,25 @@ func reward_banish_check() -> Array:
 func reroll_reward() -> bool:
 	if pending_rewards.is_empty() or not reward_reroll_check()[0] or not _use_consumable("reroll"):
 		return false
-	pending_rewards[0] = _reward_pool().pick_random()
+	pending_rewards[0] = _roll_reward(_reward_kind())  # all the cards are rolled again (the old ones are out of the pool)
 	hud.show_event_reward(pending_rewards[0], true)
 	return true
 
 
-func banish_reward() -> bool:
-	if pending_rewards.is_empty() or not reward_banish_check()[0] or not _use_consumable("banish"):
+## Banishes the trait at `index` for the rest of the run; another one (if any is left) takes its place.
+func banish_reward(index: int = 0) -> bool:
+	if pending_rewards.is_empty() or not reward_banish_check(index)[0] or not _use_consumable("banish"):
 		return false
 	var kind := _reward_kind()
-	player.banished[kind + ":" + str(pending_rewards[0]["trait"]["id"])] = true
-	pending_rewards[0] = _reward_pool().pick_random()
+	var opts: Array = pending_rewards[0]["options"].duplicate()
+	index = clampi(index, 0, opts.size() - 1)
+	player.banished[kind + ":" + str(opts[index]["trait"]["id"])] = true
+	var pool := _reward_pool()  # (excludes every trait already on the cards)
+	if pool.is_empty():
+		opts.remove_at(index)
+	else:
+		opts[index] = pool.pick_random()
+	pending_rewards[0] = _reward_entry(kind, opts)
 	hud.show_event_reward(pending_rewards[0], true)
 	return true
 
@@ -1527,7 +1790,7 @@ func _end_run(victory: bool) -> void:
 	Meta.record_run(reward, {
 		"hero": player.hero_id, "time": time, "kills": kills, "victory": victory,
 		"level": player.level, "elite_kills": elite_kills, "boss_kills": boss_kills,
-		"tokens": tokens_found, "stage": stage_id,
+		"tokens": tokens_found, "stage": stage_id, "burned": burned_count, "guards_killed": guards_killed,
 		"weapons": player.weapons.values().map(func(w): return w.run_record()),
 	})
 	get_tree().paused = true

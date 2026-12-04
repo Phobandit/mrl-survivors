@@ -80,6 +80,7 @@ func _run() -> void:
 	await _block_chance()
 	await _hud_layout()
 	await _trait_milestones()
+	await _vault()
 	print("CAMP TEST RESULT: %s" % ("PASS" if failures.is_empty() else "FAIL (%d)" % failures.size()))
 	for f in failures:
 		print("  - " + f)
@@ -278,55 +279,93 @@ func _trait_no_move() -> void:
 		_check(moved < 0.5, "...without moving the hero (moved %.1f px)" % moved)
 
 
-## The weapon trait redesign (feedback 19): weapons cap at level 10 and level-ups only give
-## stats; the level-ups at player levels 6, 12 and 18 are Weapon Trait picks (one card per held
-## weapon with a tier left), and the ones between are normal.
+## The weapon trait redesign (feedback 19, 47): weapons cap at level 5 (WEAPON_MAX_LEVEL) and
+## level-ups only give stats: no level-up, milestone or not, is ever a Weapon Trait pick.
 func _trait_milestones() -> void:
 	var w = await _start("standard", 24)
 	var p = w.player
-	_check(GameData.WEAPON_MAX_LEVEL == 10 and p.weapons.values()[0].max_level() == 10, "weapons cap at level 10")
+	_check(p.weapons.values()[0].max_level() == GameData.WEAPON_MAX_LEVEL and GameData.WEAPON_MAX_LEVEL == 5, "weapons cap at level 5")
 	var any_trait := false
 	for i in 200:
 		for o in p.get_upgrade_options(3):
 			any_trait = any_trait or o["kind"] == "trait"
 	_check(not any_trait, "normal level-ups never offer weapon traits")
 	p.xp_next = 5.0
-	var trait_levels: Array = []
-	var picked := 0
-	for lv in range(2, 14):
+	var trait_offers := 0
+	for lv in range(2, 21):
 		p.add_xp(p.xp_next)
 		await _frames(1)
 		if w.hud.mode != "level":
 			break
 		if w.is_trait_offer():
-			trait_levels.append(p.level)
-			var ok: bool = w.hud.level_source == "level" and w.offer.size() == p.weapons.size()
-			var wp = p.weapons[w.offer[0]["id"]]
-			var lv0: int = wp.level
-			var t0: int = wp.traits.size()
-			w.hud.option_actions[0].call()
-			await _frames(1)
-			w.hud.option_actions[0].call()
-			await _frames(1)
-			if ok and wp.traits.size() == t0 + 1 and wp.level == lv0:
-				picked += 1
-		else:
-			w.hud.option_actions[0].call()
-			await _frames(1)
-	_check(trait_levels == [6, 12] and picked == 2 and w.trait_queue.is_empty(), "levels 6 and 12 are Weapon Trait picks, taken without a weapon level (%s)" % str(trait_levels))
+			trait_offers += 1
+		w.hud.option_actions[0].call()
+		await _frames(1)
+	_check(trait_offers == 0 and w.trait_queue.is_empty() and p.level >= 18, "no level-up (6, 12, 18...) is a Weapon Trait pick (%d offers, reached level %d)" % [trait_offers, p.level])
 	var wp0 = p.weapons.values()[0]
-	wp0.level = 10
+	wp0.level = wp0.max_level()
 	var none_for_maxed := true
 	for i in 100:
 		for o in p.get_upgrade_options(3):
 			if o["kind"] == "weapon" and o["id"] == wp0.id:
 				none_for_maxed = false
-	_check(none_for_maxed, "a level-10 weapon is never offered another level")
+	_check(none_for_maxed, "a maxed weapon is never offered another level")
 	get_tree().paused = false
 
 
 ## HUD layout (feedback 24): the XP bar along the bottom edge with the level just above it; the
 ## version and the map's name top right, above the corner minimap (Test Lab) or the kills.
+## Vault Elite (feedback 58h): a timed, tougher elite that despawns and always drops a Trait Chest.
+func _vault() -> void:
+	var w = await _quiet_run(31)
+	w.time = GameData.VAULT_FIRST - 5.0
+	await _frames(2)
+	_check(w.vault_elite == null and w.vault_spawned == 0, "no Vault Elite before %d s" % int(GameData.VAULT_FIRST))
+	w.time = GameData.VAULT_FIRST + 1.0
+	await _frames(2)
+	var v = w.vault_elite
+	_check(v != null and v.elite and v.vault and w.vault_spawned == 1, "a Vault Elite appears after %d s" % int(GameData.VAULT_FIRST))
+	if v == null:
+		return
+	var plain = w.spawn_enemy(v.type_id, w.player.position + Vector2(0, 6000), true)
+	_check(v.max_hp >= plain.max_hp * GameData.VAULT_HP_MULT * 0.99 and v.radius > plain.radius, "the Vault Elite is %.1fx a plain elite's HP and bigger" % (v.max_hp / plain.max_hp))
+	plain.dead = true
+	plain.visible = false
+	v.max_hp = 1e9  # (the hero must not kill it before the despawn check)
+	v.hp = 1e9
+	_check(v.camp == null and v.indicator_color().a > 0.0, "it is no camp guard and gets an edge marker")
+	w.time = w.next_vault + 5.0
+	await _frames(3)
+	_check(w.vault_spawned == 1, "only one Vault Elite at a time")
+	# Despawns when its time runs out
+	w.next_vault = w.time + 1000.0  # (the test jumped the clock: keep the timer from firing again at once)
+	v.vault_t = 0.02
+	await _frames(3)
+	_check(w.vault_elite == null and (not is_instance_valid(v) or v.dead), "an unkilled Vault Elite despawns (running %s, paused %s)" % [w.running, get_tree().paused])
+	# The next one, killed: a Trait Chest (pid vault) and no plain elite chest
+	w.next_vault = w.time
+	await _frames(2)
+	var v2 = w.vault_elite
+	_check(v2 != null and w.vault_spawned == 2, "the next Vault Elite follows on its timer")
+	if v2 != null:
+		v2.position = w.player.position + Vector2(0, 3000)
+		var chests0: int = w.pickups.filter(func(p): return p.kind == "trait_chest").size()
+		var plain_chests0: int = w.pickups.filter(func(p): return p.kind == "chest").size()
+		w.next_vault = w.time + 1000.0
+		v2.take_damage(v2.max_hp * 10.0)
+		await _frames(2)
+		var tc: Array = w.pickups.filter(func(p): return p.kind == "trait_chest" and p.pid == "vault")
+		_check(tc.size() == 1 and w.pickups.filter(func(p): return p.kind == "trait_chest").size() == chests0 + 1, "killing it drops a Trait Chest")
+		_check(w.pickups.filter(func(p): return p.kind == "chest").size() == plain_chests0, "...and not a plain elite chest")
+		_check(w.vault_elite == null, "the slot frees when it dies")
+	# No new ones in the last minute before the boss
+	w.next_vault = 0.0
+	w.time = GameData.RUN_LENGTH - GameData.VAULT_LAST_CALL + 5.0
+	var n: int = w.vault_spawned
+	await _frames(3)
+	_check(w.vault_spawned == n, "no Vault Elite in the last %d s before the boss" % int(GameData.VAULT_LAST_CALL))
+
+
 func _hud_layout() -> void:
 	for mode in ["test", "standard"]:
 		var w = await _start(mode, 23)
@@ -334,17 +373,27 @@ func _hud_layout() -> void:
 		var h = w.hud
 		var vp: Vector2 = h.root.size
 		var bar: Rect2 = h.xp_bar.get_global_rect()
-		var lv: Rect2 = h.level_label.get_global_rect()
+		# Headless runs use a dummy text server whose line heights are ~3x a real font's, so label
+		# heights come from the layout (offsets) and font size, never from the rendered rect.
+		var lv := Rect2(0.0, vp.y + h.level_label.offset_top, 124.0, h.level_label.offset_bottom - h.level_label.offset_top)
 		w.player.xp = w.player.xp_next * 0.5 if w.player.xp_next < 1e8 else 0.0
 		await _frames(2)
 		_check(absf(bar.end.y - vp.y) < 1.0 and bar.size.x >= vp.x - 1.0 and lv.end.y <= bar.position.y + 1.0 and lv.position.y > vp.y - 80.0,
 			"%s: XP bar along the bottom (%s), the level just above it (%s)" % [mode, bar, lv])
 		var info_ok: bool = h.version_label.text == GameData.version_text() and h.version_label.text.begins_with("v") and h.map_label.text == String(w.stage["name"])
-		var info_bottom: float = h.map_label.get_global_rect().end.y
+		var info_bottom: float = h.version_label.get_global_rect().position.y + _text_height(h.version_label) + _text_height(h.map_label)
 		var below: Rect2 = h.minimap_corner.get_global_rect() if h.minimap_corner != null else h.kills_label.get_global_rect()
 		_check(info_ok and info_bottom <= below.position.y + 1.0, "%s: version %s and map %s top right, above the %s" % [mode, h.version_label.text, h.map_label.text, "minimap" if h.minimap_corner != null else "kills"])
 		var near_bottom: bool = h.health_globe.get_global_rect().end.y <= bar.position.y + 1.0 and h.weapon_row.get_global_rect().end.y <= bar.position.y + 1.0
 		_check(near_bottom, "%s: the health globe and weapons sit above the bar" % mode)
+
+
+## A label's line height for layout checks: the rendered one in a real window, an estimate
+## (font size x 1.4) under the headless dummy text server.
+func _text_height(l: Label) -> float:
+	if DisplayServer.get_name() == "headless":
+		return float(l.get_theme_font_size("font_size")) * 1.4
+	return l.get_global_rect().size.y
 
 
 ## Blocking is a chance (feedback 21): the Riot Shield blocks shots in its arc with
@@ -516,7 +565,8 @@ func _awake_camp(w, sid: String):
 
 
 ## Outpost -> Supply Cache (with a free level-up), Camp -> Trait Chest (its elite drops no chest),
-## Stronghold -> Warchief -> Camp Chest.
+## Stronghold -> Warchief -> Camp Chest. The first Outposts' Cache offers a new weapon instead of
+## the level-up, and the chests also queue a weapon level (details in tests/lab_test.gd).
 func _rewards() -> void:
 	var w = await _quiet_run(11)
 	w.time = 300.0
@@ -536,10 +586,11 @@ func _rewards() -> void:
 		var got: int = w.crystals_found - before
 		var lo: int = int(GameData.CAMP_CACHE_CRYSTALS[0]) + GameData.CAMP_CACHE_BONUS
 		_check(got >= lo and got <= int(GameData.CAMP_CACHE_CRYSTALS[1]) + GameData.CAMP_CACHE_BONUS + 3, "the Supply Cache pays %d crystals" % got)
-		_check(w.hud.mode == "level" and w.hud.level_source == "" and w.pending_levelups == 1, "...and a free level-up")
+		_check(w.hud.mode == "level" and w.weapon_reward_open and w.offer.all(func(o): return o["kind"] == "weapon" and int(o["level"]) == 1), "...and a new weapon pick (the first Outposts)")
 		if w.hud.mode == "level":
 			w.hud.option_actions[0].call()
 			await _frames(2)
+		_check(w.player.weapons.size() == 2 and not w.weapon_reward_open, "...which adds a second weapon")
 	# Camp: its elite drops no chest; clearing it leaves a Trait Chest
 	c = await _awake_camp(w, "medium")
 	var elite = c.guards.filter(func(e): return e.elite)[0]
@@ -572,7 +623,12 @@ func _rewards() -> void:
 			await _frames(1)
 			w.hud.option_actions[0].call()  # ...then its trait
 			await _frames(2)
-		_check(wp.traits.size() == traits_before + 1 and wp.level == lv_before and w.trait_queue.is_empty() and not get_tree().paused, "...giving that weapon its next trait (no level)")
+		_check(wp.traits.size() == traits_before + 1 and wp.level == lv_before and w.trait_queue.is_empty(), "...giving that weapon its next trait (no level)")
+		_check(w.hud.mode == "level" and w.weapon_reward_open, "...then a weapon level pick")
+		if w.weapon_reward_open:
+			w.hud.option_actions[0].call()
+			await _frames(2)
+		_check(not w.weapon_reward_open and w.weapon_reward_queue.is_empty() and not get_tree().paused, "...and play resumes")
 	# Stronghold: the Warchief
 	c = await _awake_camp(w, "large")
 	var chiefs: Array = c.guards.filter(func(e): return "warchief" in e)
@@ -690,7 +746,7 @@ func _traits() -> void:
 	var sup = mk.call("skeleton", false)
 	for i in 4:
 		hit.call(wp, sup, 1.0)
-	_check(sup.slow_t > 0.0 and sup.weaken_t > 0.0, "Suppressing Fire: 4 quick hits slow and weaken")
+	_check(sup.slow_t > 0.0 and sup.chill > 0.0 and sup.weaken_t <= 0.0, "Suppressing Fire: 4 quick hits slow and chill")
 	# Rifle: Watchtower
 	wp = weapon.call("rifle", "cp_watch")
 	w.player.moving = false
@@ -743,7 +799,7 @@ func _traits() -> void:
 	w._rebuild_grid()  # the blast finds targets through the grid
 	for i in 12:
 		hit.call(wp, keg, 1.0)
-	_check(int(wp.cp.get("kegs", 0)) == 1 and keg.dot_t > 0.0, "Powder Keg: the 12th hit blows a keg that sets enemies on fire")
+	_check(int(wp.cp.get("kegs", 0)) == 1 and keg.dots.has("poison"), "Powder Keg: the 12th hit blows a keg that poisons enemies")
 	# HUD: camp pips and the tooltip heading
 	await _frames(2)
 	var icon = null

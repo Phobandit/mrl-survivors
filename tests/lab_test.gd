@@ -1,7 +1,7 @@
 extends Node
-## Test Lab "weapon_rewards" test: weapons are rewards (level-ups offer traits only, Outposts give
-## new weapons, Camps / Strongholds / events give weapon levels, max level 5, trait tiers carry the
-## removed steps' stats). Standard mode must stay exactly as it was. Never touches the real save.
+## Weapon rewards test (tried in the Test Lab, the only rules since 3 Dec 2026): weapons are rewards
+## (level-ups offer traits only, Outposts give new weapons, Camps / Strongholds / events give weapon
+## levels, max level 5, trait tiers carry stat packages), in both game modes. Never touches the real save.
 ## Run: godot --headless --path . res://tests/lab_test.tscn
 
 const MainScript = preload("res://scripts/main.gd")
@@ -63,39 +63,29 @@ func _run() -> void:
 	get_tree().quit(0 if failures.is_empty() else 1)
 
 
-## The lab data: steps + packages equal the old 9 steps for every weapon; standard data untouched.
+## The weapon data: WEAPON_LEVELS has 4 steps and one stat package per trait tier for every
+## weapon; the old 10-level steps are gone.
 func _data() -> void:
-	_check(GameData.WEAPON_MAX_LEVEL == 10 and GameData.weapon_max_level() == 10, "standard max level is 10")
-	_check(GameData.weapon_max_level(true) == 5 and GameData.LAB_WEAPON_MAX_LEVEL == 5, "lab max level is 5")
-	_check(GameData.weapon_rewards(GameData.GAME_MODES["test"]) and not GameData.weapon_rewards(GameData.GAME_MODES["standard"]), "only the Test Lab has weapon_rewards")
+	_check(GameData.WEAPON_MAX_LEVEL == 5, "weapons cap at level 5")
+	_check(not GameData.GAME_MODES["standard"].has("weapon_rewards") and not GameData.GAME_MODES["test"].has("weapon_rewards"), "no weapon_rewards flag left: it is the only rules")
 	for id in GameData.WEAPONS:
-		_check(GameData.WEAPONS[id]["steps"].size() == 9, "%s: standard keeps 9 steps" % id)
-		_check(GameData.LAB_WEAPONS[id]["steps"].size() == 4 and GameData.LAB_WEAPONS[id]["packages"].size() == GameData.trait_tiers(id), "%s: 4 lab steps and one package per trait tier" % id)
-		var old: Dictionary = GameData.weapon_stats(id, 10)
-		var now: Dictionary = GameData.weapon_stats(id, 5, true, GameData.trait_tiers(id))
-		var same := true
-		for k in old:
-			if absf(float(old[k]) - float(now.get(k, 0.0))) > 0.0001:
-				same = false
-				print("     %s %s: old %s, lab %s" % [id, k, old[k], now.get(k)])
-		for k in now:
-			if not old.has(k):
-				same = false
-		_check(same, "%s: lab level 5 + every package = the old level 10" % id)
-		var bare: Dictionary = GameData.weapon_stats(id, 5, true, 0)
-		_check(float(bare.get("damage", 0)) < float(old["damage"]), "%s: a level-5 weapon without trait packages is weaker than the old level 10" % id)
+		_check(not GameData.WEAPONS[id].has("steps"), "%s: the old 10-level steps are gone" % id)
+		_check(GameData.WEAPON_LEVELS[id]["steps"].size() == GameData.WEAPON_MAX_LEVEL - 1 and GameData.WEAPON_LEVELS[id]["packages"].size() == GameData.trait_tiers(id), "%s: 4 level steps and one package per trait tier" % id)
+		var bare: Dictionary = GameData.weapon_stats(id, 5)
+		var full: Dictionary = GameData.weapon_stats(id, 5, GameData.trait_tiers(id))
+		_check(float(full.get("damage", 0)) > float(bare.get("damage", 0)) and float(bare["damage"]) > float(GameData.WEAPONS[id]["base"]["damage"]), "%s: levels and trait packages both add power" % id)
 
 
 func _modes() -> void:
 	var w = await _start("standard")
 	var wp = w.player.weapons.values()[0]
-	_check(wp.max_level() == 10 and not wp.lab(), "standard run: weapons cap at 10")
-	wp.level = 4
+	_check(wp.max_level() == 5, "MRL-Survivors run: weapons cap at 5")
+	wp.level = 3
 	wp.level_up()
-	_check(wp.level == 5 and wp.stats == GameData.weapon_stats(wp.id, 5), "standard run: level steps are the old ones")
+	_check(wp.level == 4 and wp.stats == GameData.weapon_stats(wp.id, 4), "MRL-Survivors run: level steps come from WEAPON_LEVELS")
 	w = await _start("test")
 	wp = w.player.weapons.values()[0]
-	_check(wp.max_level() == 5 and wp.lab(), "Test Lab run: weapons cap at 5")
+	_check(wp.max_level() == 5, "Test Lab run: weapons cap at 5")
 	for i in 8:
 		wp.level_up()
 	_check(wp.level == 5, "Test Lab weapon level stops at 5")
@@ -139,7 +129,7 @@ func _take(w, index: int = 0) -> void:
 	await _frames(2)
 
 
-## Test Lab level-ups: generic traits only, never a weapon card; standard still rolls weapons.
+## Level-ups (both modes): generic traits only, never a weapon card.
 func _levelups() -> void:
 	var w = await _start("test")
 	var kinds := {}
@@ -155,7 +145,7 @@ func _levelups() -> void:
 	for i in 60:
 		for o in w.player.get_upgrade_options(3):
 			kinds[o["kind"]] = true
-	_check(kinds.has("weapon") and kinds.has("generic"), "standard level-ups still offer weapon cards")
+	_check(kinds.keys() == ["generic"], "MRL-Survivors level-ups offer generic traits only too (%s)" % str(kinds.keys()))
 	w.running = false
 
 
@@ -183,7 +173,7 @@ func _rewards() -> void:
 	var banned: String = shown[0]
 	_check(w.use_banish_check(w.offer[0])[0], "a new weapon can be banished")
 	w.banish_card(0)
-	_check(w.player.banished.has("weapon:" + banned) and not w.offer.any(func(o): return o["id"] == banned) and w.offer.size() == shown.size(), "Banish removes the weapon and refills the slot")
+	_check(w.player.banished.has("weapon:" + banned) and w.offer[0].get("banished", false) and w.offer.size() == shown.size() and not w.offer_all_banished() or shown.size() == 1, "Banish keeps the card crossed out in its slot")
 	_check(w.reroll_offer() and w.offer.size() >= 1 and w.weapon_reward_open, "Reroll deals a new set")
 	_check(not w.use_echo_check(w.offer[0])[0], "Echo doesn't apply to a weapon reward")
 	var pick: String = w.offer[0]["id"]
@@ -195,6 +185,20 @@ func _rewards() -> void:
 	w.player.position = _pickups(w, "cache")[0].position
 	await _frames(3)
 	_check(w.weapon_reward_open and w.outposts_rewarded == 2, "the second Outpost offers a weapon too")
+	# Banishing every card leaves an empty menu with Continue, which spends the pick
+	Meta.stock["banish"] = 9
+	w.consumables_brought["banish"] = 9  # (a run only brings 3 Banish Seals)
+	for i in w.offer.size():
+		w.banish_card(i)
+	await _frames(2)
+	_check(w.offer_all_banished() and w.weapon_reward_open and w.hud.mode == "level", "banishing every card leaves a pick of crossed-out cards")
+	w.skip_empty_offer()
+	await _frames(3)
+	_check(not w.weapon_reward_open and w.player.weapons.size() == 2 and not get_tree().paused, "Continue spends it and resumes")
+	w.player.banished.clear()  # the seals just spent shouldn't change the rest of this test
+	w.queue_weapon_reward("new", "Outpost")
+	await _frames(3)
+	_check(w.weapon_reward_open and not w.offer.is_empty(), "the next reward still offers cards")
 	await _take(w)
 	_check(w.player.weapons.size() == 3, "three weapons carried")
 	await _clear_camp(w, "small")
@@ -243,30 +247,33 @@ func _rewards() -> void:
 	await _take(w)
 	_check(w.weapon_reward_open, "...and shows when the level-up closes")
 	await _take(w)
-	# Fallback: everything maxed -> exactly two level-up chests
+	# Fallback: everything maxed -> one bonus level-up of Rare or better traits
 	for wp in w.player.weapons.values():
 		while wp.level < wp.max_level():
 			wp.level_up()
 		_check(wp.level == 5 and wp.max_level() == 5, "%s caps at level 5" % wp.id)
 	_check(w.player.weapon_reward_options("level").is_empty(), "no weapon level card is left")
-	var crystals: int = w.crystals_found
-	var taken: int = w.weapon_rewards_taken
+	var pend: int = w.pending_levelups
 	w.queue_weapon_reward("level", "Camp")
 	await _frames(2)
-	_check(w.weapon_reward_queue.is_empty() and not w.weapon_reward_open and w.weapon_rewards_taken == taken, "with every weapon maxed no weapon pick opens")
-	_check(w.pending_levelups == 2 and w.crystals_found == crystals + 2 * GameData.ELITE_CHEST_CRYSTALS and w.hud.mode == "level", "...it gives exactly two level-up chests (2 queued level-ups, %d crystals)" % (w.crystals_found - crystals))
+	_check(w.weapon_reward_open and w.weapon_reward_is_bonus() and w.pending_levelups == pend, "with every weapon maxed a bonus level-up opens, not two level-ups")
+	_check(w.weapon_reward_text()[0] == Loc.t("BONUS LEVEL-UP!"), "...headed BONUS LEVEL-UP!")
+	var rare_ok := true
+	for k in 40:
+		for bc in w.player.bonus_options(3, [], GameData.REWARD_BONUS_MIN_TIER):
+			if bc["kind"] != "generic" or int(bc["tier"]) < GameData.REWARD_BONUS_MIN_TIER:
+				rare_ok = false
+	_check(w.offer.size() == 3 and w.offer.all(func(c): return c["kind"] == "generic" and int(c["tier"]) >= GameData.REWARD_BONUS_MIN_TIER) and rare_ok, "...and every card is a Rare or better generic trait (120 rolls)")
+	var tiers := {}
+	for k in 400:
+		tiers[GameData.roll_generic_tier(1)] = true
+	_check(not tiers.has(0) and tiers.has(1) and tiers.has(2), "roll_generic_tier(1) never rolls Common")
+	Meta.stock = {"reroll": 1, "banish": 1, "echo": 1}
+	_check(w.reroll_check()[0] and not w.use_echo_check(w.offer[0])[0], "Reroll works on it, Echo doesn't")
+	_check(w.reroll_offer() and w.offer.size() == 3 and w.offer.all(func(c): return int(c["tier"]) >= 1), "...a reroll keeps them Rare or better")
+	var taken: int = w.weapon_rewards_taken
 	await _take(w)
-	_check(w.pending_levelups == 1 and w.hud.mode == "level", "the second level-up follows the first")
-	await _take(w)
-	_check(w.pending_levelups == 0 and not get_tree().paused, "...and then play resumes")
-	w.running = false
-	# Standard mode: none of this
-	w = await _start("standard", "vixen", 31)
-	_quiet(w)
-	await _collect(w, "trait_chest")
-	_check(w.weapon_reward_queue.is_empty() and not w.weapon_reward_open and not w.lab_rewards(), "standard: a Trait Chest gives no weapon reward")
-	w.queue_weapon_reward("new", "Outpost")
-	_check(w.weapon_reward_queue.is_empty(), "standard: nothing can queue a weapon reward")
+	_check(w.weapon_rewards_taken == taken + 1 and w.pending_levelups == pend and not w.weapon_reward_open and w.weapon_reward_queue.is_empty(), "taking one spends no level-up and it fires once")
 	w.running = false
 
 
@@ -279,12 +286,7 @@ func _packages() -> void:
 	for tier in GameData.trait_tiers(wp.id):
 		var pick: int = tier % 3
 		wp.add_trait(GameData.tier_choices(wp.id, tier)[pick]["id"])
-		_check(wp.stats == GameData.weapon_stats(wp.id, 5, true, tier + 1), "%s: tier %d trait grants its stat package" % [wp.id, tier + 1])
-	var old: Dictionary = GameData.weapon_stats(wp.id, 10)
-	var same := true
-	for k in old:
-		same = same and absf(float(old[k]) - float(wp.stats.get(k, 0.0))) < 0.0001
-	_check(same, "...and with all 5 tiers it equals the old level 10")
+		_check(wp.stats == GameData.weapon_stats(wp.id, 5, tier + 1), "%s: tier %d trait grants its stat package" % [wp.id, tier + 1])
 	var s := ""
 	for tier in GameData.trait_tiers(wp.id):
 		s += GameData.describe_step(wp.id, GameData.tier_package(wp.id, tier)) + " | "
@@ -312,7 +314,7 @@ func _debug() -> void:
 	await _take(w)
 	var wp = w.player.weapons.values()[0]
 	wp.set_level(3)
-	_check(wp.level == 3 and wp.stats == GameData.weapon_stats(wp.id, 3, true, wp.traits.size()), "debug: set a weapon's level")
+	_check(wp.level == 3 and wp.stats == GameData.weapon_stats(wp.id, 3, wp.traits.size()), "debug: set a weapon's level")
 	for x in w.player.weapons.values():
 		x.set_level(x.max_level())
 	_check(w.player.weapons.values().all(func(x): return x.level == 5), "debug: max all weapons")

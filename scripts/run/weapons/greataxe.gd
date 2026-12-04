@@ -26,6 +26,7 @@ var warcry_t := 10.0
 var warcry_left := 0.0         # War Cry: faster swings while > 0
 
 
+
 func _reach() -> float:
 	return float(stats["radius"]) * area() * (1.0 + 0.1 * momentum)
 
@@ -122,6 +123,17 @@ func _harvest_sweep() -> void:
 	_swing(aim.angle(), dmg() * 3.0, TAU, _reach() * 3.0)
 
 
+## Open Wounds: bleeding enemies take 25% more; Concussive Edge: stunned enemies take 50% more
+## (the damage-taken pool).
+func damage_taken_bonus(e) -> float:
+	var b := 0.0
+	if has("sunder") and e.dots.has("bleed"):
+		b += 0.25
+	if has("glacial") and e.is_stunned():
+		b += 0.5
+	return b
+
+
 func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
 	if has("headsman") and is_big(e):
 		amount *= 1.6
@@ -146,10 +158,8 @@ func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
 	if has("rend") and dot_roll("rend"):
 		afflict(e, amount * 0.6 / 3.0, 3.0, "rend")
 		spread_dot(e, BLOOD)
-	if has("sunder"):
-		e.apply_vuln(0.25, 3.0)
-	if has("cripple"):
-		e.apply_slow(0.4, 2.0)
+	if has("glacial") and not e.is_prop:
+		e.apply_stun(0.4)  # Concussive Edge
 
 
 ## War Cry: stuns and exposes everything around you, and you swing faster for a while.
@@ -163,7 +173,6 @@ func _warcry() -> void:
 		if e.dead or e.is_prop or e.position.distance_to(player.position) > r + e.radius:
 			continue
 		e.apply_stun(1.2)
-		e.apply_vuln(0.3, 4.0)
 
 
 func _tick(delta: float) -> void:

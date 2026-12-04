@@ -133,6 +133,10 @@ func _drive_run(delta: float) -> void:
 	if not gems_checked and w.time > 3.0:
 		gems_checked = true
 		_check_gem_merge(w)
+		_check_goblin(w)
+		_check_hero_trait(w)
+		_check_hero_unlock()
+		_check_parley_rename()
 	if not powerups_dropped and w.time > 2.0:
 		powerups_dropped = true  # a shrine of each kind right under the hero: all used at once
 		shrine_stage = 1
@@ -241,7 +245,7 @@ func _drive_run(delta: float) -> void:
 		print("DODGE: %d dodges, %s" % [w.player.dodges, dodge_check])
 		print("ENEMY ABILITIES: %s  shots in flight=%d" % [str(w.ability_uses), w.enemy_bullets.size()])
 		var live: Array = w.enemies.filter(func(e): return not e.dead and not e.is_prop)
-		print("STATUS: alive=%d stunned=%d slowed=%d burning=%d vulnerable=%d" % [live.size(), live.filter(func(e): return e.stun_t > 0.0).size(), live.filter(func(e): return e.slow_t > 0.0).size(), live.filter(func(e): return e.dot_t > 0.0).size(), live.filter(func(e): return e.vuln_t > 0.0).size()])
+		print("STATUS: alive=%d stunned=%d slowed=%d burning=%d vulnerable=%d" % [live.size(), live.filter(func(e): return e.stun_t > 0.0).size(), live.filter(func(e): return e.slow_t > 0.0).size(), live.filter(func(e): return e.dot_t > 0.0).size(), live.filter(func(e): return e.is_vulnerable()).size()])
 		print("RUN:time=%.1f kills=%d level=%d picks=%d max_enemies=%d hp=%.0f/%.0f weapons=%s reward=%d worst_frame_ms=%.1f" % [
 			w.time, w.kills, w.player.level, picks, max_enemies, w.player.hp, w.player.max_hp,
 			str(w.player.weapons.keys()), w.compute_reward(false), frame_ms_max])
@@ -413,7 +417,7 @@ func _check_dot_specials(w) -> void:
 		e.hp = e.max_hp
 		e.dot_t = 0.0
 		e.dot_dps = 0.0
-		e.vuln_t = 0.0  # exact damage numbers below
+		e.dmg_taken.clear()  # exact damage numbers below
 	# Ember Brazier: a burn tick leaps to the neighbour
 	a.apply_dot(20.0, 3.0, "burn")
 	var caught = w.burn_spread_tick(a)  # the nearest enemy not already burning harder
@@ -624,7 +628,7 @@ func _drive_gear(w) -> void:
 	if gear_stage == 0 and w.time > 3.0 and w.hud.mode == "":
 		gear_stage = 1
 		var stats_ok: bool = is_equal_approx(p.stats["damage_reduction"], 0.06) and is_equal_approx(p.stats["dodge_dist"], GameData.DODGE_DISTANCE * 1.2) \
-			and is_equal_approx(p.stats["stun"], 1.25) and is_equal_approx(p.stats["powerup"], 1.25) and is_equal_approx(p.stats["dodge_cd"], GameData.DODGE_COOLDOWN * 0.88) \
+			and is_equal_approx(p.stats["status_dur"], 1.25) and is_equal_approx(p.stats["powerup"], 1.25) and is_equal_approx(p.stats["dodge_cd"], GameData.DODGE_COOLDOWN * 0.88) \
 			and p.stats["attack_speed"] >= 0.05 - 0.0001
 		# Damage reduction: armor first, then the reduction, never past the cap.
 		gear_base_mods = p.meta_mods.duplicate()
@@ -698,12 +702,13 @@ func _drive_gear(w) -> void:
 			if e != null:
 				e.dot_t = 0.0
 				e.dot_dps = 0.0
+				e.dots.clear()  # (burns live in per-kind slots; the last weapon's would win)
 				var prev = w.dmg_source
 				w.dmg_source = wpn
 				wpn.afflict(e, 10.0, 2.0, "")
 				w.dmg_source = prev
 				dps_ratio = e.dot_dps / (10.0 * float(p.stats["burn_damage"]))
-				t_ratio = e.dot_t / 2.0
+				t_ratio = e.dot_t / 2.0 / float(p.stats["status_dur"])  # (Status Duration lengthens every timed status too; the ring's Burn/Bleed Duration is what this checks)
 				e.dot_t = 0.0
 				e.dot_dps = 0.0
 			if c[2]:
@@ -756,32 +761,226 @@ func _check_attack_speed() -> void:
 	_report("ATTACK SPEED", math_ok and bad.is_empty() and no_old, "math %s, floor at +%.0f%%, no cooldown_pct left %s, %s%s" % [math_ok, floor_at * 100.0, no_old, ", ".join(rows), (", off: " + ", ".join(bad)) if not bad.is_empty() else ""])
 
 
-## Far gems fold into a gem near the hero, a few at a time, farthest first, without losing XP;
-## nothing folds while no gem is near the hero.
+## Offscreen gems merge only above GEM_MERGE_MIN_COUNT, only when both are offscreen and close,
+## never touch onscreen gems, and never change the total XP.
 func _check_gem_merge(w) -> void:
-	var pp: Vector2 = w.player.position
 	for p in w.pickups.duplicate():  # gems already dropped by early kills would skew the check
 		if p.kind == "xp":
 			w.pickups.erase(p)
 			p.queue_free()
 			w.xp_gems -= 1
-	var far: Array = []
-	for i in 10:
-		w.spawn_pickup("xp", pp + Vector2.from_angle(i * 0.6) * (w.GEM_FAR_DIST + 600.0 + i * 50.0), 2)
-		far.append(w.pickups.back())
-	var merged_before: int = w.gems_merged
-	w._merge_far_gems()  # no gem near the hero yet: nothing may move
-	var waited: bool = w.gems_merged == merged_before
-	w.spawn_pickup("xp", pp + Vector2(w.GEM_NEAR_DIST * 0.8, 0), 1)
-	var near = w.pickups.back()
-	w._merge_far_gems()
-	var first_batch: int = w.gems_merged - merged_before
-	var farthest_gone: bool = not is_instance_valid(far[9]) or far[9].is_queued_for_deletion()
-	for k in 5:
-		w._merge_far_gems()
-	var all_gone: bool = far.all(func(g): return not is_instance_valid(g) or g.is_queued_for_deletion() or not g in w.pickups)
-	var ok: bool = waited and first_batch == w.GEM_MERGE_COUNT and farthest_gone and all_gone and near.value == 1 + 10 * 2
-	_report("GEM MERGE", ok, "cap %d, waited with no near gem=%s, first batch %d (limit %d), farthest first=%s, all 10 folded=%s, near gem value %d (want 21)" % [w.MAX_XP_GEMS, waited, first_batch, w.GEM_MERGE_COUNT, farthest_gone, all_gone, near.value])
+	var pp: Vector2 = w.player.position
+	var total := 0
+	var on_screen: Array = []
+	for i in 10:  # onscreen gems, stacked in one cell: must never merge
+		w.spawn_pickup("xp", pp + Vector2(i, 0), 2)
+		on_screen.append(w.pickups.back())
+		total += 2
+	var far := pp + Vector2(4000, 0)
+	for i in w.GEM_MERGE_MIN_COUNT + 50 - 10:  # offscreen pairs sharing cells
+		var v: int = 1 + i % 3
+		w.spawn_pickup("xp", far + Vector2((i / 2) * w.GEM_MERGE_CELL * 1.5 + (i % 2) * 10.0, 0.0), v)
+		total += v
+	var below_ok := true
+	var before: int = w.gems_merged
+	var n_before: int = w.xp_gems
+	w.xp_gems -= 100  # pretend we are under the threshold: nothing may merge
+	below_ok = w._merge_offscreen_gems() == 0
+	w.xp_gems += 100
+	var done: int = w._merge_offscreen_gems()
+	var want: int = w.GEM_MERGE_BASE + (n_before - w.GEM_MERGE_MIN_COUNT) / w.GEM_MERGE_EXCESS_DIV
+	var sum := 0
+	for p in w.pickups:
+		if p.kind == "xp":
+			sum += p.value
+	var onscreen_ok: bool = on_screen.all(func(g): return is_instance_valid(g) and g in w.pickups and g.value == 2)
+	var count_ok: bool = w.xp_gems == n_before - done and done > 0 and done <= want
+	var ok: bool = below_ok and onscreen_ok and count_ok and sum == total and w.gems_merged == before + done
+	_report("GEM MERGE", ok, "below threshold idle=%s, onscreen untouched=%s, merged %d (budget %d), gem count ok=%s, XP %d (want %d)" % [below_ok, onscreen_ok, done, want, count_ok, sum, total])
+
+## Hoarder Goblin: spawns near a 40+ gem offscreen cluster (max 2, 45 s cooldown), collects gems into
+## its sack, the Magnet can't reach them, and its death returns exactly that XP (also when the
+## cap leaves no room for gems).
+func _check_goblin(w) -> void:
+	for p in w.pickups.duplicate():
+		if p.kind == "xp":
+			w.pickups.erase(p)
+			p.queue_free()
+			w.xp_gems -= 1
+	for e in w.enemies:
+		if e.is_goblin:
+			e.dead = true
+	var far: Vector2 = w.player.position + Vector2(5000, 0)
+	var cs: float = GameData.GOBLIN_CLUSTER_CELL
+	far = Vector2(floorf(far.x / cs) + 0.5, floorf(far.y / cs) + 0.5) * cs  # centre of a cluster cell: the gems can't straddle two
+	var total := 0
+	for i in 45:
+		var v: int = 1 + i % 4
+		w.spawn_pickup("xp", far + Vector2.from_angle(i) * (20.0 + i * 4.0), v)
+		total += v
+	w.goblin_cd = 0.0
+	w.goblin_check_t = 0.0
+	w._update_goblin_spawner(0.0)
+	var goblins: Array = w.enemies.filter(func(e): return e.is_goblin and not e.dead)
+	var spawned: bool = goblins.size() == 1 and not w.is_on_screen(goblins[0].position, 0.0) and absf(w.goblin_cd - GameData.GOBLIN_COOLDOWN) < 0.01
+	w.goblin_check_t = 0.0
+	w._update_goblin_spawner(0.0)  # cooldown: no second one
+	var cooled: bool = w.enemies.filter(func(e): return e.is_goblin and not e.dead).size() == 1
+	var g = goblins[0] if not goblins.is_empty() else null
+	if g == null:
+		_report("GOBLIN", false, "no goblin spawned near the 45-gem cluster")
+		return
+	g.position = far
+	for k in 6:
+		w._goblin_scan(g)
+	w.magnet_all()
+	var in_list := 0
+	for p in w.pickups:
+		if p.kind == "xp":
+			in_list += p.value
+	var collected: bool = g.sack_count > 0 and g.sack_xp + in_list == total and w.xp_gems == 45 - g.sack_count
+	var held: int = g.sack_xp
+	var held_n: int = g.sack_count
+	# Kill it: every XP point of the sack comes back as gems.
+	g.take_damage(1.0e9, Vector2.ZERO, false)
+	var back := 0
+	for p in w.pickups:
+		if p.kind == "xp":
+			back += p.value
+	var burst_ok: bool = back == total and held > 0
+	# Cap case: no room under the cap folds the XP into an existing gem instead.
+	var n_before: int = w.xp_gems
+	var saved_gems: int = w.xp_gems
+	w.xp_gems = w.MAX_XP_GEMS  # pretend the floor is full
+	w.deposit_xp(far, 77, 100)
+	var folded := 0
+	for p in w.pickups:
+		if p.kind == "xp":
+			folded += p.value
+	w.xp_gems = saved_gems
+	var cap_ok: bool = folded == total + 77 and w.pickups.filter(func(p): return p.kind == "xp").size() == n_before
+	_report("GOBLIN", spawned and cooled and collected and burst_ok and cap_ok, "spawned offscreen near cluster=%s, cooldown holds=%s, sack %d XP / %d gems and magnet-proof=%s, death returns %d of %d XP=%s, full-cap fold=%s" % [spawned, cooled, held, held_n, collected, back, total, burst_ok, cap_ok])
+
+
+## Vixen's Gambit (hero trait): about 15% of volleys are fox shots (3x damage, pierce everything) and
+## each one makes the next shot come at once; only the hero's own starter weapon has the trait.
+func _check_hero_trait(w) -> void:
+	var p = w.player
+	var saved_traits: Array = p.hero_traits
+	var saved_hero: Dictionary = p.hero
+	p.hero_traits = ["vx_gambit"]
+	p.hero = {"weapon": "pistol"}
+	var pw = load("res://scripts/run/weapons/pistol.gd").new()
+	pw.setup(p, w, "pistol")
+	var dummy := Node2D.new()
+	dummy.position = p.position + Vector2(300, 0)
+	var n := 1000
+	var big := 0
+	var wait_ok := true
+	for i in n:
+		var before: int = pw.fox_shots
+		pw.free_next = false
+		pw._volley(dummy)
+		if pw.fox_shots > before:
+			big += 1
+			wait_ok = wait_ok and pw.free_next and absf(pw.interval() - GameData.FOX_SHOT_FREE_WAIT) < 0.0001
+	var rate := float(big) / n
+	var has_ok: bool = pw.has("vx_gambit")
+	p.hero = {"weapon": "smg"}  # another hero's gun: no trait
+	var other_ok: bool = not pw.has("vx_gambit")
+	p.hero = {"weapon": "pistol"}
+	p.hero_traits = ["vx_gambit", "vx_dash", "vx_kindle"]
+	# Foxfire Dash: a dodge arms the damage boost for the next shots
+	var base_dmg: float = pw.dmg()
+	pw.on_dodge(Vector2.RIGHT)
+	var trail := 0
+	for z in w.projectile_layer.get_children():  # the trail's zones belong to this test weapon: remove them
+		if "weapon" in z and z.weapon == pw:
+			trail += 1 if "tick_t" in z else 0  # (zones only: the volleys' bullets are removed too)
+			z.free()
+	var dash_ok: bool = trail == GameData.DASH_TRAIL_PIECES and pw.dash_shots == GameData.DASH_BOOST_SHOTS and absf(pw.dmg() / base_dmg - GameData.DASH_BOOST_DAMAGE) < 0.01
+	pw.dash_shots = 0
+	# Kindling: a burning enemy dying releases a spirit, a plain one does not
+	var plain = w.spawn_enemy("slime", p.position + Vector2(900, 0), false)
+	var burning = w.spawn_enemy("slime", p.position + Vector2(960, 0), false)
+	var victim = w.spawn_enemy("slime", p.position + Vector2(1000, 0), false)
+	w._rebuild_grid()  # (the new enemies must be in the search grid)
+	var prev_src = w.dmg_source
+	w.dmg_source = pw
+	pw.kindle_cd = 0.0
+	plain.take_damage(1.0e9, Vector2.ZERO, false)
+	var none_for_plain: bool = pw.kindle_spirits == 0
+	burning.apply_dot(5.0, 3.0, "burn")
+	burning.take_damage(1.0e9, Vector2.ZERO, false)
+	var spirit_ok: bool = pw.kindle_spirits == 1 and none_for_plain
+	w.dmg_source = prev_src
+	victim.take_damage(1.0e9, Vector2.ZERO, false)
+	for q in w.projectile_layer.get_children():  # the spirit it released: remove it with this test weapon
+		if "weapon" in q and q.weapon == pw:
+			q.free()
+	# Nine Tails: every 9th shot releases a burst of spirits
+	p.hero_traits = ["vx_gambit", "vx_dash", "vx_kindle", "vx_tails"]
+	var target = w.spawn_enemy("slime", p.position + Vector2(300, 0), false)
+	w._rebuild_grid()
+	pw.shots = 0
+	pw.tail_bursts = 0
+	for i in 18:
+		pw.fire()
+	var tails_ok: bool = pw.tail_bursts == 2
+	target.dead = true
+	for q in w.projectile_layer.get_children():
+		if "weapon" in q and q.weapon == pw:
+			q.free()
+	p.hero = {"weapon": "smg"}
+	var gated: bool = not pw.has("vx_dash") and not pw.has("vx_kindle")
+	p.hero = saved_hero
+	p.hero_traits = saved_traits
+	pw.free()
+	dummy.free()
+	var ok: bool = has_ok and other_ok and wait_ok and rate > 0.10 and rate < 0.20 and dash_ok and spirit_ok and tails_ok and gated
+	_report("HERO TRAIT", ok, "Gambit fox-shot rate %.1f%% (want ~15%%), next shot free=%s, only on the hero's own weapon=%s, Foxfire Dash boost=%s, Kindling spirit only for a burning kill=%s, Nine Tails bursts in 18 shots=%s, other hero's gun gated=%s" % [rate * 100.0, wait_ok, has_ok and other_ok, dash_ok, spirit_ok, tails_ok, gated])
+
+
+## Hero trait unlocks: challenges are lifetime counters on the hero; a trait unlocks once, when its
+## counter reaches the goal, and the weapon trait is unlocked from the start.
+func _check_hero_unlock() -> void:
+	var saved_stats: Dictionary = Meta.hero_stats.duplicate(true)
+	var saved_unlocked: Dictionary = Meta.hero_traits_unlocked.duplicate(true)
+	Meta.hero_stats.erase("vixen")
+	Meta.hero_traits_unlocked.erase("vixen")
+	var start_ok: bool = Meta.hero_trait_unlocked("vixen", "vx_gambit") and not Meta.hero_trait_unlocked("vixen", "vx_dash") 		and not Meta.hero_trait_unlocked("vixen", "vx_kindle") and not Meta.hero_trait_unlocked("vixen", "vx_tails")
+	Meta.hero_stats["vixen"] = {"burned": 499, "guards_killed": 24, "wins": 0}
+	var none_early: bool = Meta._check_hero_unlocks("vixen").is_empty()
+	Meta.hero_stats["vixen"] = {"burned": 520, "guards_killed": 24, "wins": 0}
+	var first: Array = Meta._check_hero_unlocks("vixen")
+	var dash_ok: bool = first.size() == 1 and first[0]["trait"] == "vx_dash" and Meta.hero_trait_unlocked("vixen", "vx_dash")
+	var once: bool = Meta._check_hero_unlocks("vixen").is_empty()  # already unlocked: nothing new
+	Meta.hero_stats["vixen"] = {"burned": 520, "guards_killed": 30, "wins": 1}
+	var rest: Array = Meta._check_hero_unlocks("vixen")
+	var rest_ok: bool = rest.size() == 2 and Meta.hero_trait_unlocked("vixen", "vx_kindle") and Meta.hero_trait_unlocked("vixen", "vx_tails")
+	var pr: Array = Meta.challenge_progress("vx_burn_500")
+	var prog_ok: bool = pr[0] == 500 and pr[1] == 500  # capped at the goal
+	Meta.hero_stats = saved_stats
+	Meta.hero_traits_unlocked = saved_unlocked
+	_report("HERO UNLOCK", start_ok and none_early and dash_ok and once and rest_ok and prog_ok, "weapon trait free, others locked=%s, nothing at 499=%s, unlocks at 500=%s, only once=%s, kills/wins unlock the others=%s, progress capped=%s" % [start_ok, none_early, dash_ok, once, rest_ok, prog_ok])
+
+
+## A save written before the Parley server was renamed (haven_hall -> mrl_fanclub) keeps its read marks and
+## posted messages under the new ids.
+func _check_parley_rename() -> void:
+	var raw := {"read": {"haven_hall/general": 5, "mrl_fanclub/general": 3, "other/x": 2},
+		"flags": {}, "posted": [["haven_hall/patch_notes", {"author": "a", "text": "t"}], ["dm/abby", {"author": "b", "text": "u"}]]}
+	var out: Dictionary = Meta._clean_pc(raw)
+	var read_ok: bool = out["read"].get("mrl_fanclub/general", 0) == 5 and not out["read"].has("haven_hall/general") and out["read"].get("other/x", 0) == 2
+	var posted_ok: bool = out["posted"].size() == 2 and out["posted"][0][0] == "mrl_fanclub/patch_notes" and out["posted"][1][0] == "dm/abby"
+	var data_ok: bool = Parley_ids_ok()
+	_report("PARLEY RENAME", read_ok and posted_ok and data_ok, "old read marks moved (and the larger kept)=%s, old posted messages moved=%s, server id in the data files=%s" % [read_ok, posted_ok, data_ok])
+
+
+func Parley_ids_ok() -> bool:
+	var store = load("res://scripts/ui/pc/parley/parley_store.gd").get_store()
+	return store.threads.has("mrl_fanclub/general") and not store.threads.has("haven_hall/general")
+
 
 func _report(tag: String, ok: bool, detail: String) -> void:
 	print("%s: %s%s" % [tag, detail, "" if ok else "  FAIL"])
@@ -792,7 +991,7 @@ func _check_workshop() -> void:
 	# Consumables are bought one at a time in the Royal Parlor shop, for crystals only.
 	Meta.crystals = 100
 	Meta.stock = {}
-	var shop = preload("res://scripts/ui/pc/parlor/parlor_shop.gd").new()
+	var shop = preload("res://scripts/ui/pc/parlor/parlor_consumables.gd").new()
 	get_tree().root.add_child(shop)
 	await get_tree().process_frame
 	var buy_r: Button = shop.find_child("Buy_reroll", true, false)
@@ -800,10 +999,48 @@ func _check_workshop() -> void:
 	var shop_ok: bool = buy_r != null and buy_e != null and not buy_e.disabled
 	if buy_r != null:
 		buy_r.pressed.emit()
+		await get_tree().process_frame
+		shop.find_child("Confirm", true, false).pressed.emit()
 	var reroll_price := int(GameData.CONSUMABLES["reroll"]["price"])
 	var echo_price := int(GameData.CONSUMABLES["echo"]["price"])
 	var bought_one: bool = Meta.consumable_count("reroll") == 1 and Meta.crystals == 100 - reroll_price
 	shop.queue_free()
+	# Buy popup: Buy opens it; +/-, +10/-10 and typing set the amount (clamped to what the crystals
+	# pay for); its Buy button makes the purchase, Cancel doesn't
+	Meta.crystals = 1000
+	Meta.stock = {}
+	shop = preload("res://scripts/ui/pc/parlor/parlor_consumables.gd").new()
+	get_tree().root.add_child(shop)
+	await get_tree().process_frame
+	shop.find_child("Buy_echo", true, false).pressed.emit()
+	await get_tree().process_frame
+	var amt_e: LineEdit = shop.find_child("Amount", true, false)
+	var amount_ok: bool = amt_e != null and Meta.consumable_count("echo") == 0 and Meta.crystals == 1000  # opening buys nothing
+	var pb := func(n: String) -> Button: return shop.find_child(n, true, false)
+	amount_ok = amount_ok and pb.call("Minus").disabled and pb.call("Minus10").disabled
+	pb.call("Plus10").pressed.emit()
+	amount_ok = amount_ok and amt_e.text == "11"
+	pb.call("Minus").pressed.emit()
+	amount_ok = amount_ok and amt_e.text == "10"
+	pb.call("Minus10").pressed.emit()
+	amount_ok = amount_ok and amt_e.text == "1"
+	amt_e.text = "99"
+	amt_e.text_changed.emit("99")
+	var most_e: int = 1000 / echo_price
+	amount_ok = amount_ok and amt_e.text == str(most_e) and pb.call("Plus").disabled  # clamped to the 1,000 crystals
+	pb.call("Cancel").pressed.emit()
+	await get_tree().process_frame
+	amount_ok = amount_ok and shop.find_child("Amount", true, false) == null and Meta.consumable_count("echo") == 0
+	shop.find_child("Buy_echo", true, false).pressed.emit()
+	await get_tree().process_frame
+	amt_e = shop.find_child("Amount", true, false)
+	amt_e.text = "5"
+	amt_e.text_changed.emit("5")
+	pb.call("Confirm").pressed.emit()
+	await get_tree().process_frame
+	amount_ok = amount_ok and Meta.consumable_count("echo") == 5 and Meta.crystals == 1000 - 5 * echo_price and shop.find_child("Amount", true, false) == null
+	shop.queue_free()
+	Meta.stock = {}
 	Meta.crystals = echo_price - 1
 	var poor_refused := not Meta.buy_consumable("echo") and Meta.consumable_count("echo") == 0 and Meta.crystals == echo_price - 1
 	Meta.crystals = echo_price * 2
@@ -811,8 +1048,8 @@ func _check_workshop() -> void:
 	Meta.crystals = 100000
 	Meta.stock["banish"] = GameData.CONSUMABLE_MAX_STOCK
 	var max_refused := not Meta.buy_consumable("banish") and Meta.crystals == 100000
-	_report("SHOP CONSUMABLES", shop_ok and bought_one and poor_refused and two_ok and max_refused,
-		"shop buttons=%s, Buy Reroll -> 1 owned, -%d crystals=%s, unaffordable refused=%s, bought 2 Echo=%s, past %d refused=%s" % [shop_ok, reroll_price, bought_one, poor_refused, two_ok, GameData.CONSUMABLE_MAX_STOCK, max_refused])
+	_report("SHOP CONSUMABLES", shop_ok and bought_one and amount_ok and poor_refused and two_ok and max_refused,
+		"shop buttons=%s, Buy Reroll -> 1 owned, -%d crystals=%s, buy popup amount=%s, unaffordable refused=%s, bought 2 Echo=%s, past %d refused=%s" % [shop_ok, reroll_price, bought_one, amount_ok, poor_refused, two_ok, GameData.CONSUMABLE_MAX_STOCK, max_refused])
 
 	# --- The pre-run screen lists every consumable with how many you own ---------------------
 	Meta.stock = {"reroll": 3, "banish": 3, "echo": 2}
@@ -820,7 +1057,18 @@ func _check_workshop() -> void:
 	await get_tree().process_frame
 	var rs = main.current
 	var tool_texts: Array = rs.tools_row.find_children("*", "Label", true, false).map(func(l): return l.text)
-	_report("RUN TOOLS", rs.tools_row.get_child_count() == GameData.CONSUMABLE_ORDER.size() and "x2 owned" in tool_texts and "x3 owned" in tool_texts, str(tool_texts))
+	_report("RUN TOOLS", rs.tools_row.get_child_count() == GameData.CONSUMABLE_ORDER.size() and "Bringing 2 of 2  (max 2)" in tool_texts and "Bringing 3 of 3  (max 3)" in tool_texts, str(tool_texts))
+	# A big stock only brings the per-run limit in (4 Reroll, 3 Banish, 2 Echo)
+	Meta.stock = {"reroll": 30, "banish": 30, "echo": 30}
+	var cap_ok: bool = Meta.consumable_brought("reroll") == 4 and Meta.consumable_brought("banish") == 3 and Meta.consumable_brought("echo") == 2
+	var cap_label_ok := false
+	main.show_run_setup()
+	await get_tree().process_frame
+	cap_label_ok = "Bringing 4 of 30  (max 4)" in main.current.tools_row.find_children("*", "Label", true, false).map(func(l): return l.text)
+	_report("RUN CONSUMABLE LIMIT", cap_ok and cap_label_ok, "brought=%s label=%s" % [cap_ok, cap_label_ok])
+	Meta.stock = {"reroll": 3, "banish": 3, "echo": 2}
+	main.show_run_setup()
+	await get_tree().process_frame
 
 	# --- In a run: Reroll, Banish and Echo on a level-up offer, then the Event Chest --------
 	main.start_run()
@@ -828,6 +1076,31 @@ func _check_workshop() -> void:
 		await get_tree().process_frame
 	var w = main.current
 	var packed_ok: bool = w.consumable_left("reroll") == 3 and w.consumable_left("banish") == 3 and w.consumable_left("echo") == 2
+	# Debug tuning (F12 > Tuning): health by minute, and a type's base HP and spawn weight
+	var hp_base: float = w._hp_mult(30.0)
+	main.open_debug_menu()
+	await get_tree().process_frame
+	var tune_ok: bool = main.debug_menu.find_child("Tuning", true, false) != null and w.debug_hp_steps.size() == w.DEBUG_HP_STEPS
+	w.debug_hp_steps[0] = 2.0
+	tune_ok = tune_ok and is_equal_approx(w._hp_mult(30.0), hp_base * 2.0) and is_equal_approx(w._hp_mult(90.0), w._hp_mult(90.0))
+	var tune_id: String = w.stage["enemies"][0]
+	w.debug_enemy_hp[tune_id] = 500.0
+	var tune_e = w.spawn_enemy(tune_id, w.player.position + Vector2(900, 0), false, 1.0)
+	tune_ok = tune_ok and is_equal_approx(tune_e.max_hp, 500.0)
+	tune_e.queue_free()
+	w.enemies.erase(tune_e)
+	for other in w.stage["enemies"]:
+		w.debug_enemy_weight[other] = 1.0 if other == tune_id else 0.0
+	var tune_picks := 0
+	for i in 40:
+		if w._pick_type() == tune_id:
+			tune_picks += 1
+	tune_ok = tune_ok and tune_picks == 40
+	w.debug_hp_steps = []
+	w.debug_enemy_hp.clear()
+	w.debug_enemy_weight.clear()
+	main.close_debug_menu()
+	_report("DEBUG TUNING", tune_ok, "tab built, x2 health in minute 0, base HP override, weight 0 for the other types (%d/40 picks)" % tune_picks)
 	w.request_level_up()
 	await get_tree().process_frame
 	# Reroll through its R shortcut: the cards change and one Reroll Token is used up for good.
@@ -862,8 +1135,8 @@ func _check_workshop() -> void:
 		for o in w.player.get_upgrade_options():
 			if w.player.option_key(o) == banned_key:
 				reappeared += 1
-	var banish_ok: bool = w.player.banished.has(banned_key) and w.offer.size() == size_before and reappeared == 0 \
-		and not banned_key in w.offer.map(func(o): return w.player.option_key(o)) and Meta.consumable_count("banish") == 2
+	var banish_ok: bool = w.player.banished.has(banned_key) and w.offer.size() == size_before and w.offer[bi].get("banished", false) and reappeared == 0 \
+		and not banned_key in w.offer.filter(func(o): return not o.get("banished", false)).map(func(o): return w.player.option_key(o)) and Meta.consumable_count("banish") == 2
 	# Banish refuses what the game requires, and Echo refuses what can't be applied twice.
 	var refuse_ok: bool = not w.player.banish_check({"kind": "trait", "id": w.player.weapons.keys()[0], "tier": 0})[0] \
 		and not w.player.banish_check({"kind": "weapon", "id": w.player.weapons.keys()[0], "level": 2})[0] \
@@ -895,15 +1168,15 @@ func _check_workshop() -> void:
 	w.hud._unhandled_input(key_e)
 	await get_tree().process_frame
 	var echo_p_ok: bool = int(w.player.weapons[ewid].level) == 5 and w.consumable_left("echo") == 0
-	# Event Chest: Banish swaps in a different event trait and bans the first for the run.
+	# Event Chest: Banish is refused (feedback item 48); the trait stays and no Seal is spent.
 	w.open_event_chest()
 	await get_tree().process_frame
 	var ev_first: String = w.pending_rewards[0]["trait"]["id"] if not w.pending_rewards.is_empty() else ""
 	var ev_banished: bool = w.banish_reward()
 	await get_tree().process_frame
 	var ev_now: String = w.pending_rewards[0]["trait"]["id"] if not w.pending_rewards.is_empty() else ""
-	var ev_ok: bool = ev_first != "" and ev_banished and ev_now != ev_first and w.player.banished.has("event:" + ev_first) \
-		and not w.event_trait_pool().any(func(r): return r["trait"]["id"] == ev_first)
+	var ev_ok: bool = ev_first != "" and not ev_banished and ev_now == ev_first and not w.player.banished.has("event:" + ev_first) \
+		and not w.reward_banish_check()[0]
 	w.claim_event_reward()
 	await get_tree().process_frame
 	var used: Dictionary = w.consumables_used.duplicate()
@@ -911,7 +1184,7 @@ func _check_workshop() -> void:
 	await get_tree().process_frame
 	# Uses come out of what you own (spent Echo Charms leave no entry), and it's saved at once.
 	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Meta.save_path)).get("stock", {})
-	var return_ok: bool = Meta.stock == {"reroll": 2, "banish": 1} and used == {"reroll": 1, "banish": 2, "echo": 2} 		and int(saved.get("reroll", 0)) == 2 and int(saved.get("banish", 0)) == 1 and not saved.has("echo")
+	var return_ok: bool = Meta.stock == {"reroll": 2, "banish": 2} and used == {"reroll": 1, "banish": 1, "echo": 2} 		and int(saved.get("reroll", 0)) == 2 and int(saved.get("banish", 0)) == 2 and not saved.has("echo")
 	var end_texts: Array = w.hud.modal.find_children("*", "Label", true, false).map(func(l): return l.text) if w.hud.modal != null else []
 	var no_ws_line: bool = not end_texts.any(func(t): return t.begins_with("Workshop:"))
 	_report("CONSUMABLES", packed_ok and reroll_ok and banish_ok and refuse_ok and echo_ok and echo_p_ok and ev_ok and return_ok,
@@ -1170,7 +1443,7 @@ func _check_hero_picker_input(rs) -> void:
 	var at := func(): return owned.find(Meta.selected_hero)
 	var steps: PackedStringArray = []
 	var start_i: int = at.call()
-	rs.start_button.grab_focus()
+	rs.next_button.grab_focus()
 	await get_tree().process_frame
 	await _press(_key_event(KEY_RIGHT, true), _key_event(KEY_RIGHT, false))
 	steps.append("Right %s" % (at.call() == posmod(start_i + 1, owned.size())))
@@ -1184,10 +1457,17 @@ func _check_hero_picker_input(rs) -> void:
 	keys_ok = keys_ok and not steps.has("Right false") and not steps.has("D false") and not steps.has("D-pad false")
 	# Left/Right on a stage button: focus moves, the hero doesn't change
 	var hero_now: String = Meta.selected_hero
+	rs.next_button.pressed.emit()  # Next opens the stage page
+	await get_tree().process_frame
+	var pages_ok: bool = rs.stage_page.visible and not rs.hero_body.visible and rs.start_button.visible and not rs.next_button.visible
 	rs.stage_buttons[GameData.STAGE_ORDER[0]].grab_focus()
 	await get_tree().process_frame
 	await _press(_key_event(KEY_RIGHT, true), _key_event(KEY_RIGHT, false))
-	var stage_nav_ok: bool = Meta.selected_hero == hero_now
+	await _press(_key_event(KEY_A, true), _key_event(KEY_A, false))
+	var stage_nav_ok: bool = Meta.selected_hero == hero_now and pages_ok
+	await _press(_key_event(KEY_ESCAPE, true), _key_event(KEY_ESCAPE, false))  # Esc backs out to the hero page
+	await get_tree().process_frame
+	stage_nav_ok = stage_nav_ok and rs.hero_body.visible and not rs.stage_page.visible and rs.next_button.visible and main.current == rs
 	# A locked hero's token: the popup on that hero, Choose disabled; browsing reaches an owned
 	# one, and Choose makes it the active hero.
 	var locked_id := ""
@@ -1219,9 +1499,13 @@ func _check_hero_picker_input(rs) -> void:
 	rs.close_details()
 	await get_tree().process_frame
 	var vp := get_viewport().get_visible_rect()
-	var on_screen: bool = vp.encloses(rs.start_button.get_global_rect()) and vp.encloses(rs.tools_row.get_global_rect())
+	var on_screen: bool = vp.encloses(rs.next_button.get_global_rect()) and vp.encloses(rs.tools_row.get_global_rect())
+	if DisplayServer.get_name() == "headless":  # the dummy text server makes buttons ~2x too tall: check where they start
+		var sb: Rect2 = rs.next_button.get_global_rect()
+		var tr: Rect2 = rs.tools_row.get_global_rect()
+		on_screen = vp.has_point(sb.position) and sb.end.x <= vp.end.x and vp.has_point(tr.position) and tr.end.x <= vp.end.x
 	var ok: bool = keys_ok and stage_nav_ok and locked_ok and browsed and chose_ok and on_screen
-	_report("HERO PICKER INPUT", ok, "%s, stage buttons keep Left/Right=%s, locked token -> popup (Choose off)=%s, popup browses=%s, Choose picks=%s, Start Run and consumables on screen=%s" % [", ".join(steps), stage_nav_ok, locked_ok, browsed, chose_ok, on_screen])
+	_report("HERO PICKER INPUT", ok, "%s, Next opens the stage page, Left/Right and Esc there=%s, locked token -> popup (Choose off)=%s, popup browses=%s, Choose picks=%s, Next and consumables on screen=%s" % [", ".join(steps), stage_nav_ok, locked_ok, browsed, chose_ok, on_screen])
 
 
 ## PC: disclaimer (unskippable until its prompt) -> boot (skipped) -> Select User -> desktop -> apps and back -> Log Off -> Select User ->
@@ -1247,10 +1531,11 @@ func _check_pc() -> void:
 		bad.append("no disclaimer at game start")
 	else:
 		var disc = main.current.page
+		disc.debug_skip = false  # check the export behaviour first
 		var key := InputEventKey.new()
 		key.keycode = KEY_SPACE
 		key.pressed = true
-		disc._unhandled_input(key)  # before the prompt: ignored
+		disc._input(key)  # before the prompt: ignored
 		await get_tree().process_frame
 		if not page_is.call(PcDisclaimer):
 			bad.append("disclaimer skipped before its prompt")
@@ -1261,8 +1546,13 @@ func _check_pc() -> void:
 			disc._process(0.0)
 			if disc._text.visible_characters != disc._text.get_total_character_count() or disc._prompt.modulate.a <= 0.0:
 				bad.append("disclaimer text/prompt not shown at the end")
-			disc._unhandled_input(key)  # after the prompt: continues
+			var click := InputEventMouseButton.new()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.pressed = true
+			disc._input(click)  # after the prompt: a mouse click continues
 			await get_tree().process_frame
+			if page_is.call(PcDisclaimer):
+				bad.append("mouse click did not continue past the disclaimer")
 	if not page_is.call(PcBoot):
 		bad.append("PC did not boot")
 	else:
@@ -1658,20 +1948,20 @@ func _check_parley(desk, bad: PackedStringArray) -> void:
 		bad.append("Parley did not open as a window")
 		return
 	var store = ParleyStore.get_store()
-	var general_msgs: int = store.messages("haven_hall/general").size()
+	var general_msgs: int = store.messages("mrl_fanclub/general").size()
 	var rendered: int = pw.chat.list.get_child_count()
-	if pw.thread != "haven_hall/general" or general_msgs < 8 or not pw.members.visible or rendered < 4:
+	if pw.thread != "mrl_fanclub/general" or general_msgs < 8 or not pw.members.visible or rendered < 4:
 		bad.append("Parley server view: thread %s, %d messages, %d rows, members %s" % [pw.thread, general_msgs, rendered, pw.members.visible])
-	if store.unread("haven_hall/general") != 0 or store.unread("haven_hall/announcements") == 0:
-		bad.append("Parley channel unread: general %d, announcements %d" % [store.unread("haven_hall/general"), store.unread("haven_hall/announcements")])
+	if store.unread("mrl_fanclub/general") != 0 or store.unread("mrl_fanclub/announcements") == 0:
+		bad.append("Parley channel unread: general %d, announcements %d" % [store.unread("mrl_fanclub/general"), store.unread("mrl_fanclub/announcements")])
 	# MRL Fanclub: the bot posts data/patch_notes.json in #patch-notes (newest version last, led by
 	# its number, which is this build's); mods are pink and listed first; nobody else is pink.
 	var server_name := ParleyStore.text(store.servers[0]["name"])
-	var notes: Array = store.messages("haven_hall/patch_notes")
+	var notes: Array = store.messages("mrl_fanclub/patch_notes")
 	var version := String(ProjectSettings.get_setting("application/config/version", ""))
 	var last_text := ParleyStore.text(notes.back()["text"]) if not notes.is_empty() else ""
 	if server_name != Loc.t("MRL Fanclub") and server_name != "MRL Fanclub" or notes.is_empty() or notes.back()["author"] != "fanclub_bot" \
-			or version == "" or not last_text.begins_with("v" + version) or store.unread("haven_hall/patch_notes") != notes.size():
+			or version == "" or not last_text.begins_with("v" + version) or store.unread("mrl_fanclub/patch_notes") != notes.size():
 		bad.append("patch notes: server %s, %d posts, version %s, last %s" % [server_name, notes.size(), version, last_text.substr(0, 20)])
 	var pink_bad: PackedStringArray = []
 	for id in store.profiles:

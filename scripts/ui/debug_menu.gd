@@ -30,11 +30,22 @@ func _ready() -> void:
 	shade.add_child(center)
 	var panel := UI.panel(Color(0.08, 0.06, 0.06, 0.97), Color("ff8a3d"))
 	center.add_child(panel)
-	var v := UI.vbox(8)
-	panel.add_child(v)
+	var root := UI.vbox(8)
+	panel.add_child(root)
 
-	v.add_child(UI.label("DEBUG", 28, Color("ff8a3d"), HORIZONTAL_ALIGNMENT_CENTER, 4))
-	v.add_child(UI.label("Add currency for testing. Changes save immediately.", 14, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	root.add_child(UI.label("DEBUG", 28, Color("ff8a3d"), HORIZONTAL_ALIGNMENT_CENTER, 4))
+	root.add_child(UI.label("Add currency for testing. Changes save immediately.", 14, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+
+	# Tabs keep the panel on screen; pages that have nothing to show here (run-only ones
+	# outside a run) are dropped at the end.
+	var tabs := TabContainer.new()
+	root.add_child(tabs)
+	var v: VBoxContainer = _page(tabs, "Currency")
+	var items_page := _page(tabs, "Items")
+	var run_page := _page(tabs, "Run")
+	var weapons_page := _page(tabs, "Weapons")
+	var tuning_page := _page(tabs, "Tuning")
+	var tutorial_page := _page(tabs, "Tutorial")
 
 	var grid := GridContainer.new()
 	grid.columns = 12  # two currencies per row
@@ -58,8 +69,14 @@ func _ready() -> void:
 		clear.custom_minimum_size = Vector2(62, 32)
 		clear.pressed.connect(func(): _change(id, -Meta.currency(id)))
 		grid.add_child(clear)
+	var all := UI.button("+10,000 Crystals and +100 of everything", 15, Color("8a5a2b"))
+	all.pressed.connect(func():
+		for id in GameData.CURRENCY_ORDER:
+			_change(id, 10000 if id == "crystals" else 100))
+	v.add_child(all)
 
 	# In a run: map events and Event Chests, for testing them without waiting
+	v = run_page
 	var w = main.current if main != null else null
 	if w != null and "events" in w and w.events != null and not w.boss_spawned:
 		v.add_child(HSeparator.new())
@@ -87,6 +104,32 @@ func _ready() -> void:
 				main.close_debug_menu())
 			shrine_row.add_child(sb)
 
+	# In a run: XP gem merging and the Hoarder Goblin, for testing without a long run
+	if w != null and "xp_gems" in w and not w.boss_spawned:
+		v.add_child(HSeparator.new())
+		v.add_child(UI.label("XP gems and Hoarder Goblin (this run)", 18, GameData.GOBLIN_COLOR, HORIZONTAL_ALIGNMENT_CENTER))
+		var gem_row := UI.hbox(10)
+		gem_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_child(gem_row)
+		var cl := UI.button("Gem cluster off screen (60)", 14, GameData.GOBLIN_COLOR.darkened(0.55))
+		cl.tooltip_text = "Drops 60 gems in one grid square about 2,000 px away and resets the goblin cooldown: a goblin appears within a couple of seconds."
+		cl.pressed.connect(func():
+			_debug_gem_cluster(w)
+			main.close_debug_menu())
+		gem_row.add_child(cl)
+		var gb := UI.button("Spawn Hoarder Goblin", 14, GameData.GOBLIN_COLOR.darkened(0.55))
+		gb.tooltip_text = "A goblin just off screen, ignoring the cooldown and the max."
+		gb.pressed.connect(func():
+			w.spawn_enemy(GameData.GOBLIN_ID, w.player.position + Vector2.from_angle(randf() * TAU) * (w._spawn_radius() + 300.0), false, w._hp_mult())
+			main.close_debug_menu())
+		gem_row.add_child(gb)
+		var flood := UI.button("Flood 1,700 gems off screen", 14, Color("2d4a6b"))
+		flood.tooltip_text = "Scatters 1,700 gems (1-3 XP each) around the map, over the 1,500 merge threshold, so offscreen merging starts."
+		flood.pressed.connect(func():
+			_debug_gem_flood(w)
+			main.close_debug_menu())
+		gem_row.add_child(flood)
+
 	# Runs with enemy camps (both modes)
 	if w != null and "camps" in w and w.camps != null:
 		v.add_child(HSeparator.new())
@@ -112,10 +155,11 @@ func _ready() -> void:
 			main.close_debug_menu())
 		camp_row.add_child(cchest)
 
-	# Test Lab runs: weapon rewards (the menu closes first, so a reward's menu isn't unpaused)
-	if w != null and "weapon_reward_queue" in w and w.lab_rewards():
+	# Weapon rewards (the menu closes first, so a reward's menu isn't unpaused)
+	v = weapons_page
+	if w != null and "weapon_reward_queue" in w:
 		v.add_child(HSeparator.new())
-		v.add_child(UI.label("Weapon rewards (Test Lab)", 18, Color("6fa8ff"), HORIZONTAL_ALIGNMENT_CENTER))
+		v.add_child(UI.label("Weapon rewards", 18, Color("6fa8ff"), HORIZONTAL_ALIGNMENT_CENTER))
 		var wr_row := UI.hbox(10)
 		wr_row.alignment = BoxContainer.ALIGNMENT_CENTER
 		v.add_child(wr_row)
@@ -149,7 +193,13 @@ func _ready() -> void:
 					main.close_debug_menu())
 				lv_row.add_child(lb)
 
+	# Tuning: enemy health by minute, and each map enemy's base HP and spawn weight
+	v = tuning_page
+	if w != null and "debug_hp_steps" in w:
+		_build_tuning(v, w)
+
 	# The consumables used in runs
+	v = items_page
 	var ws_row := UI.hbox(12)
 	ws_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(ws_row)
@@ -185,14 +235,15 @@ func _ready() -> void:
 	gear_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	eq_row.add_child(gear_label)
 
+	var ht := UI.button("Unlock all hero traits", 15, Color("5a3d8a"))
+	ht.tooltip_text = "Unlocks every hero trait on this save, whatever its challenge says (they normally unlock from Quests > Challenges)."
+	ht.pressed.connect(Meta.unlock_all_hero_traits)
+	v.add_child(ht)
+
+	v = tutorial_page
 	var row := UI.hbox(12)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
-	var all := UI.button("+10,000 Crystals and +100 of everything", 15, Color("8a5a2b"))
-	all.pressed.connect(func():
-		for id in GameData.CURRENCY_ORDER:
-			_change(id, 10000 if id == "crystals" else 100))
-	row.add_child(all)
 	# The new-player tutorial (scripts/story/tutorial.gd): replay it from the start on this
 	# save (back on the desktop), or end it
 	var tut := UI.button("Restart tutorial", 15, Color("3d6b8a"))
@@ -215,12 +266,139 @@ func _ready() -> void:
 		Tutorial.skip()
 		skip.disabled = true)
 	row.add_child(skip)
+
+	for page in [run_page, weapons_page, tuning_page]:  # run-only pages, empty outside a run
+		if page.get_child_count() == 0:
+			var holder: Node = page.get_parent()
+			tabs.remove_child(holder)
+			holder.queue_free()
+
 	var close := UI.button("Close", 16, Color("555c78"))
 	close.custom_minimum_size.x = 160
+	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	close.pressed.connect(func(): main.close_debug_menu())
-	row.add_child(close)
+	root.add_child(close)
 	_update_amounts()
 	close.call_deferred("grab_focus")
+
+
+## A tab page: a scrolling box named for the tab, sized so the panel always fits the screen.
+func _page(tabs: TabContainer, title: String) -> VBoxContainer:
+	var sc := ScrollContainer.new()
+	sc.name = title
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.custom_minimum_size = Vector2(980, 380)
+	tabs.add_child(sc)
+	var box := UI.vbox(8)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(box)
+	return box
+
+
+## F12 > Tuning (in a run): the world keeps these (World.debug_*), so they outlast closing the menu
+## and apply to enemies spawned from then on.
+func _build_tuning(v: VBoxContainer, w) -> void:
+	if w.debug_hp_steps.is_empty():
+		for i in w.DEBUG_HP_STEPS:
+			w.debug_hp_steps.append(1.0)
+	v.add_child(UI.label("Extra enemy health by minute", 18, Color("ff8a3d")))
+	v.add_child(UI.label("Multiplies the stage's normal health scaling for enemies that spawn in that minute of the run (the last box holds from then on). 1 = unchanged.", 12, UI.MUTED))
+	var grid := GridContainer.new()
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 4)
+	v.add_child(grid)
+	var step_edits: Array = []
+	for i in w.DEBUG_HP_STEPS:
+		var last: bool = i == w.DEBUG_HP_STEPS - 1
+		var lab := UI.label("%d:00%s" % [i, "+" if last else ""], 14, UI.MUTED)
+		lab.custom_minimum_size.x = 60
+		grid.add_child(lab)
+		var ed := _num_edit(str(w.debug_hp_steps[i]), func(t: String):
+			var val := clampf(float(t), 0.05, 50.0) if t.is_valid_float() else 1.0
+			w.debug_hp_steps[i] = val
+			return str(val))
+		grid.add_child(ed)
+		step_edits.append(ed)
+	var reset := UI.button("Reset all to 1", 13, Color("6b3d3d"))
+	reset.pressed.connect(func():
+		for i in w.DEBUG_HP_STEPS:
+			w.debug_hp_steps[i] = 1.0
+			step_edits[i].text = "1.0")
+	v.add_child(reset)
+
+	v.add_child(HSeparator.new())
+	v.add_child(UI.label("Enemies on this map", 18, Color("ff8a3d")))
+	v.add_child(UI.label("Base health and spawn weight replace the game's numbers (the weight is the share of spawns against the other types; 0 stops that type). Empty = default.", 12, UI.MUTED))
+	var eg := GridContainer.new()
+	eg.columns = 5
+	eg.add_theme_constant_override("h_separation", 12)
+	eg.add_theme_constant_override("v_separation", 4)
+	v.add_child(eg)
+	for h in ["Enemy", "Base HP", "Spawn weight", "From", "Default HP / weight"]:
+		eg.add_child(UI.label(h, 12, UI.MUTED))
+	for id in w.stage["enemies"]:
+		var d: Dictionary = GameData.ENEMIES[id]
+		var nm := UI.label(String(id).capitalize().replace("_", " "), 14, d["color"])
+		nm.custom_minimum_size.x = 150
+		eg.add_child(nm)
+		eg.add_child(_override_edit(w.debug_enemy_hp, id, float(d["hp"])))
+		eg.add_child(_override_edit(w.debug_enemy_weight, id, float(d["weight"])))
+		eg.add_child(UI.label("%d:%02d" % [int(d["from"]) / 60, int(d["from"]) % 60], 13, UI.MUTED))
+		eg.add_child(UI.label("%s / %s" % [d["hp"], d["weight"]], 13, UI.MUTED))
+	var clear := UI.button("Reset enemy overrides", 13, Color("6b3d3d"))
+	clear.pressed.connect(func():
+		w.debug_enemy_hp.clear()
+		w.debug_enemy_weight.clear()
+		for ch in eg.get_children():
+			if ch is LineEdit:
+				ch.text = "")
+	v.add_child(clear)
+
+
+## A number box that commits on Enter or when it loses focus. `commit` takes the text and returns
+## the text to show (so bad input snaps to something valid).
+func _num_edit(text: String, commit: Callable) -> LineEdit:
+	var ed := LineEdit.new()
+	ed.text = text
+	ed.custom_minimum_size = Vector2(80, 30)
+	ed.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var done := func(_t = ""):
+		ed.text = commit.call(ed.text)
+	ed.text_submitted.connect(done)
+	ed.focus_exited.connect(done)
+	return ed
+
+
+## A box for one enemy's override of `store[id]` (empty = the game's `default`).
+func _override_edit(store: Dictionary, id: String, default: float) -> LineEdit:
+	var ed := _num_edit("" if not store.has(id) else str(store[id]), func(t: String):
+		if t.is_valid_float() and float(t) >= 0.0 and float(t) != default:
+			store[id] = float(t)
+			return str(float(t))
+		store.erase(id)
+		return "")
+	ed.placeholder_text = str(default)
+	return ed
+
+
+## 60 gems in the middle of one GOBLIN_CLUSTER_CELL square, ~2,000 px from the hero (off screen).
+func _debug_gem_cluster(w) -> void:
+	var cs: float = GameData.GOBLIN_CLUSTER_CELL
+	var at: Vector2 = w.player.position + Vector2.from_angle(randf() * TAU) * 2000.0
+	var centre := Vector2(floorf(at.x / cs) + 0.5, floorf(at.y / cs) + 0.5) * cs
+	for i in 60:
+		if w.xp_gems >= w.MAX_XP_GEMS:
+			break
+		w.spawn_pickup("xp", centre + Vector2.from_angle(randf() * TAU) * randf_range(10.0, cs * 0.45), randi_range(1, 3))
+	w.goblin_cd = 0.0
+	w.goblin_check_t = 0.0
+
+
+## Tops the floor up to 1,700 gems scattered 1,200-4,000 px from the hero.
+func _debug_gem_flood(w) -> void:
+	while w.xp_gems < 1700:
+		w.spawn_pickup("xp", w.player.position + Vector2.from_angle(randf() * TAU) * randf_range(1200.0, 4000.0), randi_range(1, 3))
 
 
 ## Replaces the current map event with a new one of this type, a short walk away.

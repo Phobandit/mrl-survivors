@@ -31,8 +31,8 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	var pulse := 0.75 + 0.25 * sin(Time.get_ticks_msec() / 150.0)
 	# The map event: a bigger marker with "!" and its name, so it reads apart from items.
-	var site = world.events.live_site() if world.events != null else null
-	if site != null:
+	var sites: Array = world.events.live_sites() if world.events != null else []
+	for site in sites:
 		var sp: Vector2 = to_screen * site.global_position
 		if not view.grow(-8.0).has_point(sp):
 			var col: Color = site.color
@@ -63,6 +63,9 @@ func _draw() -> void:
 	unused.sort_custom(func(a, b): return a.global_position.distance_squared_to(ppos) < b.global_position.distance_squared_to(ppos))
 	for s in unused.slice(0, GameData.SHRINE_ARROWS):
 		_item_arrow(s, to_screen, view, center, half, font, pulse, true)
+	# The Vault Elite: worth chasing, so it is always pointed at while it lives (feedback 58h)
+	if world.vault_elite != null and is_instance_valid(world.vault_elite):
+		_item_arrow(world.vault_elite, to_screen, view, center, half, font, pulse, false)
 	for p in world.pickups:
 		if p.kind == "xp" or p.kind == "crystal":
 			continue  # never pointed at (and there can be thousands of gems)

@@ -1,12 +1,14 @@
 extends "res://scripts/run/weapons/weapon.gd"
 ## Tactical Grenades: lobbed into the thickest crowd nearby. Every blast debuffs what it hits:
 ## Weaken (enemies deal 30% less damage) and a 20% slow, for "duration" seconds.
-## Traits: flashbang/frag/impact, smoke/disruptor/emp, sticky/cluster/mines, nerve/cryo/shock,
+## Traits: flashbang (Rot Grenades)/frag/impact, smoke/disruptor/emp, sticky/cluster/mines, nerve/cryo (Corrosive
+## Charge)/shock (Chain Charge),
 ## saturation/lingering/carpet.
 
 const COLOR := Color("9ccf5a")
 const SMOKE_COLOR := Color("b7c0c8")
 const NERVE_COLOR := Color("c6e86b")
+
 const DECOY_COLOR := Color("ffd36b")
 const RANGE := 480.0
 const SPEED := 430.0
@@ -136,8 +138,6 @@ func _blast(pos: Vector2, r: float, damage: float, full: bool) -> void:
 		hit.append(e)
 		if not e.dead and not e.is_prop:
 			_debuff(e, was_weak)
-			if has("emp"):
-				e.apply_stun(0.5)
 	if has("emp"):
 		for b in world.enemy_bullets.duplicate():
 			if b.position.distance_to(pos) <= r + b.radius:
@@ -175,15 +175,14 @@ func _blast(pos: Vector2, r: float, damage: float, full: bool) -> void:
 ## Every debuff a grenade applies.
 func _debuff(e, was_weak: bool) -> void:
 	var d := _duration()
-	e.apply_weaken(WEAKEN, d)
-	e.apply_slow(0.6 if has("cryo") else 0.2, d)
-	if has("flashbang"):
-		e.apply_stun(2.0 if has("lingering") else 1.0)
-	var vuln := 0.3 if has("disruptor") else 0.0
+	e.apply_weaken(0.5 if has("emp") else WEAKEN, d)
+	e.apply_slow(0.2, d)
+	if has("flashbang"):  # Rot Grenades
+		afflict(e, dmg() * 0.4 / 3.0, 3.0 * (2.0 if has("lingering") else 1.0), "flashbang")
+	if has("disruptor"):
+		e.apply_vuln(0.3, d, "disruptor")
 	if has("ev_expose") and was_weak:
-		vuln += 0.4
-	if vuln > 0.0:
-		e.apply_vuln(vuln, d)
+		e.apply_vuln(0.4, d, "expose")
 	if has("nerve") and dot_roll("nerve"):
 		afflict(e, dmg() / 4.0, 4.0 * (2.0 if has("lingering") else 1.0), "nerve")
 		spread_dot(e, NERVE_COLOR)
@@ -197,17 +196,19 @@ func contagion(e) -> void:
 		return
 	var r := 75.0 * area()
 	world.spawn_effect("ring", e.position, Color("9aa86a"), r, 0.3)
+	world.status_copy = true  # the time left was already scaled by Status Duration
 	for o in world.query_enemies(e.position, r):
 		if o == e or o.dead or o.is_prop or o.position.distance_to(e.position) > r + o.radius:
 			continue
 		o.apply_weaken(e.weaken_amount, e.weaken_t)
 		if e.slow_t > 0.0:
 			o.apply_slow(e.slow_amount, e.slow_t)
-		if e.vuln_t > 0.0:
-			o.apply_vuln(e.vuln_amount, e.vuln_t)
-		if e.dot_t > 0.0:
-			o.apply_dot(e.dot_dps, e.dot_t, e.dot_kind)
+		for k in e.dmg_taken:
+			o.apply_vuln(float(e.dmg_taken[k]["amt"]), float(e.dmg_taken[k]["t"]), k)
+		for kind in e.dots:
+			o.apply_dot(float(e.dots[kind]["dps"]), float(e.dots[kind]["t"]), kind, float(e.dots[kind].get("mult", 1.0)))
 		o.set_meta("contagion", self)
+	world.status_copy = false
 
 
 func _smoke(pos: Vector2, r: float) -> void:
@@ -226,9 +227,12 @@ func _smoke(pos: Vector2, r: float) -> void:
 
 
 func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
-	if has("cryo") and e.slow_t > 0.0:
-		amount *= 1.2
 	e.take_damage(amount, kb)
+
+
+## Corrosive Charge: poisoned enemies take 20% more damage from grenades (the damage-taken pool).
+func damage_taken_bonus(e) -> float:
+	return 0.2 if has("cryo") and e.dots.has("poison") else 0.0
 
 
 func _tick(delta: float) -> void:

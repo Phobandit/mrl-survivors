@@ -1,8 +1,8 @@
 extends Control
 ## The very first screen when the game opens, before the boot load screen: a fan-project
-## disclaimer typed out slowly on black. It cannot be skipped: input is ignored until the whole
-## text is shown and the "Press any button to continue" prompt appears; then any key, click or
-## controller button moves on to the boot screen.
+## disclaimer typed out slowly on black. In an export it cannot be skipped: input is ignored until
+## the whole text is shown and the "Press any button to continue" prompt appears; then any key,
+## mouse click or controller button moves on to the boot screen. Debug builds can skip it at once.
 
 signal finished
 
@@ -15,6 +15,7 @@ const PROMPT_DELAY := 1.0  # pause after the last letter before the prompt shows
 
 var _t := 0.0
 var _done := false
+var debug_skip := true  # tests turn this off to check the export behaviour
 var _text: Label
 var _prompt: Label
 
@@ -47,14 +48,19 @@ func prompt_time() -> float:
 
 
 func can_continue() -> bool:
-	return _t >= prompt_time()
+	return _t >= prompt_time() or skippable()
+
+
+## Debug builds (the editor, test runs) can skip the disclaimer at any time. Exports can't.
+func skippable() -> bool:
+	return debug_skip and OS.is_debug_build()
 
 
 func _process(delta: float) -> void:
 	_t += delta
 	var total := _text.get_total_character_count()
 	_text.visible_characters = clampi(int((_t - LEAD_IN) * CHARS_PER_SECOND), 0, total)
-	if can_continue():
+	if _t >= prompt_time():
 		# fades in, then pulses gently
 		var since := _t - prompt_time()
 		_prompt.modulate.a = minf(since / 0.5, 1.0) * (0.65 + 0.35 * cos(since * 3.0))
@@ -67,7 +73,8 @@ func finish() -> void:
 	finished.emit()
 
 
-func _unhandled_input(event: InputEvent) -> void:
+## _input, not _unhandled_input: the full-screen black ColorRect would swallow mouse clicks first.
+func _input(event: InputEvent) -> void:
 	var pressed: bool = event.is_pressed() and not event.is_echo()
 	if pressed and (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton):
 		get_viewport().set_input_as_handled()  # swallowed even before the prompt (unskippable)

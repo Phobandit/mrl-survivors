@@ -163,6 +163,8 @@ func _walk() -> void:
 	for wid in GameData.WEAPONS:
 		gw._show(wid)
 		await _scan("glossary weapon " + wid)
+	gw._show("status")
+	await _scan("glossary status effects")
 	gw.close()
 	# A run: the HUD, a level-up offer, a weapon trait choice, pause, an event, the end screen
 	main.start_run()
