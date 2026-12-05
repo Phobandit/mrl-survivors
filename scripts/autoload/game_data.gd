@@ -15,6 +15,7 @@ const KILL_CRYSTAL_CHANCE := 0.012     # a normal kill drops a small crystal pic
 const KILL_CRYSTALS := [1, 2]          # ...worth this much
 const ELITE_CHEST_CRYSTALS := 5        # an elite's chest, beside its level-up
 const BOSS_CRYSTALS := 12              # crystals in the boss's burst (12 pickups of 1; was 36)
+const EVENT_TRAIT_SLOTS := 3            # a weapon holds at most this many event traits (feedback 2026-12-04)
 const CHEST_CHOICES := 3                # an Event / Camp Chest offers up to this many traits to pick from (feedback 58e)
 const CHEST_FALLBACK_CRYSTALS := 20    # an Event / Camp / Trait Chest with nothing left to give
 const CRYSTAL_CARD := 5                # the "Crystal Cache" level-up card
@@ -977,7 +978,6 @@ var WEAPONS := {
 # the trait tiers: picking any trait of tier n also grants "packages"[n] (so power is the same as the
 # old 9 steps, whatever trait is picked).
 # Per weapon: steps + packages together equal WEAPONS' 9 steps (checked in tests/camp_test.gd).
-const OUTPOST_WEAPONS := 2         # Outposts that offer a new weapon (the 3 slots less the hero's)
 const WEAPON_REWARD_CARDS := 3            # cards on a weapon reward screen
 const REWARD_BONUS_MIN_TIER := 1          # fallback (no weapon card to offer): a level-up of Rare (1) or better traits
 var WEAPON_LEVELS := {
@@ -1046,18 +1046,28 @@ var CONSUMABLES := {
 }
 
 # --- Map events -----------------------------------------------------------------------
-# Now and then an event site appears somewhere off-screen (an arrow on the screen edge points
-# to it). Walking up to it shows a short summary of its task; stepping into its area starts
-# it, with a time limit. Clearing it drops an Event Chest holding an event trait for one of
-# the guns you have (EVENT_TRAITS below). Up to three are on the map at once (EVENT_SECOND_AT), and each
-# event type doesn't repeat until every type has appeared (then a new round starts).
+# The run plans 3-4 events at the start (feedback 72), each a different type: their sites are fixed
+# and drawn on the map (dormant, with a vague window of when each wakes). A site wakes inside its
+# window (an arrow on the screen edge then points to it). Walking up to it shows a short summary of
+# its task; stepping into its area starts it, with a time limit. Clearing it drops an Event Chest
+# holding an event trait for one of the guns you have (EVENT_TRAITS below). At most EVENT_MAX_LIVE
+# are awake at once.
+# Test Lab only ("planned_events" mode flag); other modes keep the old scheduler below (EVENT_FIRST..EVENT_SPAWN_DIST).
+const EVENTS_PER_RUN := [3, 4]        # how many events a run plans (never more than there are types)
+const EVENT_PLAN_FROM := 75.0         # earliest a site may wake (run seconds)
+const EVENT_PLAN_TO := 480.0          # latest a site may wake; wake times are spread between these
+const EVENT_WINDOW := 90.0            # the width of the "around m:ss-m:ss" hint on the map
+const EVENT_MAX_LIVE := 2             # events awake at once (a third waits for a free slot)
+const EVENT_MIN_SEPARATION := 2000.0  # sites are at least this far apart
+const EVENT_LAST_CALL := 60.0     # no events wake in the last minute before the boss
+const EVENT_SITE_DIST := [1800.0, 4500.0]  # how far from the start a site is placed
+# The old scheduler (modes without "planned_events"): the first event at EVENT_FIRST, then another every
+# EVENT_SPAWN_GAP (or EVENT_GAP after one ends) while fewer than 1 / 2 / 3 are up; types go in rounds.
 const EVENT_FIRST := 45.0         # seconds into a run before the first event appears
 const EVENT_GAP := 15.0           # seconds after one event ends before the next appears
-const EVENT_SPAWN_GAP := 30.0         # seconds after one spawns before another may (while there is room)
-const EVENT_SECOND_AT := 120.0        # from this run time two events may be on the map at once
-const EVENT_THIRD_AT := 300.0         # ...and from this time three
-const EVENT_MIN_SEPARATION := 2000.0  # a new event appears at least this far from the others
-const EVENT_LAST_CALL := 60.0     # no new events in the last minute before the boss
+const EVENT_SPAWN_GAP := 30.0     # seconds after one spawns before another may (while there is room)
+const EVENT_SECOND_AT := 120.0    # from this run time two events may be on the map at once
+const EVENT_THIRD_AT := 300.0     # ...and from this time three
 const EVENT_SPAWN_DIST := [2850.0, 4050.0]  # how far from you a new event appears
 const EVENT_NOTICE_DIST := 430.0  # the task panel (right edge) appears when you get this close
 const EVENT_PANEL_DIST := 1100.0  # ...and hides while you're further than this from the event's edge
@@ -1079,6 +1089,47 @@ var EVENTS := {
 		"color": Color("9be36b"), "weight": 2, "radius": 240.0, "time": 75.0,
 		"count": 3, "nest_hp": 120.0, "spawn_every": 2.2},
 }
+
+# Event variants (Test Lab, "planned_events"): every planned event is one of these forms, picked at random
+# within its type and never the same twice running. A variant's keys are merged over its type's row in
+# EVENTS, so "name", "task", "start_hint", "radius", "time" and any tuning number can differ. The old
+# scheduler (MRL-Survivors) keeps the plain rows above. See event_site.gd for what each variant does.
+var EVENT_VARIANTS := {
+	"ritual": {
+		"pulse": {"name": "Blood Ritual: Pulse", "task": "Kill %d enemies inside the circle. Surges are summoned into it.",
+			"pulse_every": 9.0, "pulse_size": 5, "pulse_per_min": 1.0, "summon_time": 1.0},
+		"sacrifice": {"name": "Blood Ritual: Sacrifice", "task": "Slay the marked enemies to fill the blood meter. Other kills give nothing.",
+			"start_hint": "Step into the circle to begin.", "radius": 500.0, "time": 75.0,
+			"pulse_every": 6.0, "pulse_size": 8, "pulse_per_min": 1.0, "summon_time": 0.8,
+			"mark_chance": 0.25, "per_mark": 8.0, "drain": 1.0, "mark_hp": 2.0, "mark_speed": 0.45, "mark_wake": 650.0},
+	},
+	"champions": {
+		"twin": {"name": "Champion Hunt: Twins", "task": "Slay the twin champions. Only one can be hurt at a time; they swap as they weaken.",
+			"count": 2, "hp_mult": 5.0, "swaps": 2, "swap_beat": 0.5, "leash": 420.0, "time": 120.0},
+		"retinue": {"name": "Champion Hunt: Retinue", "task": "Slay the %d champions. Each brings a retinue, and the survivors grow stronger as one falls.",
+			"retinue": 6, "buff_damage": 0.25, "buff_speed": 0.15, "time": 120.0},
+	},
+	"beacon": {
+		"moving": {"name": "Light the Beacon: Drifting", "task": "Stand in the drifting light for %d seconds. It wanders, so follow it.",
+			"radius": 320.0, "charge": 18, "drift_speed": 0.6, "drift_near": 300.0, "drift_far": 900.0, "drift_far_mult": 0.1},
+		"two": {"name": "Light the Beacon: Two Beacons", "task": "Charge both beacons for %d seconds each. A beacon you leave slowly drains.",
+			"radius": 220.0, "charge": 15, "time": 90.0, "gap": 700.0, "drain": 0.25},
+	},
+	"nests": {
+		"spread": {"name": "Burn the Nests: Spread", "task": "Destroy the %d nests, far apart. A nest hatches slowly while you are away from it.",
+			"radius": 400.0, "far_rate": 0.4, "near_dist": 600.0, "time": 105.0, "nest_ring": [330.0, 440.0]},
+		"guarded": {"name": "Burn the Nests: Guarded", "task": "Destroy the %d nests. A guard pack waits and joins the fight at the nearest nest.",
+			"guards": [3, 5], "guard_hp": 1.6, "guard_leash": 320.0, "time": 90.0},
+	},
+}
+
+## An event's row with its variant's keys merged over it (variant "" = the plain row).
+func event_def(type_id: String, variant: String = "") -> Dictionary:
+	var d: Dictionary = EVENTS[type_id].duplicate()
+	if variant != "":
+		d.merge(EVENT_VARIANTS[type_id][variant], true)
+	return d
+
 
 # --- Event traits -------------------------------------------------------------------
 # Rewards from Event Chests: powerful traits that change how a gun works. Each chest holds one
@@ -1139,30 +1190,6 @@ var EVENT_TRAITS := {
 		{"id": "ev_expose", "name": "Expose Weakness", "desc": "Blasts make already-weakened enemies take 40% more damage from everything."},
 	],
 }
-
-
-# --- Camp traits (Test Lab) ------------------------------------------------------------------
-# Rewards from Camp Chests (a Stronghold's Warchief drops one): raiding, siege and plunder traits,
-# one per weapon for now. Same rules as event traits (one you don't own, for a gun you carry;
-# Reroll / Banish work on them), but their own pool. The code is generic, in weapon.gd.
-var CAMP_TRAITS := {
-	"pistol": [{"id": "cp_bounty", "name": "Bounty Rounds", "desc": "+50% damage to elites, champions and camp guards. Killing one fires a ring of 8 bullets."}],
-	"shotgun": [{"id": "cp_breach", "name": "Breach and Clear", "desc": "Hits on enemies at full HP deal +60% damage and stun them for 0.4s."}],
-	"smg": [{"id": "cp_suppress", "name": "Suppressing Fire", "desc": "An enemy hit 4 times within 1s is slowed by 40% for 2s and gains 30 Chill."}],
-	"rifle": [{"id": "cp_watch", "name": "Watchtower", "desc": "After standing still for 1s: +50% damage and +30% attack speed until you move."}],
-	"launcher": [{"id": "cp_siege", "name": "Siege Shells", "desc": "Enemies it kills leave burning ground for 2.5s that deals 40% of its damage per second."}],
-	"riot_shield": [{"id": "cp_bulwark", "name": "Bulwark", "desc": "Every bash hit gives 3 shield, up to 20% of your max HP."}],
-	"greataxe": [{"id": "cp_pillage", "name": "Pillage", "desc": "Every 25 axe kills drop a healing orb and 3 crystals. Each kill has a 10% chance to drop a 5 XP gem."}],
-	"rapier": [{"id": "cp_duel", "name": "Duelist's Prize", "desc": "The toughest enemy near you is challenged: +75% damage against it. Killing it gives +30% attack speed for 5s."}],
-	"grenade": [{"id": "cp_keg", "name": "Powder Keg", "desc": "Every 12th hit sets off a powder keg: 250% damage in a wide blast that poisons enemies for 30% of the damage over 3s."}],
-}
-
-
-func find_camp_trait(weapon_id: String, trait_id: String) -> Dictionary:
-	for t in CAMP_TRAITS.get(weapon_id, []):
-		if t["id"] == trait_id:
-			return t
-	return {}
 
 
 func find_event_trait(weapon_id: String, trait_id: String) -> Dictionary:
@@ -1291,7 +1318,8 @@ var GAME_MODES := {
 	# the only rules) and the frost and shock status effects followed on 3 Dec 2026.
 	"standard": {"name": "MRL-Survivors", "title": "PREPARE FOR THE RUN", "color": Color("ffd36b"), "camps": true, "minimap": true},
 	"test": {"name": "Test Lab", "title": "TEST LAB", "color": Color("5fe08a"),
-		"desc": "Nothing in testing right now: the same rules as MRL-Survivors.", "camps": true, "minimap": true},
+		"desc": "Testing: events are planned at the start of a run (3-4 sites on the map, each waking in a time window).",
+		"camps": true, "minimap": true, "planned_events": true},
 }
 
 # --- Enemy camps (GAME_MODES "camps": both modes) --------------------------------------------
@@ -1318,20 +1346,24 @@ const CAMP_LEASH_TIME := 3.0           # ...for this long
 # "elite_k" extra HP multiplier for the Camp's elite (its Captain, drawn a little bigger).
 var CAMPS := {
 	"small": {"name": "Outpost", "count": [[1, 2], 2], "guards": [6, 8], "entrances": [2, 2], "color": Color("9fc27a"), "cache": true, "hp_k": 1.0, "min_time": 0.0},
-	"medium": {"name": "Camp", "count": 3, "guards": [20, 26], "entrances": [3, 4], "color": Color("ffd36b"), "elite": true, "trait_chest": true, "hp_k": 1.6, "min_time": 150.0, "elite_k": 3.0, "captain_size": 1.15},
-	"large": {"name": "Stronghold", "count": 2, "guards": [24, 30], "entrances": [3, 4], "color": Color("ff5a4a"), "chief": true, "hp_k": 1.0, "min_time": 0.0},
+	"medium": {"name": "Garrison", "count": 3, "guards": [20, 26], "entrances": [3, 4], "color": Color("ffd36b"), "cache": true, "elite": true, "trait_chest": true, "hp_k": 1.6, "min_time": 150.0, "elite_k": 3.0, "captain_size": 1.15},
+	"large": {"name": "Stronghold", "count": 2, "guards": [24, 30], "entrances": [3, 4], "color": Color("ff5a4a"), "cache": true, "chief": true, "hp_k": 1.0, "min_time": 0.0},
 }
 const CAMP_ORDER := ["small", "medium", "large"]
-# Outpost reward: a Supply Cache in the middle of the cleared camp: crystals, XP, maybe a heal,
-# and a free level-up (what a Camp's elite chest gave before the trait redesign).
-# Camp reward: a Trait Chest (a Weapon Trait pick). Stronghold: the Warchief's Camp Chest.
+# "Camp" means any of the three sizes: Outpost (small), Garrison (medium), Stronghold (large).
+# Every cleared camp leaves a Supply Cache in the middle: crystals, XP and a healing orb. On top:
+# an Outpost's cache also gives a new weapon (likely while weapon slots are empty) or else a
+# Weapon Trait pick; a Garrison leaves a Trait Chest (a Weapon Trait pick); a Stronghold's
+# Warchief drops a chest with an event trait pick.
+var OUTPOST_NEW_WEAPON_CHANCE := {0: 0.0, 1: 0.5, 2: 0.85}   # by empty weapon slots (of 3), when a new weapon can be offered
 const CAMP_CACHE_BONUS := 5           # crystals on top of CAMP_CACHE_CRYSTALS (the elite chest's, ELITE_CHEST_CRYSTALS)
 var TRAIT_CHEST_COLOR := Color("ffc94d")
 const CAMP_CACHE_CRYSTALS := [3, 6]   # crystal economy
 const CAMP_CACHE_XP := 25
-const CAMP_CACHE_HEAL := 0.3          # chance of a healing orb too
+const CAMP_CACHE_HEAL := 1.0          # chance of the healing orb (every cache has one)
 const CAMP_CHIEF_CRYSTALS := 10       # the Warchief bursts into this many 1-crystal pickups (were 3 each)
-var CAMP_TRAIT_COLOR := Color("e0a04a")
+const CAMP_FLEE_TIME := [3.0, 5.0]       # seconds the guards run before vanishing once the Warchief falls
+var WAR_CHEST_COLOR := Color("e0a04a")
 # The Stronghold's Warchief (scripts/run/camps/mini_boss.gd): one per stage, drawn as that stage's
 # brute scaled up with a war helm. HP = an elite of the strongest current type x hp_k (at least
 # hp_min), times the run's HP scaling, never above hp_cap x the stage boss's HP.

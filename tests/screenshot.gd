@@ -688,7 +688,7 @@ func _ready() -> void:
 			w.hud.banner_time = 0.0
 			w.hud.banner.modulate.a = 0.0
 			get_tree().paused = true
-		"camp_chest":  # the Camp Chest window, a camp trait on offer (Test Lab)
+		"camp_chest":  # the Warchief chest window, event traits on offer (Test Lab)
 			main.game_mode = "test"
 			main.start_run()
 			await get_tree().process_frame
@@ -698,10 +698,10 @@ func _ready() -> void:
 			w.charges["banish"] = 2
 			w.charges["reroll"] = 1
 			await get_tree().process_frame
-			w.open_camp_chest()
+			w.open_event_chest()
 			await get_tree().process_frame
 			await get_tree().process_frame
-		"camp_loot":  # a Camp Chest and a Supply Cache on the ground, and a gun with a camp trait (Test Lab)
+		"camp_loot":  # a Warchief chest and a Supply Cache on the ground, and a gun with an event trait (Test Lab)
 			main.game_mode = "test"
 			main.start_run()
 			await get_tree().process_frame
@@ -710,7 +710,6 @@ func _ready() -> void:
 			for e in w.enemies:
 				e.visible = false
 			w.player.position += Vector2(0, 9000)
-			w.player.weapons["pistol"].add_camp_trait("cp_bounty")
 			w.player.weapons["pistol"].add_event_trait("ev_trick")
 			var pp: Vector2 = w.player.position
 			w.spawn_pickup("camp_chest", pp + Vector2(-90, -60), 1)
@@ -781,6 +780,44 @@ func _ready() -> void:
 			w.hud.banner.modulate.a = 0.0
 			w.hud.minimap.set_open(true)
 			await get_tree().process_frame
+			get_tree().paused = true
+		"dormant_site":  # Test Lab: the first planned event site as a faint landmark on the ground
+			main.game_mode = "test"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			var ds: Array = w.events.dormant_sites()
+			if not ds.is_empty():
+				w.player.position = ds[0].global_position + Vector2(0, 40)
+				w.camera.reset_smoothing()
+			for e in w.enemies:
+				e.visible = false
+			for i in 20:
+				await get_tree().physics_frame
+			w.hud.banner_time = 0.0
+			w.hud.banner.modulate.a = 0.0
+			get_tree().paused = true
+		"pause_stats":  # Test Lab: the pause menu's Stats and traits page with an event trait taken
+			main.game_mode = "test"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			w.player.weapons["pistol"].add_event_trait("ev_trick")
+			for i in 10:
+				await get_tree().physics_frame
+			w.hud.show_pause_stats()
+			await get_tree().process_frame
+		"weapon_stars":  # Test Lab: the HUD weapon icons with the event-trait stars (pistol 2 of 3)
+			main.game_mode = "test"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			w.player.weapons["pistol"].add_event_trait("ev_trick")
+			w.player.weapons["pistol"].add_event_trait("ev_hair")
+			for i in 20:
+				await get_tree().physics_frame
+			w.hud.banner_time = 0.0
+			w.hud.banner.modulate.a = 0.0
 			get_tree().paused = true
 		"camp_map":  # the whole run's camp (and shrine) layout in the Test Lab, zoomed far out
 			main.game_mode = "test"

@@ -23,6 +23,7 @@ var def: Dictionary = {}
 var layout: Dictionary = {}
 var look: Dictionary = {}
 var color := Color.WHITE
+var vault_camp := false   # clearing this camp earns the run's Vault Elite for its size (chosen at placement)
 var state := "asleep"   # asleep (guards not out yet), idle, alert, returning, cleared
 var t := 0.0
 var live: Node2D
@@ -244,11 +245,27 @@ func on_guard_killed(e) -> void:
 		for i in GameData.CAMP_CHIEF_CRYSTALS:
 			world.spawn_pickup("crystal", e.position + Vector2.from_angle(TAU * i / GameData.CAMP_CHIEF_CRYSTALS) * 46.0, 1)
 		for i in 3:
-			world.spawn_effect("ring", e.position, GameData.CAMP_TRAIT_COLOR, 60.0 + i * 50.0, 0.4 + i * 0.2)
-		world.hud.show_banner(Loc.t("%s is defeated!  A Camp Chest appeared.") % Loc.t(e.title_name), "trait")
+			world.spawn_effect("ring", e.position, GameData.WAR_CHEST_COLOR, 60.0 + i * 50.0, 0.4 + i * 0.2)
+		world.hud.show_banner(Loc.t("%s is defeated!  A War Chest appeared.") % Loc.t(e.title_name), "trait")
+		_rout()
+		return
 	if state == "idle" or state == "returning":
 		alert()
 	if guards.is_empty() and roster.is_empty() and state != "cleared":
+		_clear()
+
+
+## The Warchief fell: the Stronghold is cleared at once and the guards left standing flee
+## from the hero, vanishing after a few seconds (no kill credit; hitting one still kills it).
+func _rout() -> void:
+	var left := guards.duplicate()
+	guards.clear()
+	roster.clear()
+	for g in left:
+		if is_instance_valid(g) and not g.dead:
+			g.flee_t = randf_range(GameData.CAMP_FLEE_TIME[0], GameData.CAMP_FLEE_TIME[1])
+			g.knock = Vector2.ZERO
+	if state != "cleared":
 		_clear()
 
 
@@ -269,10 +286,11 @@ func _clear() -> void:
 	live.queue_redraw()
 	for i in 3:
 		world.spawn_effect("ring", position, color, 80.0 + i * 70.0, 0.4 + i * 0.2)
-	if def.get("cache", false):  # an Outpost leaves its supplies behind
-		world.spawn_pickup("cache", position + layout["fire"] + Vector2(0, 40), 1)
-	if def.get("trait_chest", false):  # a Camp leaves a Trait Chest (a Weapon Trait pick)
-		world.spawn_pickup("trait_chest", position + layout["fire"] + Vector2(0, 40), 1)
+	var beside: float = 34.0 if def.get("trait_chest", false) else 0.0  # a Garrison's cache and chest sit side by side
+	if def.get("cache", false):  # every camp leaves its supplies behind
+		world.spawn_pickup("cache", position + layout["fire"] + Vector2(-beside, 40), 1, size_id)
+	if def.get("trait_chest", false):  # a Garrison leaves a Trait Chest (a Weapon Trait pick)
+		world.spawn_pickup("trait_chest", position + layout["fire"] + Vector2(beside, 40), 1)
 	world.hud.show_banner(Loc.t("%s cleared!") % title(), "trait")
 	director.on_camp_cleared(self)
 

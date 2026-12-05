@@ -157,13 +157,28 @@ func _draw() -> void:
 	# The map event
 	var event_sites: Array = world.events.live_sites() if world.events != null else []
 	for site in event_sites:
+		for gp in site.points():  # (Two Beacons has a marker for each)
+			var p := to_map(gp)
+			if _inside(p):
+				draw_circle(p, maxf(6.0, site.radius * map_scale), Color(site.color, 0.25))
+				draw_arc(p, maxf(6.0, site.radius * map_scale), 0.0, TAU, 24, site.color, 2.0)
+				_text(font, "!", p + Vector2(0, 5), 14, site.color)
+			else:
+				_pip(_clamp_edge(p), site.color, 5.0)
+	# Planned events that haven't woken yet: a faint ring and "?", with the vague window on the big map
+	var dormant: Array = world.events.dormant_sites() if world.events != null else []
+	for site in dormant:
+		if not is_explored(site.global_position):  # (feedback 72 trial: only sites on explored ground; drop this line to show all)
+			continue
 		var p := to_map(site.global_position)
+		var rr := maxf(6.0, site.radius * map_scale)
 		if _inside(p):
-			draw_circle(p, maxf(6.0, site.radius * map_scale), Color(site.color, 0.25))
-			draw_arc(p, maxf(6.0, site.radius * map_scale), 0.0, TAU, 24, site.color, 2.0)
-			_text(font, "!", p + Vector2(0, 5), 14, site.color)
+			draw_arc(p, rr, 0.0, TAU, 24, Color(site.color, 0.55), 1.5)
+			_text(font, "?", p + Vector2(0, 5), 14, Color(site.color, 0.8))
+			if not corner:
+				_text(font, site.window_text(), p + Vector2(0, rr + 14.0), 12, Color(site.color.lightened(0.3), 0.9))
 		else:
-			_pip(_clamp_edge(p), site.color, 5.0)
+			_pip(_clamp_edge(p), Color(site.color, 0.6), 3.5)
 	# Loot worth walking to (not gems or crystals)
 	for pk in world.pickups:
 		if pk.kind == "xp" or pk.kind == "crystal" or pk.kind == "heal":

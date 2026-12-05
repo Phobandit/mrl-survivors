@@ -307,3 +307,45 @@ Notes written in-game with F5 (scripts/dev/feedback_notes.gd), newest session la
 - [04:38:21] When I hover the hero trait, i get a long semi transparent dark box filled with a long single line of text that describes the trait rather than a carefully created tooltip popup on mouse hover.
   Screen: Run setup - MRL-Survivors - language en
   Screenshot: shots/2026-12-04_043821.png
+
+## Session 2026-12-04 06:44:01
+
+- [06:16:19] 74 and 75: Vault elites spawning: I think it would be better to tie the spawn of the vault elite to a randomly selected enemy camp of each size rather than at half completion. The pick of 3 event traits feels good though.
+  
+  Elites: The number of elites feels good.
+  Screen: Run - Test Lab, Moonlit Meadow, 01:42, level 7 - map open - at a Camp (cleared) - language en
+  Screenshot: shots/2026-12-04_061619.png
+- [06:21:11] 78: The red camp guard ring seems fine.
+  Screen: Run - Test Lab, Moonlit Meadow, 03:51, level 14 - level-up menu open - at a Outpost (cleared) - language en
+  Screenshot: shots/2026-12-04_062111.png
+- [06:30:37] Trait Count: I ended the first run at 8 traits. I don't know if there's any way to see what event traits I acquired during a run, so that number is uncertain.
+  Screen: Run - Test Lab, Moonlit Meadow, 10:51, level 44 - results screen - boss fight - at a Stronghold (cleared) - language en
+  Screenshot: shots/2026-12-04_063037.png
+- [06:35:02] 72. I was sort of able to plan a route with the m:ss-m:ss hint but it will take a bit to adjust to utilizing this information. I think it's the right direction though. The map overlay information is a bit too much though, I would prefer if it just had the timer hint underneath the map icon without the text explaining what event it was.
+  
+  3-4 events feels like a good amount.
+  
+  The sites do only show once explored or when they actually start, which feels good. You can plan around the event sites that you are aware of and then have to make a decision on whether or not you go for one that suddenly shows up in the fog of war because it spawned.
+  Screen: Run - Test Lab, Moonlit Meadow, 10:51, level 44 - results screen - boss fight - at a Stronghold (cleared) - language en
+  Screenshot: shots/2026-12-04_063502.png
+
+## Session 2026-12-04 21:30:53
+
+- [13:50:54] Event display on the overlay map shouldn't have text.
+  Screen: Run - Test Lab, Moonlit Meadow, 01:26, level 7 - language en
+  Screenshot: shots/2026-12-04_135054.png
+- [13:58:33] In the gameplay debug-tuning menu, the enemy section should include global density of enemies. It may be better to spawn enemies as packs rather than individuals (with the ability to still spawn one).
+  Screen: Run - Test Lab, Moonlit Meadow, 05:08, level 19 - level-up menu open - debug menu open - language en
+  Screenshot: shots/2026-12-04_135833.png
+- [14:03:35] The gameplay debug-tuning menu should have a visual line graph where I can change health scaling. It should probably have its own subtab. The health scaling should carry over between runs so that we can include this data into live gameplay.
+  Screen: Run - Test Lab, Moonlit Meadow, 06:50, level 27 - level-up menu open - at a Stronghold (alert) - debug menu open - language en
+  Screenshot: shots/2026-12-04_140335.png
+- [14:04:35] Stronghold's remain uncleared after the mini boss dies.
+  Screen: Run - Test Lab, Moonlit Meadow, 07:12, level 28 - event Blood Ritual: Sacrifice (idle) - at a Stronghold (cleared) - language en
+  Screenshot: shots/2026-12-04_140435.png
+- [14:05:34] There should be a tutorial teaching the player about how the run consumables work and what they're good for.
+  Screen: Run - Test Lab, Moonlit Meadow, 07:44, level 30 - event Blood Ritual: Sacrifice (idle) - language en
+  Screenshot: shots/2026-12-04_140534.png
+- [14:10:05] Enemy health approaching 3x by the end of the run feels alright. Just need to smooth it. Elites/champions/bosses/ whatever modified enemies should have more of a health multiplier.
+  Screen: Run - Test Lab, Moonlit Meadow, 09:57, level 40 - level-up menu open - language en
+  Screenshot: shots/2026-12-04_141005.png

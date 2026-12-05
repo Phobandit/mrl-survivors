@@ -85,11 +85,209 @@ func _run() -> void:
 		await _flow()
 	if "--traits" in args:
 		await _traits()
+	if "--variants" in args:
+		await _variants()
 	print("EVENT TEST RESULT: %s" % ("PASS" if failures.is_empty() else "FAIL (%d)" % failures.size()))
 	for f in failures:
 		print("  - " + f)
 	Meta.end_test_sandbox()
 	get_tree().quit()
+
+
+# --- Event variants (Test Lab) -----------------------------------------------------------
+
+func _live_enemies(w) -> Array:
+	return w.enemies.filter(func(e): return not e.dead and not e.is_prop)
+
+
+func _variant_site(w, type_id: String, variant: String, enter := true):
+	var site = w.events.spawn_event(type_id, w.player.position + Vector2(1500, 0), variant)
+	await _frames(2)
+	_check(site.variant == variant and site.state == "idle", "%s/%s wakes idle" % [type_id, variant])
+	if enter:
+		w.player.position = site.position + Vector2(site.radius * 0.3, 0)
+		if variant == "spread":
+			w.player.position = site.position + site.nest_rel[0] + Vector2(40, 0)
+		await _frames(3)
+		_check(site.state == "active", "%s/%s starts when you step in (%s)" % [type_id, variant, site.state])
+	return site
+
+
+func _variants() -> void:
+	Engine.time_scale = 4.0
+	main.game_mode = "test"
+	# Every variant of every type has a def that merges cleanly, and the picker never repeats
+	for type_id in GameData.EVENTS:
+		_check(GameData.EVENT_VARIANTS.has(type_id) and GameData.EVENT_VARIANTS[type_id].size() == 2, "%s has two variants" % type_id)
+	var w = await _start("vixen")
+	w.time = 120.0
+	var last := ""
+	var rep_ok := true
+	for i in 12:
+		var v: String = w.events._pick_variant("ritual")
+		rep_ok = rep_ok and v != last
+		last = v
+	_check(rep_ok, "a type never rolls the same variant twice running")
+
+	# Blood Ritual: Pulse: surges are summoned in (they can't move yet), kills in the circle count
+	var site = await _variant_site(w, "ritual", "pulse")
+	await _sim(w, 1.0)
+	var summoning := _live_enemies(w).filter(func(e): return e.summon_t > 0.0)
+	_check(not summoning.is_empty(), "the pulse summons enemies in")
+	var p0 := 0.0
+	for e in _live_enemies(w):
+		if e.position.distance_to(site.position) <= site.radius:
+			e.take_damage(1e9)
+	await _frames(2)
+	_check(site.progress > p0, "pulse kills in the circle count (%d)" % int(site.progress))
+	site.finish("expired")
+
+	# Blood Ritual: Sacrifice: only marked kills fill the meter, and it drains
+	w = await _start("vixen")
+	w.time = 120.0
+	site = await _variant_site(w, "ritual", "sacrifice")
+	await _sim(w, 3.0)
+	var marked := _live_enemies(w).filter(func(e): return e.marked)
+	var plain := _live_enemies(w).filter(func(e): return not e.marked and e.event_owner == null)
+	_check(not marked.is_empty(), "the sacrifice marks enemies")
+	if not marked.is_empty() and not plain.is_empty():
+		var m0: float = site.progress
+		plain[0].take_damage(1e9)
+		await _frames(2)
+		_check(site.progress <= m0, "an unmarked kill gives nothing to the meter")
+		marked[0].take_damage(1e9)
+		await _frames(2)
+		_check(site.progress > m0 + 4.0, "a marked kill fills the meter (%.1f)" % site.progress)
+		var m1: float = site.progress
+		await _sim(w, 2.0)
+		_check(site.progress < m1 + 8.0 * 3.0, "the meter is not stuck")
+	site.progress = 0.0
+	await _sim(w, 1.0)
+	_check(site.progress == 0.0, "the meter rests at zero when empty")
+	site.progress = 95.0
+	for e in _live_enemies(w).filter(func(e): return e.marked):
+		e.take_damage(1e9)
+		break
+	await _frames(3)
+	_check(site.state == "done" or site.progress >= 95.0, "a full meter ends the event")
+
+	# Champion Hunt: Twins
+	w = await _start("vixen")
+	w.time = 120.0
+	site = await _variant_site(w, "champions", "twin")
+	_check(site.champs.size() == 2, "twins: two champions")
+	if site.champs.size() == 2:
+		var a = site.champs[0]
+		var b = site.champs[1]
+		_check(not a.shielded and b.shielded, "twins: one starts shielded")
+		var hb: float = b.hp
+		b.take_damage(1e9)
+		_check(b.hp == hb and not b.dead, "twins: the shielded twin takes no damage")
+		var hp_floor: float = a.max_hp * (1.0 - 1.0 / 3.0)
+		a.take_damage(a.max_hp * 0.9, Vector2.ZERO, false)
+		_check(absf(a.hp - hp_floor) < 1.0, "twins: a big hit is clamped at the swap threshold (%.0f of %.0f)" % [a.hp, hp_floor])
+		_check(site.swap_t > 0.0 and a.shielded and b.shielded, "twins: both are untouchable during the swap beat")
+		await _sim(w, 0.8)
+		_check(a.shielded and not b.shielded, "twins: the shield moved to the twin that was hit")
+		# Walk through all phases
+		for round in 8:
+			var tw = b if is_instance_valid(b) and not b.shielded and not b.dead else a
+			if not is_instance_valid(tw) or tw.dead:
+				break
+			tw.take_damage(tw.max_hp * 2.0, Vector2.ZERO, false)
+			await _sim(w, 0.8)
+			if site.state != "active":
+				break
+		_check(site.state == "done", "twins: both can be slain (%s)" % site.state)
+	site.finish("expired")
+
+	# Champion Hunt: Retinue
+	w = await _start("vixen")
+	w.time = 120.0
+	site = await _variant_site(w, "champions", "retinue")
+	_check(site.members.size() == 3 + 3 * int(site.def["retinue"]), "retinue: each champion brings %d (%d members)" % [int(site.def["retinue"]), site.members.size()])
+	if site.champs.size() == 3:
+		var c0 = site.champs[0]
+		var d0: float = site.champs[1].damage
+		c0.take_damage(1e9, Vector2.ZERO, false)
+		await _frames(2)
+		_check(site.champs.size() == 2 and site.champs[0].buff_stacks == 1 and site.champs[0].damage > d0, "retinue: a fallen champion empowers the survivors")
+	site.finish("expired")
+
+	# Light the Beacon: Drifting
+	w = await _start("vixen")
+	w.time = 120.0
+	site = await _variant_site(w, "beacon", "moving")
+	var start_pos: Vector2 = site.position
+	for i in 6:
+		await _sim(w, 1.0)
+		w.player.position = site.position
+	_check(site.position.distance_to(start_pos) > 60.0, "drifting: the beacon moves (%.0f px)" % site.position.distance_to(start_pos))
+	_check(site.progress > 3.0, "drifting: it charges while you stand in it (%.1f)" % site.progress)
+	w.player.position = site.position + Vector2(2000, 0)
+	var far0: Vector2 = site.position
+	await _sim(w, 2.0)
+	_check(site.position.distance_to(far0) > 1.0, "drifting: it keeps drifting when you are far (crawl)")
+	site.finish("expired")
+
+	# Light the Beacon: Two Beacons
+	w = await _start("vixen")
+	w.time = 120.0
+	site = await _variant_site(w, "beacon", "two")
+	_check(site.points().size() == 2 and site.points()[0].distance_to(site.points()[1]) > 500.0, "two beacons: two far-apart lights")
+	await _sim(w, 3.0)
+	w.player.position = site.points()[0]
+	await _sim(w, 4.0)
+	var c_a: float = site.charges[0]
+	_check(c_a > 2.0 and site.charges[1] == 0.0, "two beacons: only the one you stand in charges (%.1f / %.1f)" % [site.charges[0], site.charges[1]])
+	w.player.position = site.points()[1]
+	await _sim(w, 2.0)
+	_check(site.charges[0] < c_a, "two beacons: a beacon you left drains")
+	site.charges[0] = float(site.def["charge"]) - 0.2
+	w.player.position = site.points()[0]
+	await _sim(w, 0.5)
+	_check(site.state == "active", "two beacons: one full beacon is not enough")
+	site.charges[1] = float(site.def["charge"]) - 0.2
+	w.player.position = site.points()[1]
+	await _sim(w, 0.5)
+	w.player.position = site.points()[0]
+	await _sim(w, 0.5)
+	site.finish("expired") if site.is_live() else null
+
+	# Burn the Nests: Spread
+	w = await _start("vixen")
+	w.time = 120.0
+	site = await _variant_site(w, "nests", "spread")
+	var apart := true
+	for i in site.nest_rel.size():
+		for j in range(i + 1, site.nest_rel.size()):
+			apart = apart and site.nest_rel[i].distance_to(site.nest_rel[j]) >= 450.0
+	_check(apart, "spread: the nests are far apart")
+	var nest = site.members[0]
+	w.player.position = nest.position + Vector2(100, 0)
+	_check(is_equal_approx(site.hatch_scale(nest.position), 1.0), "spread: a near nest hatches at full speed")
+	w.player.position = nest.position + Vector2(1000, 0)
+	_check(site.hatch_scale(nest.position) > 2.0, "spread: a far nest hatches slowly")
+	site.finish("expired")
+
+	# Burn the Nests: Guarded
+	w = await _start("vixen")
+	w.time = 120.0
+	site = await _variant_site(w, "nests", "guarded", false)
+	var guards: Array = site.members.filter(func(m): return m.event_guard > 0)
+	_check(guards.size() >= 4 and guards.size() <= 6 and guards.any(func(m): return m.event_guard == 2), "guarded: a pack with a Captain (%d)" % guards.size())
+	var gp: Vector2 = guards[0].position
+	w.player.position = site.position + Vector2(radiusish(site) + 300.0, 0)
+	await _sim(w, 1.0)
+	_check(guards[0].position.distance_to(gp) < 5.0, "guarded: the pack sleeps until the event starts")
+	w.player.position = site.position + Vector2(site.radius * 0.3, 0)
+	await _sim(w, 2.0)
+	_check(site.state == "active" and guards[0].position.distance_to(gp) > 5.0, "guarded: the pack wakes with the event")
+	site.finish("expired")
+
+
+func radiusish(site) -> float:
+	return site.radius + GameData.EVENT_START_PAD
 
 
 # --- Event flows ----------------------------------------------------------------------
@@ -214,6 +412,7 @@ func _flow() -> void:
 	_check(not wf.pickups.any(func(p): return p.kind == "event_chest"), "no chest for a failed event")
 	_check(wf.events.stats["failed"] == 1, "failure counted")
 
+	# (Standard mode keeps the old scheduler: these three blocks)
 	# No event type repeats until every type has appeared; then a new round starts
 	var wo = await _start("vixen")
 	wo.events.next_t = 0.0
@@ -281,6 +480,45 @@ func _flow() -> void:
 			apart = apart and live[i].position.distance_to(live[j].position) >= GameData.EVENT_MIN_SEPARATION - 1.0
 	_check(apart, "events appear at least %d px apart" % int(GameData.EVENT_MIN_SEPARATION))
 	_check(wmulti.events.next_t >= wmulti.time, "a spawn pushes the next one back")
+
+	# The run plans 3-4 events at the start; their sites are dormant landmarks that wake in a window (feedback 72)
+	main.game_mode = "test"  # the planned scheduler is a Test Lab rule
+	var wp = await _start("vixen")
+	_check(wp.events.is_planned(), "the Test Lab plans its events")
+	await _sim(wp, 0.1)  # (_start switched random events off: the earlier plan is dropped first)
+	wp.events.next_t = 0.0
+	wp.events.plan_done = false
+	await _sim(wp, 0.5)
+	var planned: Array = wp.events.sites.duplicate()
+	_check(planned.size() >= GameData.EVENTS_PER_RUN[0] and planned.size() <= GameData.EVENTS_PER_RUN[1], "the run plans %d-%d events (%d)" % [GameData.EVENTS_PER_RUN[0], GameData.EVENTS_PER_RUN[1], planned.size()])
+	var ptypes := {}
+	var pok := true
+	var papart := true
+	for i in planned.size():
+		ptypes[planned[i].type_id] = true
+		pok = pok and planned[i].state == "dormant" and planned[i].wake_t >= GameData.EVENT_PLAN_FROM - 0.01 and planned[i].wake_t <= GameData.EVENT_PLAN_TO
+		for j in range(i + 1, planned.size()):
+			papart = papart and planned[i].position.distance_to(planned[j].position) >= GameData.EVENT_MIN_SEPARATION - 1.0
+	_check(ptypes.size() == planned.size(), "each planned event is a different type")
+	_check(pok, "planned sites start dormant with a wake time in the plan range")
+	_check(papart, "planned sites are at least %d px apart" % int(GameData.EVENT_MIN_SEPARATION))
+	_check(wp.events.live_sites().is_empty() and wp.events.dormant_sites().size() == planned.size(), "nothing is awake early")
+	_check(planned[0].window_text().begins_with("around"), "a dormant site has a vague window (%s)" % planned[0].window_text())
+	# Waking: capped at EVENT_MAX_LIVE; a freed slot lets the next one wake
+	for s in planned:
+		s.wake_t = 0.0
+	wp.time = 100.0
+	await _sim(wp, 1.0)
+	_check(wp.events.live_sites().size() == GameData.EVENT_MAX_LIVE, "never more than %d awake at once (%d)" % [GameData.EVENT_MAX_LIVE, wp.events.live_sites().size()])
+	_check(wp.events.dormant_sites().size() == planned.size() - GameData.EVENT_MAX_LIVE, "the rest wait for a free slot")
+	wp.events.live_site().finish("expired")
+	await _sim(wp, 1.0)
+	_check(wp.events.live_sites().size() == GameData.EVENT_MAX_LIVE, "a freed slot wakes the next event")
+	# The boss clears everything still planned or awake
+	wp.time = GameData.RUN_LENGTH - 0.1
+	await _sim(wp, 0.5)
+	_check(wp.boss_spawned and wp.events.live_sites().is_empty() and wp.events.dormant_sites().is_empty(), "the boss ends awake and planned events")
+	main.game_mode = "standard"
 
 	# A chest offers up to 3 different traits and you pick one (feedback 58e)
 	var wp3 = await _start("pip")

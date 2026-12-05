@@ -20,7 +20,7 @@ const TEXT_KEYS := ["name", "desc", "title", "prefix", "suffix", "source", "plur
 # GameData tables to translate (dictionaries walked recursively for TEXT_KEYS)
 const TABLES := ["CURRENCIES", "BANNERS", "STARLIGHT", "HEROES", "EQUIPMENT_AFFIXES", "EQUIPMENT_UNIQUES",
 	"RELICS", "WEAPONS", "CONSUMABLES", "EVENTS", "EVENT_TRAITS", "GENERIC_TRAITS",
-	"PROPS", "POWERUPS", "BOSSES", "STAGES", "CAMPS", "WARCHIEFS", "CAMP_TRAITS", "HERO_TRAITS", "HERO_CHALLENGES"]
+	"PROPS", "POWERUPS", "BOSSES", "STAGES", "CAMPS", "WARCHIEFS", "HERO_TRAITS", "HERO_CHALLENGES"]
 # GameData dictionaries / arrays whose every String value is text
 const PLAIN_TABLES := ["EQUIP_SLOT_NAMES", "EQUIP_SLOT_NOUNS", "BANNER_TIER_NAMES", "GENERIC_TIER_NAMES",
 	"TOY_TIER_NAMES", "TOY_TIER_PLURALS"]

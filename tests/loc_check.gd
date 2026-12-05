@@ -208,8 +208,8 @@ func _walk() -> void:
 	await _frames(5)
 	w = main.current
 	w.player.xp_next = 999999.0
-	w.open_camp_chest()
-	await _scan("camp chest")
+	w.open_event_chest()
+	await _scan("event chest")
 	w.claim_event_reward()
 	await _frames()
 	w.abandon_run()

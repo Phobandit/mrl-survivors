@@ -600,7 +600,7 @@ func _identity() -> void:
 					if re.search(d) != null and not (st in allowed[wid]):
 						bad.append("%s / %s: %s" % [wid, t["name"], st])
 	_check(bad.is_empty(), "every weapon's traits stay within its identity (%s)" % ", ".join(bad))
-	for table in [GameData.EVENT_TRAITS, GameData.CAMP_TRAITS]:
+	for table in [GameData.EVENT_TRAITS]:
 		for wid in table:
 			for t in table[wid]:
 				var d: String = String(t["desc"]).to_lower()
@@ -609,7 +609,7 @@ func _identity() -> void:
 					re.compile(words[st])
 					if re.search(d) != null and not (st in allowed[wid]):
 						bad.append("%s / %s: %s" % [wid, t["name"], st])
-	_check(bad.is_empty(), "event and camp traits stay within identity too (%s)" % ", ".join(bad))
+	_check(bad.is_empty(), "event traits stay within identity too (%s)" % ", ".join(bad))
 
 
 ## The new weapon hooks of step 5: each reports its bonus only in its own condition.

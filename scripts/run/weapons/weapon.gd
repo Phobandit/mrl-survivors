@@ -14,8 +14,6 @@ var id := ""
 var level := 1
 var traits: Array = []
 var event_traits: Array = []  # from Event Chests (GameData.EVENT_TRAITS)
-var camp_traits: Array = []   # from Camp Chests (GameData.CAMP_TRAITS, Test Lab); code at the end
-var cp := {}                  # camp trait counters and timers
 var stats: Dictionary = {}
 var player
 var world
@@ -51,7 +49,7 @@ func max_level() -> int:
 
 
 func has(trait_id: String) -> bool:
-	if trait_id in traits or trait_id in event_traits or trait_id in camp_traits:
+	if trait_id in traits or trait_id in event_traits:
 		return true
 	# A hero's weapon trait (GameData.HERO_TRAITS) works only on that hero's starter weapon
 	return trait_id in player.hero_traits and id == String(player.hero.get("weapon", ""))
@@ -114,11 +112,6 @@ func add_event_trait(trait_id: String) -> void:
 		event_traits.append(trait_id)
 
 
-func add_camp_trait(trait_id: String) -> void:
-	if not has(trait_id):
-		camp_traits.append(trait_id)
-
-
 ## Player stat modifiers granted by this weapon's traits.
 func trait_mods() -> Dictionary:
 	return {}
@@ -140,10 +133,8 @@ func _physics_process(delta: float) -> void:
 	world.dmg_source = self
 	cd_timer -= delta
 	if cd_timer <= 0.0:
-		cd_timer = interval() * _camp_speed() if fire() else 0.15
+		cd_timer = interval() if fire() else 0.15
 	_tick(delta)
-	if not camp_traits.is_empty():
-		_camp_tick(delta)
 	world.dmg_source = prev
 
 
@@ -211,14 +202,12 @@ func credit(dealt: float, hit: float, e) -> void:
 			run_boss_kills += 1
 		elif e.elite:
 			run_elite_kills += 1
-	if not camp_traits.is_empty():
-		_camp_on_hit(e)
 
 
 ## This run's record for Meta.record_run.
 func run_record() -> Dictionary:
 	return {"id": id, "time": run_time, "damage": run_damage, "kills": run_kills, "elite_kills": run_elite_kills,
-		"boss_kills": run_boss_kills, "best_hit": run_best_hit, "level": level, "maxed": level >= max_level(), "traits": traits + event_traits + camp_traits}
+		"boss_kills": run_boss_kills, "best_hit": run_best_hit, "level": level, "maxed": level >= max_level(), "traits": traits + event_traits}
 
 
 ## Elites, champions and bosses: what priority traits aim at first.
@@ -424,114 +413,9 @@ func deal_with_death_burst(e, amount: float, kb: Vector2, burst_damage: float, b
 		e.death_burst = old
 
 
-# --- Camp traits (GameData.CAMP_TRAITS, Test Lab) ---------------------------------------------
-# Generic: they work through the damage multiplier below (Enemy.take_damage asks the weapon that
-# is dealing the hit), credit() for hits and kills, and the attack interval.
-
-const CAMP_FIRE := Color("ff7a2e")
-var siege_zones: Array = []
-
+# --- Damage taken pool ------------------------------------------------------------------------
 
 ## Extra "takes more damage" this weapon adds to the damage-taken pool for a hit on e, for a state
 ## its traits wait for (Shocked, Chilled...). 0.0 unless a weapon overrides it; the pool caps the sum.
 func damage_taken_bonus(_e) -> float:
 	return 0.0
-
-
-## Damage multiplier for a hit this weapon is about to deal to e (before crits).
-func camp_hit_mult(e) -> float:
-	if camp_traits.is_empty() or e.is_prop:
-		return 1.0
-	var m := 1.0
-	if has("cp_bounty") and (e.elite or e.champion or e.camp != null):
-		m *= 1.5
-	if has("cp_breach") and e.hp >= e.max_hp:
-		m *= 1.6
-		e.apply_stun(0.4)  # the breach also staggers it
-	if has("cp_watch") and float(cp.get("still", 0.0)) >= 1.0:
-		m *= 1.5
-	if has("cp_duel") and is_instance_valid(cp.get("duel")) and cp.get("duel") == e:
-		m *= 1.75
-	return m
-
-
-## Attack interval multiplier from camp traits (below 1 = faster).
-func _camp_speed() -> float:
-	if camp_traits.is_empty():
-		return 1.0
-	var k := 1.0
-	if has("cp_watch") and float(cp.get("still", 0.0)) >= 1.0:
-		k /= 1.3
-	if has("cp_duel") and float(cp.get("fast_t", 0.0)) > 0.0:
-		k /= 1.3
-	return k
-
-
-func _camp_tick(delta: float) -> void:
-	if has("cp_watch"):
-		cp["still"] = 0.0 if player.moving else float(cp.get("still", 0.0)) + delta
-	if has("cp_duel"):
-		cp["fast_t"] = maxf(0.0, float(cp.get("fast_t", 0.0)) - delta)
-		cp["pick_t"] = float(cp.get("pick_t", 0.0)) - delta
-		if float(cp["pick_t"]) <= 0.0:  # challenge the toughest enemy near you
-			cp["pick_t"] = 0.5
-			var best = null
-			for e in world.query_enemies(player.position, 320.0):
-				if not e.dead and not e.is_prop and e.position.distance_to(player.position) <= 320.0 and (best == null or e.max_hp > best.max_hp):
-					best = e
-			cp["duel"] = best
-
-
-## A hit (or kill: e.dead) this weapon dealt.
-func _camp_on_hit(e) -> void:
-	if has("cp_bounty") and e.dead and (e.elite or e.champion or e.camp != null):
-		for i in 8:
-			spawn_projectile(e.position, Vector2.from_angle(TAU * i / 8.0) * 520.0, dmg() * 0.8, 1, 0.7, 4.0 * area(), Color("ffd36b"), 5)
-		cp["bounties"] = int(cp.get("bounties", 0)) + 1
-	if has("cp_suppress") and not e.dead:
-		var rec: Array = e.get_meta("cp_sup", [0, -9.0])
-		if world.time - float(rec[1]) > 1.0:
-			rec = [0, world.time]
-		rec[0] = int(rec[0]) + 1
-		if int(rec[0]) >= 4:
-			e.apply_slow(0.4, 2.0)
-			e.apply_chill(30.0)
-			rec = [0, world.time]
-			cp["suppressed"] = int(cp.get("suppressed", 0)) + 1
-		e.set_meta("cp_sup", rec)
-	if has("cp_siege") and e.dead:
-		siege_zones = siege_zones.filter(func(z): return is_instance_valid(z))
-		if siege_zones.size() < 10:  # a kill inside burning ground can't flood the map
-			siege_zones.append(spawn_zone(e.position, 55.0 * area(), dmg() * 0.2, 0.5, 2.5, CAMP_FIRE))
-	if has("cp_bulwark"):
-		var cap: float = player.max_hp * 0.2
-		if player.shield < cap:
-			player.shield = minf(player.shield + 3.0, cap)
-	if has("cp_pillage") and e.dead:
-		cp["pillage"] = int(cp.get("pillage", 0)) + 1
-		if int(cp["pillage"]) % 25 == 0:
-			world.spawn_pickup("heal", e.position + Vector2(10, 0), 1)
-			world.spawn_pickup("crystal", e.position + Vector2(-10, 0), 3)
-		if randf() < 0.1:
-			world.spawn_pickup("xp", e.position + Vector2(0, 8), 5)
-	if has("cp_duel") and e.dead and cp.get("duel") == e:
-		cp["fast_t"] = 5.0
-		cp["duel"] = null
-		world.spawn_effect("ring", player.position, Color("ffd36b"), 60.0, 0.3)
-	if has("cp_keg") and not e.dead:
-		cp["keg"] = int(cp.get("keg", 0)) + 1
-		if int(cp["keg"]) >= 12:
-			cp["keg"] = 0
-			_powder_keg(e.position)
-
-
-func _powder_keg(pos: Vector2) -> void:
-	var r := 90.0 * area()
-	world.spawn_effect("ring", pos, CAMP_FIRE, r, 0.35)
-	world.spawn_effect("bolt", pos, CAMP_FIRE, r * 0.7, 0.25)
-	Sfx.play("explode_small")
-	cp["kegs"] = int(cp.get("kegs", 0)) + 1
-	for o in world.query_enemies(pos, r):
-		if not o.dead and not o.is_prop and o.position.distance_to(pos) <= r + o.radius:
-			o.apply_dot(dmg() * 0.3, 3.0, "poison")
-			deal(o, dmg() * 2.5, (o.position - pos).normalized() * 160.0)

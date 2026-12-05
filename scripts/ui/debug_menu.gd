@@ -133,7 +133,7 @@ func _ready() -> void:
 	# Runs with enemy camps (both modes)
 	if w != null and "camps" in w and w.camps != null:
 		v.add_child(HSeparator.new())
-		v.add_child(UI.label("Enemy camps", 18, GameData.CAMP_TRAIT_COLOR, HORIZONTAL_ALIGNMENT_CENTER))
+		v.add_child(UI.label("Enemy camps", 18, GameData.WAR_CHEST_COLOR, HORIZONTAL_ALIGNMENT_CENTER))
 		var camp_row := UI.hbox(10)
 		camp_row.alignment = BoxContainer.ALIGNMENT_CENTER
 		v.add_child(camp_row)
@@ -148,7 +148,7 @@ func _ready() -> void:
 			w.camps.clear_nearest()
 			main.close_debug_menu())
 		camp_row.add_child(clear_b)
-		var cchest := UI.button("Drop a Camp Chest", 14, GameData.CAMP_TRAIT_COLOR.darkened(0.45))
+		var cchest := UI.button("Drop a Warchief chest", 14, GameData.WAR_CHEST_COLOR.darkened(0.45))
 		cchest.pressed.connect(func():
 			w.spawn_pickup("camp_chest", w.player.position + Vector2(70, 0), 1)
 			Sfx.play("chest")

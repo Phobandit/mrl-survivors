@@ -367,7 +367,7 @@ func _update_event_panel() -> void:
 		return
 	if event_panel.get_meta("state") != s.state:  # the task started: refresh the hint
 		_build_event_panel(s)
-	var d: float = world.player.position.distance_to(s.position)
+	var d: float = s.trigger_dist(world.player.position)
 	event_panel.visible = d < s.radius + GameData.EVENT_PANEL_DIST and mode == ""
 
 
@@ -377,7 +377,7 @@ func _update_weapons(p) -> void:
 	var parts: PackedStringArray = []
 	for wid in p.weapons:
 		var w = p.weapons[wid]
-		parts.append("%s:%d:%d:%d:%d" % [wid, w.level, w.traits.size(), w.event_traits.size(), w.camp_traits.size()])
+		parts.append("%s:%d:%d:%d" % [wid, w.level, w.traits.size(), w.event_traits.size()])
 	var key := ",".join(parts)
 	if key == weapon_key:
 		return
@@ -395,16 +395,15 @@ func _update_weapons(p) -> void:
 			icon.maxed = w.level >= w.max_level()
 			icon.traits = w.traits.size()
 			icon.event_traits = w.event_traits.size()
-			icon.camp_traits = w.camp_traits.size()
 			icon.melee_slot = melee
-			icon.custom_minimum_size = Vector2(WEAPON_ICON_SIZE, WEAPON_ICON_SIZE)
+			icon.custom_minimum_size = Vector2(WEAPON_ICON_SIZE + WeaponSlot.star_width(WEAPON_ICON_SIZE), WEAPON_ICON_SIZE)
 			weapon_row.add_child(icon)
 			_hoverable(icon)
 		for i in maxi(0, (p.MAX_MELEE if melee else p.MAX_RANGED) - held.size()):
 			var slot := WeaponSlot.new()
 			slot.empty = true
 			slot.melee_slot = melee
-			slot.custom_minimum_size = Vector2(WEAPON_ICON_SIZE, WEAPON_ICON_SIZE)
+			slot.custom_minimum_size = Vector2(WEAPON_ICON_SIZE + WeaponSlot.star_width(WEAPON_ICON_SIZE), WEAPON_ICON_SIZE)
 			weapon_row.add_child(slot)
 			_hoverable(slot)
 
@@ -427,16 +426,10 @@ func _weapon_tooltip(icon) -> Array:
 	for t in w.traits:
 		names.append(GameData.find_trait(wid, t)["name"])
 	rows.append(["Traits", ", ".join(names) if not names.is_empty() else "None yet"])
-	if not w.event_traits.is_empty():
-		var evn: PackedStringArray = []
-		for t in w.event_traits:
-			evn.append(GameData.find_event_trait(wid, t)["name"])
-		rows.append(["Event traits", ", ".join(evn)])
-	if not w.camp_traits.is_empty():
-		var cpn: PackedStringArray = []
-		for t in w.camp_traits:
-			cpn.append(GameData.find_camp_trait(wid, t)["name"])
-		rows.append(["Camp traits", ", ".join(cpn)])
+	var evn: PackedStringArray = []
+	for t in w.event_traits:
+		evn.append(GameData.find_event_trait(wid, t)["name"])
+	rows.append(["Event traits", "%s  (%d / %d)" % [", ".join(evn) if not evn.is_empty() else "None yet", w.event_traits.size(), GameData.EVENT_TRAIT_SLOTS]])
 	var tiers := GameData.trait_tiers(wid)
 	rows.append(["Trait tiers", Loc.t("%d / %d taken") % [w.traits.size(), tiers] if w.traits.size() < tiers else Loc.t("All taken")])
 	rows.append(["This run", Loc.t("%d kills, %s damage") % [w.run_kills, _short_num(w.run_damage)]])
@@ -1056,18 +1049,17 @@ func show_trait_choice(o: Dictionary, all_options: Array) -> void:
 	first.call_deferred("grab_focus")
 
 
-## Event / Camp Chest: shows up to GameData.CHEST_CHOICES traits (each for one of your guns); the
-## player picks one (click, or keys 1-3). Banish works per card (camp traits only), Reroll deals new cards.
+## Event Chest: shows up to GameData.CHEST_CHOICES traits (each for one of your guns); the
+## player picks one (click, or keys 1-3). Reroll deals new cards (event traits can't be banished).
 func show_event_reward(r: Dictionary, quiet: bool = false) -> void:
 	var v := _open_modal(0.6)
 	mode = "reward"
 	if not quiet:
 		Sfx.play("level_up")
-	var camp: bool = r.get("kind", "event") == "camp"  # a Camp Chest (Test Lab): camp traits
-	var col: Color = GameData.CAMP_TRAIT_COLOR if camp else GameData.EVENT_TRAIT_COLOR
+	var col: Color = GameData.EVENT_TRAIT_COLOR
 	var opts: Array = r["options"]
-	v.add_child(UI.label(String(r.get("title", "CAMP CHEST" if camp else "EVENT CHEST")), 40, col, HORIZONTAL_ALIGNMENT_CENTER, 4))
-	v.add_child(UI.label((Loc.t("Choose a camp trait  (keys 1-%d)") if camp else Loc.t("Choose an event trait  (keys 1-%d)")) % opts.size(), 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UI.label(String(r.get("title", "EVENT CHEST")), 40, col, HORIZONTAL_ALIGNMENT_CENTER, 4))
+	v.add_child(UI.label(Loc.t("Choose an event trait  (keys 1-%d)") % opts.size(), 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var first: Button = null
 	for i in opts.size():
 		var o: Dictionary = opts[i]
@@ -1119,7 +1111,7 @@ func show_event_reward(r: Dictionary, quiet: bool = false) -> void:
 		line.add_child(b)
 		if first == null:
 			first = b
-		# Banish this card (camp traits only; the tooltip says why it is off for event traits)
+		# Banish this card (the tooltip says why it is off for event traits)
 		while card_banish.size() <= i:
 			card_banish.append(null)
 			card_echo.append(null)
@@ -1136,7 +1128,7 @@ func show_event_reward(r: Dictionary, quiet: bool = false) -> void:
 		if world.consumable_left("echo") > 0:
 			var tools := UI.hbox(10)
 			tools.alignment = BoxContainer.ALIGNMENT_CENTER
-			tools.add_child(_consumable_button("echo", Loc.t("Echo x%d") % world.consumable_left("echo"), [false, Loc.t("Camp traits are one-time unlocks: they can't be applied twice.") if camp else Loc.t("Event traits are one-time unlocks: they can't be applied twice.")], func(): pass, Vector2(190, 40)))
+			tools.add_child(_consumable_button("echo", Loc.t("Echo x%d") % world.consumable_left("echo"), [false, Loc.t("Event traits are one-time unlocks: they can't be applied twice.")], func(): pass, Vector2(190, 40)))
 			bar.add_child(tools)
 			bar.move_child(tools, 0)
 		v.add_child(bar)
@@ -1188,11 +1180,17 @@ func show_pause_stats() -> void:
 
 
 ## The pause menu's "Weapon traits" block: per weapon you carry, every trait taken this run
-## (level-up tier traits, then event and camp traits). Scrolls when it gets long.
+## (tier traits, then event traits). Scrolls when it gets long.
 func _weapon_traits_list(p) -> Control:
 	var box := UI.vbox(2)
 	box.custom_minimum_size.x = 620
 	box.add_child(UI.label(Loc.t("Weapon traits"), 15, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+	var n_tier := 0
+	var n_event := 0
+	for wid in p.weapons:
+		n_tier += p.weapons[wid].traits.size()
+		n_event += p.weapons[wid].event_traits.size()
+	box.add_child(UI.label(Loc.t("Traits taken: %d  (event %d)") % [n_tier + n_event, n_event], 13, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
 	for wid in p.weapons:
 		var w = p.weapons[wid]
 		var names: PackedStringArray = []
@@ -1200,15 +1198,13 @@ func _weapon_traits_list(p) -> Control:
 			names.append(GameData.find_trait(wid, t)["name"])
 		for t in w.event_traits:
 			names.append(GameData.find_event_trait(wid, t)["name"])
-		for t in w.camp_traits:
-			names.append(GameData.find_camp_trait(wid, t)["name"])
 		var line := Loc.t("%s (level %d):  %s") % [GameData.WEAPONS[wid]["name"], w.level, ", ".join(names) if not names.is_empty() else Loc.t("none yet")]
 		var l := UI.wrap_label(line, 13, WeaponIcon.color_of(wid).lightened(0.35), HORIZONTAL_ALIGNMENT_CENTER)
 		l.custom_minimum_size.x = 600
 		box.add_child(l)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size = Vector2(640, 96)
+	scroll.custom_minimum_size = Vector2(640, 120)
 	scroll.add_child(box)
 	return scroll
 

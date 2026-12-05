@@ -70,8 +70,6 @@ func _run() -> void:
 	await _steering()
 	await _guards()
 	await _rewards()
-	await _chest()
-	await _traits()
 	await _debug_and_results()
 	await _map()
 	await _shots()
@@ -315,36 +313,38 @@ func _trait_milestones() -> void:
 
 ## HUD layout (feedback 24): the XP bar along the bottom edge with the level just above it; the
 ## version and the map's name top right, above the corner minimap (Test Lab) or the kills.
-## Vault Elite (feedback 58h, 74): earned by clearing half (rounded down) of a camp size's camps,
-## once per size, one alive at a time; it despawns, and a kill drops a Trait Chest.
+## Vault Elite (feedback 58h, 74, 83): each camp size has one randomly chosen camp; clearing it earns
+## that size's Vault Elite, once, one alive at a time; it despawns, and a kill drops a Trait Chest.
 func _vault() -> void:
 	var w = await _quiet_run(31)
 	w.time = 500.0
 	await _frames(3)
 	_check(w.vault_elite == null and w.vault_spawned == 0 and w.vault_pending == 0, "no Vault Elite on a timer, whatever the clock says")
-	# Half of a size's camps (rounded down), counted through the real clear hook
 	var by_size := {}
+	var chosen := {}  # size -> its Vault camp
 	for c in w.camps.camps:
 		if not by_size.has(c.size_id):
 			by_size[c.size_id] = []
 		by_size[c.size_id].append(c)
-	var earning: Array = []  # sizes that can earn one (two camps or more)
-	for sid in GameData.CAMP_ORDER:
-		if by_size.has(sid) and by_size[sid].size() >= 2:
-			earning.append(sid)
-	_check(earning.size() == 3, "all three camp sizes can earn a Vault Elite (%d do)" % earning.size())
+		if c.vault_camp:
+			_check(not chosen.has(c.size_id), "%s: only one camp carries the Vault Elite" % c.size_id)
+			chosen[c.size_id] = c
+	_check(chosen.size() == 3 and by_size.size() == 3, "each of the three sizes has one chosen camp (%d)" % chosen.size())
+	var earning: Array = GameData.CAMP_ORDER.filter(func(sid): return chosen.has(sid))
+	if earning.size() < 3:
+		return
 	var first: String = earning[0]
 	var list: Array = by_size[first]
-	var need: int = floori(list.size() / 2.0)
-	for i in need - 1:
-		list[i].state = "cleared"
-		w.camps.on_camp_cleared(list[i])
-	_check(w.vault_pending == 0 and w.vault_spawned == 0, "%s: %d of %d cleared is not half yet" % [first, need - 1, list.size()])
-	list[need - 1].state = "cleared"
-	w.camps.on_camp_cleared(list[need - 1])
+	for c in list:  # clearing every other camp of the size earns nothing
+		if c != chosen[first]:
+			c.state = "cleared"
+			w.camps.on_camp_cleared(c)
+	_check(w.vault_pending == 0 and w.vault_spawned == 0, "%s: clearing the other camps earns no Vault Elite" % first)
+	chosen[first].state = "cleared"
+	w.camps.on_camp_cleared(chosen[first])
 	await _frames(3)
 	var v = w.vault_elite
-	_check(v != null and v.elite and v.vault and w.vault_spawned == 1, "%s: %d of %d cleared earns a Vault Elite" % [first, need, list.size()])
+	_check(v != null and v.elite and v.vault and w.vault_spawned == 1, "%s: clearing its chosen camp earns a Vault Elite" % first)
 	if v == null:
 		return
 	var plain = w.spawn_enemy(v.type_id, w.player.position + Vector2(0, 6000), true)
@@ -355,16 +355,12 @@ func _vault() -> void:
 	v.hp = 1e9
 	_check(v.camp == null, "it is no camp guard")
 	# More clears of the same size earn nothing more
-	for i in range(need, list.size()):
-		list[i].state = "cleared"
-		w.camps.on_camp_cleared(list[i])
-	_check(w.vault_pending == 0 and w.vault_spawned == 1, "the rest of that size's camps earn no more")
+	w.camps.on_camp_cleared(chosen[first])
+	_check(w.vault_pending == 0 and w.vault_spawned == 1, "clearing it again earns no more")
 	# A second size earned while one is alive waits its turn
 	var second: String = earning[1]
-	var list2: Array = by_size[second]
-	for i in floori(list2.size() / 2.0):
-		list2[i].state = "cleared"
-		w.camps.on_camp_cleared(list2[i])
+	chosen[second].state = "cleared"
+	w.camps.on_camp_cleared(chosen[second])
 	await _frames(3)
 	_check(w.vault_pending == 1 and w.vault_spawned == 1, "only one Vault Elite at a time (the next one waits)")
 	# The first despawns when its time runs out, and the waiting one comes
@@ -386,10 +382,8 @@ func _vault() -> void:
 		_check(w.vault_elite == null, "the slot frees when it dies")
 	# The third size
 	var third: String = earning[2]
-	var list3: Array = by_size[third]
-	for i in floori(list3.size() / 2.0):
-		list3[i].state = "cleared"
-		w.camps.on_camp_cleared(list3[i])
+	chosen[third].state = "cleared"
+	w.camps.on_camp_cleared(chosen[third])
 	await _frames(3)
 	_check(w.vault_spawned == 3 and w.vault_elite != null, "the third size earns the third (and last) Vault Elite")
 
@@ -676,165 +670,12 @@ func _rewards() -> void:
 	await _frames(2)
 	_check(_pickups(w, "camp_chest").size() == 1, "the Warchief drops a Camp Chest")
 	_check(_pickups(w, "crystal").size() >= GameData.CAMP_CHIEF_CRYSTALS, "...and a burst of crystals")
-	for e in c.guards.duplicate():
-		e.take_damage(e.hp + 10.0, Vector2.ZERO, false)
-	await _frames(2)
-	_check(c.state == "cleared", "killing the rest clears the Stronghold")
-
-
-## The Camp Chest: a camp trait for a gun you carry, Banish / Reroll, and the fallback.
-func _chest() -> void:
-	var w = await _quiet_run(12)
-	Meta.stock["banish"] = 2
-	Meta.stock["reroll"] = 2
-	_check(w.camp_trait_pool().size() == 1, "the camp pool holds the pistol's camp trait")
-	w.open_camp_chest()
-	await _frames(2)
-	_check(w.hud.mode == "reward" and w.pending_rewards.size() == 1 and w.pending_rewards[0]["kind"] == "camp", "a Camp Chest shows a camp trait")
-	_check(not w.reward_banish_check()[0] and not w.reward_reroll_check()[0], "with nothing else in the pool, Banish and Reroll are refused")
-	var labels := ""
-	for l in w.hud.find_children("*", "Label", true, false):
-		if l.is_visible_in_tree():
-			labels += l.text + " | "
-	_check("CAMP CHEST" in labels and "Bounty Rounds" in labels, "the window reads CAMP CHEST with the trait")
-	w.hud.option_actions[0].call()
-	await _frames(2)
-	_check(w.player.weapons["pistol"].has("cp_bounty") and "cp_bounty" in w.camp_traits_taken, "Claim gives the camp trait")
-	_check(w.player.weapons["pistol"].camp_traits.size() == 1 and w.player.weapons["pistol"].event_traits.is_empty(), "camp traits are kept apart from event traits")
-	var before: int = w.crystals_found
-	w.open_camp_chest()
-	await _frames(2)
-	_check(w.crystals_found == before + GameData.CHEST_FALLBACK_CRYSTALS and w.pending_rewards.is_empty(), "with every camp trait owned, the chest pays %d crystals" % GameData.CHEST_FALLBACK_CRYSTALS)
-	# Banish on a two-gun pool
-	w.player.add_weapon("shotgun")
-	w.player.add_weapon("smg")
-	w.open_camp_chest()
-	await _frames(2)
-	var first: String = w.pending_rewards[0]["trait"]["id"]
-	_check(w.reward_banish_check()[0], "Banish is offered when another camp trait remains")
-	w.banish_reward()
-	await _frames(1)
-	_check(w.player.banished.has("camp:" + first) and w.pending_rewards[0]["trait"]["id"] != first, "Banish swaps in another camp trait")
-	_check(not w.camp_trait_pool().any(func(r): return r["trait"]["id"] == first), "a banished camp trait leaves the pool")
-	w.hud.option_actions[0].call()
-	await _frames(2)
-	w.running = false
-
-
-## Each camp trait does its thing (driven through real hits with the weapon as damage source).
-func _traits() -> void:
-	var w = await _quiet_run(13)
-	w.time = 200.0
-	var spot: Vector2 = w.player.position + Vector2(0, 4000)
-	var mk := func(type_id: String, elite: bool):
-		var e = w.spawn_enemy(type_id, spot + Vector2(randf_range(-30, 30), randf_range(-30, 30)), elite)
-		e.max_hp = 1e6
-		e.hp = 1e6
-		return e
-	var hit := func(wp, e, amount: float):
-		var prev = w.dmg_source
-		w.dmg_source = wp
-		e.take_damage(amount, Vector2.ZERO, false)
-		w.dmg_source = prev
-	var weapon := func(wid: String, tid: String):
-		if not w.player.weapons.has(wid):
-			w.player.add_weapon(wid)
-		var wp = w.player.weapons[wid]
-		wp.process_mode = Node.PROCESS_MODE_DISABLED  # driven by hand below
-		wp.add_camp_trait(tid)
-		return wp
-	for tid in ["cp_bounty", "cp_breach", "cp_suppress", "cp_watch", "cp_siege", "cp_bulwark", "cp_pillage", "cp_duel", "cp_keg"]:
-		var found := false
-		for wid in GameData.CAMP_TRAITS:
-			for t in GameData.CAMP_TRAITS[wid]:
-				found = found or t["id"] == tid
-		_check(found, "%s is in CAMP_TRAITS" % tid)
-	_check(GameData.CAMP_TRAITS.size() == 9, "one camp trait per weapon (9)")
-	# Pistol: Bounty Rounds
-	var wp = weapon.call("pistol", "cp_bounty")
-	var el = mk.call("skeleton", true)
-	var plain = mk.call("skeleton", false)
-	_check(is_equal_approx(wp.camp_hit_mult(el), 1.5) and is_equal_approx(wp.camp_hit_mult(plain), 1.0), "Bounty Rounds: +50% on elites only")
-	el.hp = 1.0
-	hit.call(wp, el, 5.0)
-	_check(int(wp.cp.get("bounties", 0)) == 1, "Bounty Rounds: an elite kill fires the ring")
-	# Shotgun: Breach and Clear
-	wp = weapon.call("shotgun", "cp_breach")
-	var fresh = mk.call("skeleton", false)
-	_check(is_equal_approx(wp.camp_hit_mult(fresh), 1.6) and fresh.stun_t > 0.0, "Breach and Clear: +60% and a stun on a full-HP enemy")
-	fresh.hp -= 10.0
-	fresh.stun_t = 0.0
-	_check(is_equal_approx(wp.camp_hit_mult(fresh), 1.0) and fresh.stun_t == 0.0, "Breach and Clear: nothing once it's hurt")
-	# SMG: Suppressing Fire
-	wp = weapon.call("smg", "cp_suppress")
-	var sup = mk.call("skeleton", false)
-	for i in 4:
-		hit.call(wp, sup, 1.0)
-	_check(sup.slow_t > 0.0 and sup.chill > 0.0 and sup.weaken_t <= 0.0, "Suppressing Fire: 4 quick hits slow and chill")
-	# Rifle: Watchtower
-	wp = weapon.call("rifle", "cp_watch")
-	w.player.moving = false
-	wp._camp_tick(1.1)
-	_check(is_equal_approx(wp.camp_hit_mult(plain), 1.5) and wp._camp_speed() < 0.8, "Watchtower: standing still for 1s gives damage and attack speed")
-	w.player.moving = true
-	wp._camp_tick(0.1)
-	_check(is_equal_approx(wp.camp_hit_mult(plain), 1.0), "Watchtower: moving ends it")
-	# Launcher: Siege Shells
-	wp = weapon.call("launcher", "cp_siege")
-	var s1 = mk.call("slime", false)
-	s1.hp = 1.0
-	hit.call(wp, s1, 5.0)
-	_check(wp.siege_zones.size() == 1, "Siege Shells: a kill leaves burning ground")
-	# Riot Shield: Bulwark
-	wp = weapon.call("riot_shield", "cp_bulwark")
-	w.player.shield = 0.0
-	hit.call(wp, plain, 1.0)
-	_check(w.player.shield >= 3.0, "Bulwark: a bash hit gives shield")
-	for i in 100:
-		hit.call(wp, plain, 1.0)
-	_check(w.player.shield <= w.player.max_hp * 0.2 + 0.01, "Bulwark: capped at 20% max HP")
-	# Great-Axe: Pillage
-	wp = weapon.call("greataxe", "cp_pillage")
-	var heals_before := _pickups(w, "heal").size()
-	for i in 25:
-		var k = mk.call("slime", false)
-		k.hp = 1.0
-		hit.call(wp, k, 5.0)
-	_check(_pickups(w, "heal").size() > heals_before, "Pillage: 25 kills drop a healing orb")
-	# Rapier: Duelist's Prize
-	wp = weapon.call("rapier", "cp_duel")
-	for e in w.enemies:
-		if not e.dead and not e.is_prop:
-			e.position = w.player.position + Vector2(5000, 0)  # out of reach
-	var weak = mk.call("bat", false)
-	var tough = mk.call("brute", false)
-	weak.position = w.player.position + Vector2(100, 0)
-	tough.position = w.player.position + Vector2(-100, 0)
-	tough.max_hp = 2e6
-	w._rebuild_grid()
-	wp._camp_tick(0.6)
-	_check(wp.cp.get("duel") == tough and is_equal_approx(wp.camp_hit_mult(tough), 1.75) and is_equal_approx(wp.camp_hit_mult(weak), 1.0), "Duelist's Prize: the toughest nearby enemy takes +75%")
-	tough.hp = 1.0
-	hit.call(wp, tough, 5.0)
-	_check(float(wp.cp.get("fast_t", 0.0)) > 0.0 and wp._camp_speed() < 0.8, "Duelist's Prize: killing it speeds attacks")
-	# Grenade: Powder Keg
-	wp = weapon.call("grenade", "cp_keg")
-	var keg = mk.call("skeleton", false)
-	w._rebuild_grid()  # the blast finds targets through the grid
-	for i in 12:
-		hit.call(wp, keg, 1.0)
-	_check(int(wp.cp.get("kegs", 0)) == 1 and keg.dots.has("poison"), "Powder Keg: the 12th hit blows a keg that poisons enemies")
-	# HUD: camp pips and the tooltip heading
-	await _frames(2)
-	var icon = null
-	for ch in w.hud.weapon_row.get_children():
-		if "weapon_id" in ch and ch.weapon_id == "pistol":
-			icon = ch
-	_check(icon != null and icon.camp_traits == 1, "the weapon icon counts camp traits")
-	if icon != null:
-		var tip: Array = w.hud._weapon_tooltip(icon)
-		_check(tip[3].any(func(r): return r[0] == "Camp traits" and "Bounty Rounds" in r[1]), "the weapon tooltip lists Camp traits")
-	w.running = false
+	_check(c.state == "cleared", "the Warchief's death clears the Stronghold at once")
+	var routed: Array = w.enemies.filter(func(e): return is_instance_valid(e) and not e.dead and e.camp == c)
+	_check(not routed.is_empty() and routed.all(func(e): return e.flee_t > 0.0), "...and the guards left standing flee")
+	w.player.position = c.position + Vector2(0, 4000.0)  # out of the way: nothing here should hurt or hold the hero
+	await _sim(w, GameData.CAMP_FLEE_TIME[1] + 1.0)
+	_check(routed.all(func(e): return not is_instance_valid(e) or e.dead), "...then vanish")
 
 
 ## F12 debug (spawn a camp ahead, clear the nearest) and the results screen's camps line.

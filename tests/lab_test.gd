@@ -157,6 +157,9 @@ func _rewards() -> void:
 	_quiet(w)
 	w.time = 120.0
 	_check(w.player.weapons.size() == 1, "a Test Lab run starts with the hero's weapon only")
+	var chance0: Dictionary = GameData.OUTPOST_NEW_WEAPON_CHANCE.duplicate()
+	_check(chance0[2] > chance0[1] and chance0[1] > chance0[0] and chance0[0] == 0.0 and chance0[2] >= 0.8, "an Outpost leans hard to a new weapon with 2 empty slots, somewhat with 1, never with none")
+	GameData.OUTPOST_NEW_WEAPON_CHANCE = {0: 0.0, 1: 1.0, 2: 1.0}  # (the real odds are random: pin them for the checks below)
 	# Outpost 1 -> a new weapon
 	var c = await _clear_camp(w, "small")
 	var caches := _pickups(w, "cache")
@@ -213,8 +216,11 @@ func _rewards() -> void:
 	await _clear_camp(w, "small")
 	w.player.position = _pickups(w, "cache")[0].position
 	await _frames(3)
-	_check(not w.weapon_reward_open and w.pending_levelups == 1 and w.hud.level_source == "" and w.outposts_rewarded == 2, "a third Outpost is an ordinary cache with its free level-up")
-	await _take(w)
+	_check(not w.weapon_reward_open and w.pending_levelups == 1 and w.hud.level_source == "chest" and w.outposts_rewarded == 2, "an Outpost with no empty weapon slot gives a weapon trait pick")
+	var ot: Dictionary = w.offer[0]
+	w.choose_upgrade({"kind": "add_trait", "id": ot["id"], "trait": GameData.tier_choices(ot["id"], int(ot["tier"]))[0]["id"]})
+	await _frames(2)
+	GameData.OUTPOST_NEW_WEAPON_CHANCE = chance0
 	# Medium camp: Trait Chest -> its trait pick, and no weapon level (only elites give those)
 	w.weapon_rewards_taken = 0
 	var pre := {}
@@ -222,7 +228,8 @@ func _rewards() -> void:
 		pre[wid] = w.player.weapons[wid].level
 	await _clear_camp(w, "medium")
 	var tc := _pickups(w, "trait_chest")
-	_check(tc.size() == 1, "a cleared Camp leaves one Trait Chest")
+	_check(tc.size() == 1, "a cleared Garrison leaves one Trait Chest")
+	_check(_pickups(w, "cache").any(func(p): return p.pid == "medium"), "...and a Supply Cache of its own")
 	w.player.position = tc[0].position
 	await _frames(3)
 	_check(w.hud.level_source == "chest" and w.weapon_reward_queue.is_empty(), "the Trait Chest gives its trait pick and no weapon reward")
@@ -231,8 +238,10 @@ func _rewards() -> void:
 	await _frames(2)
 	_check(not w.weapon_reward_open and w.weapon_reward_queue.is_empty() and not get_tree().paused, "...and play resumes (no weapon level)")
 	# Stronghold (Camp Chest) and Event Chest: a trait pick each, no weapon level
+	var big = await _clear_camp(w, "large")
+	_check(big.state == "cleared" and _pickups(w, "cache").any(func(p): return p.pid == "large"), "a cleared Stronghold leaves a Supply Cache too")
 	await _collect(w, "camp_chest")
-	_check(w.hud.mode == "reward" and w.weapon_reward_queue.is_empty(), "a Camp Chest shows its camp trait and queues no weapon level")
+	_check(w.hud.mode == "reward" and w.weapon_reward_queue.is_empty() and String(w.pending_rewards[0].get("kind", "")) == "event" and String(w.pending_rewards[0].get("title", "")) == "STRONGHOLD", "a Warchief's chest is a pick of event traits (STRONGHOLD) and queues no weapon level")
 	await _take(w)
 	_check(not w.weapon_reward_open and not get_tree().paused, "...and play resumes")
 	await _collect(w, "event_chest")

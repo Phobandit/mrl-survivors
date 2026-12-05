@@ -50,6 +50,10 @@ func place_camps() -> void:
 		var p = _spot(origin, origin, GameData.CAMP_LOOSE_DIST, rs, placed, [], 0.0)
 		if p != null:
 			spawn_camp("small", p, placed)
+	for sid in GameData.CAMP_ORDER:  # one random camp per size carries its Vault Elite
+		var of_size: Array = camps.filter(func(c): return c.size_id == sid)
+		if not of_size.is_empty():
+			of_size.pick_random().vault_camp = true
 
 
 ## A random free spot dist[0]..dist[1] from center (even over the ring's area), or null.
@@ -106,8 +110,8 @@ func update(delta: float) -> void:
 
 ## A camp's last guard fell (rewards are paid by the camp itself).
 func on_camp_cleared(c) -> void:
-	var counts: Array = summary()[c.size_id]
-	world.earn_vault_elite(c.size_id, int(counts[0]), int(counts[1]))
+	if c.vault_camp:
+		world.earn_vault_elite(c.size_id)
 
 
 func _near(p: Vector2) -> Array:

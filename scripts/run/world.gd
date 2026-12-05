@@ -72,7 +72,7 @@ var guards_killed := 0      # camp guards defeated this run
 var goblin_cd := 0.0        # seconds until another Hoarder Goblin may spawn
 var goblin_check_t := 0.0
 var vault_pending := 0                 # Vault Elites earned (camps cleared) and waiting to spawn
-var vault_earned := {}                 # camp size id -> true once its half-cleared Vault Elite was earned
+var vault_earned := {}                 # camp size id -> true once its Vault Elite was earned
 var vault_elite = null                  # the live Vault Elite, if any
 var vault_spawned := 0                  # this run (tests)
 var gems_merged := 0 # offscreen gems folded into neighbours this run (tests)
@@ -107,7 +107,6 @@ var wall_hits := 0                 # shots (yours and enemies') stopped by camp 
 var pending_rewards: Array = []    # Event / Camp Chest picks waiting to be shown: {"kind", "options": [{"weapon", "trait", "kind"}], plus "weapon" / "trait" of the first option}
 var reward_open := false
 var event_traits_taken: Array = []  # event trait ids claimed this run
-var camp_traits_taken: Array = []   # camp trait ids claimed this run
 var consumables_used := {}       # id -> times used this run
 var consumables_brought := {}    # id -> how many this run carries (filled on first look)
 var offer: Array = []            # the level-up cards on screen now
@@ -123,7 +122,7 @@ var debug_enemy_weight := {}          # enemy id -> spawn weight override (0 sto
 var weapon_reward_queue: Array = []
 var weapon_reward_open := false  # a weapon reward pick is on screen (its cards are `offer`)
 var weapon_rewards_taken := 0
-var outposts_rewarded := 0       # Outposts that offered a new weapon (GameData.OUTPOST_WEAPONS)
+var outposts_rewarded := 0       # Outposts that offered a new weapon
 var trait_queue: Array = []      # Weapon Trait picks waiting among the level-ups: "chest" (a Trait Chest)
 var trait_chests_opened := 0
 
@@ -412,7 +411,7 @@ func _update_spawning(delta: float) -> void:
 		hud.show_banner("An elite foe approaches!", "warning")
 
 
-## The Vault Elite (GameData.VAULT_*): earned by clearing half of a size's camps (see
+## The Vault Elite (GameData.VAULT_*): earned by clearing each size's chosen camp (see
 ## `earn_vault_elite`), one at a time, and despawns when its time runs out. A kill drops a Trait
 ## Chest (on_enemy_killed).
 func _update_vault(delta: float) -> void:
@@ -436,10 +435,10 @@ func _update_vault(delta: float) -> void:
 	spawn_vault_elite(_spawn_pos())
 
 
-## A camp of size sid was just cleared: the first time half (rounded down, at least one) of that
-## size's camps are cleared, a Vault Elite is earned (it spawns as soon as none is alive).
-func earn_vault_elite(sid: String, cleared: int, total: int) -> void:
-	if vault_earned.has(sid) or total < 2 or cleared < floori(total / 2.0):
+## The camp of size sid that carries the Vault Elite was just cleared: one is earned, once per
+## size (it spawns as soon as none is alive).
+func earn_vault_elite(sid: String) -> void:
+	if vault_earned.has(sid):
 		return
 	vault_earned[sid] = true
 	vault_pending += 1
@@ -758,8 +757,23 @@ func _update_enemies(delta: float) -> void:
 				if not running:
 					return
 			continue
+		if e.summon_t > 0.0:  # Blood Ritual: still being summoned in, so it neither moves nor hits
+			e.summon_t -= delta
+			if e.summon_t <= 0.0:
+				e.modulate = Color.WHITE
+			e.queue_redraw()
+			continue
 		var vel := Vector2.ZERO
-		if e.camp != null and e.camp.state != "alert":
+		if e.flee_t > 0.0:  # a routed guard: runs from the hero, then quietly vanishes
+			e.flee_t -= delta
+			if e.flee_t <= 0.0:
+				e.dead = true
+				e.visible = false
+				enemies_dirty = true
+				spawn_effect("ring", e.position, e.color, e.radius * 2.0, 0.3)
+				continue
+			vel = -to_p / maxf(d, 0.001) * float(e.speed) * 1.3 * e.move_mult()
+		elif e.camp != null and e.camp.state != "alert":
 			vel = _guard_walk(e, epos, delta)  # a calm guard: patrols, or walks home after a leash
 		elif e.ability != "" and e.ability_tick(delta, to_p, d):
 			vel = e.ab_vel        # winding up, dashing, leaping or blinking
@@ -771,6 +785,8 @@ func _update_enemies(delta: float) -> void:
 				vel = to_g.normalized() * float(e.speed) * e.move_mult() if to_g.length_squared() > 1.0 else Vector2.ZERO
 			else:
 				vel = to_p / d * float(e.speed) * e.move_mult()
+		if e.event_steer and e.event_owner != null:  # marked, twin and guard enemies: their event steers them
+			vel = e.event_owner.steer_enemy(e, vel, to_p, d)
 		# Soft separation against enemies sharing this grid cell.
 		var push := Vector2.ZERO
 		var bucket = grid.get(_cell(epos))
@@ -794,7 +810,7 @@ func _update_enemies(delta: float) -> void:
 			player.take_damage(e.hit_damage())
 			if not running:
 				return
-		elif d > despawn_r and e.camp == null:  # guards stay at their camp
+		elif d > despawn_r and e.camp == null and not e.event_steer:  # guards stay at their camp
 			e.position = _spawn_pos()
 
 
@@ -1288,31 +1304,40 @@ func _collect(p) -> void:
 			queue_weapon_reward("level", "Elite")  # elites are where weapon levels come from (feedback 75)
 		"event_chest":
 			open_event_chest()
-		"camp_chest":
-			open_camp_chest()
+		"camp_chest":  # a Stronghold's Warchief: a pick of event traits
+			open_event_chest("STRONGHOLD")
 		"trait_chest":
 			if p.pid == "vault":  # a Vault Elite: a pick of three event traits
 				open_event_chest("VAULT ELITE")
 			else:
 				open_trait_chest()
-		"cache":  # an Outpost's Supply Cache: crystals, XP, maybe a heal, and a free level-up
+		"cache":  # a camp's Supply Cache: crystals, XP and a heal (an Outpost's also gives a weapon or a weapon trait)
 			Sfx.play("chest")
+			var ccol: Color = GameData.CAMPS.get(p.pid, GameData.CAMPS["small"])["color"]
 			var n := randi_range(int(GameData.CAMP_CACHE_CRYSTALS[0]), int(GameData.CAMP_CACHE_CRYSTALS[1])) + GameData.CAMP_CACHE_BONUS
 			crystals_found += n
 			world_scatter_xp(player.position, GameData.CAMP_CACHE_XP)
 			if randf() < GameData.CAMP_CACHE_HEAL:
 				spawn_pickup("heal", player.position + Vector2(18, 0), 1)
-			spawn_effect("ring", player.position, GameData.CAMPS["small"]["color"], 70.0, 0.4)
-			spawn_effect("text", player.position + Vector2(0, -32), GameData.CAMPS["small"]["color"], 0.0, 1.2, Loc.t("Supply Cache: +%d crystals") % n, 16)
-			# The first Outposts offer a new weapon instead of the free level-up
-			if outposts_rewarded < GameData.OUTPOST_WEAPONS and not player.weapon_reward_options("new", 1).is_empty():
-				outposts_rewarded += 1
-				queue_weapon_reward("new", "Outpost")
-			else:
-				request_level_up()
+			spawn_effect("ring", player.position, ccol, 70.0, 0.4)
+			spawn_effect("text", player.position + Vector2(0, -32), ccol, 0.0, 1.2, Loc.t("Supply Cache: +%d crystals") % n, 16)
+			if p.pid == "" or p.pid == "small":
+				_outpost_reward()
 
 
 # --- Event Chests ------------------------------------------------------------------------
+
+## An Outpost's extra reward: a new weapon (85% likely with two weapon slots empty, 50% with one,
+## never with none), otherwise a Weapon Trait pick (nothing if every trait is already taken).
+func _outpost_reward() -> void:
+	var empty: int = clampi(player.MAX_WEAPONS - player.weapons.size(), 0, 2)
+	if not player.weapon_reward_options("new", 1).is_empty() and randf() < float(GameData.OUTPOST_NEW_WEAPON_CHANCE[empty]):
+		outposts_rewarded += 1
+		queue_weapon_reward("new", "Outpost")
+	elif not player.get_trait_options().is_empty():
+		queue_trait_pick("chest")
+		request_level_up()
+
 
 ## An Event Chest offers up to GameData.CHEST_CHOICES event traits you don't have yet, for the
 ## guns you're carrying (each unowned trait of each gun is equally likely); you pick one. With
@@ -1354,34 +1379,14 @@ func queue_trait_pick(source: String) -> void:
 	trait_queue.append(source)
 
 
-## A Camp Chest (a Stronghold's Warchief): the same, from the camp trait pool (GameData.CAMP_TRAITS).
-func open_camp_chest() -> void:
-	Sfx.play("chest")
-	spawn_effect("ring", player.position, GameData.CAMP_TRAIT_COLOR, 90.0, 0.45)
-	var pool := camp_trait_pool()
-	if pool.is_empty():
-		crystals_found += GameData.CHEST_FALLBACK_CRYSTALS
-		player.heal(player.max_hp * 0.3)
-		spawn_effect("text", player.position + Vector2(0, -34), GameData.CAMP_TRAIT_COLOR, 0.0, 1.4, Loc.t("Camp Chest: +%d crystals, +30%% HP") % GameData.CHEST_FALLBACK_CRYSTALS, 17)
-		return
-	pending_rewards.append(_roll_reward("camp"))
-	if pending_levelups == 0 and not reward_open and not weapon_reward_open:
-		_show_reward()
-
-
 ## Every event trait an Event Chest could hold right now: {"weapon", "trait", "kind"} for each
 ## gun you carry and each of its event traits you don't own and haven't got waiting in a chest.
 func event_trait_pool() -> Array:
 	return _trait_pool("event")
 
 
-## The same for Camp Chests (camp traits).
-func camp_trait_pool() -> Array:
-	return _trait_pool("camp")
-
-
 func _trait_pool(kind: String) -> Array:
-	var table: Dictionary = GameData.CAMP_TRAITS if kind == "camp" else GameData.EVENT_TRAITS
+	var table: Dictionary = GameData.EVENT_TRAITS
 	var queued: Array = []
 	for r in pending_rewards:
 		for o in r["options"]:
@@ -1389,6 +1394,8 @@ func _trait_pool(kind: String) -> Array:
 	var pool: Array = []
 	for wid in player.weapons:
 		var w = player.weapons[wid]
+		if kind == "event" and w.event_traits.size() >= GameData.EVENT_TRAIT_SLOTS:
+			continue  # its event slots are full
 		for t in table.get(wid, []):
 			if not w.has(t["id"]) and not t["id"] in queued and not player.banished.has(kind + ":" + t["id"]):
 				pool.append({"weapon": wid, "trait": t, "kind": kind})
@@ -1407,7 +1414,7 @@ func _reward_entry(kind: String, options: Array) -> Dictionary:
 	return {"kind": kind, "options": options, "weapon": options[0]["weapon"], "trait": options[0]["trait"]}
 
 
-## The pool the chest on screen draws from (its kind: "event" or "camp").
+## The pool the chest on screen draws from (its kind: "event").
 func _reward_pool() -> Array:
 	return _trait_pool(_reward_kind())
 
@@ -1430,9 +1437,9 @@ func claim_event_reward(index: int = 0) -> void:
 	var r: Dictionary = entry["options"][clampi(index, 0, entry["options"].size() - 1)]
 	var w = player.weapons.get(r["weapon"])
 	if w != null:
-		if entry.get("kind", "event") == "camp":
-			w.add_camp_trait(r["trait"]["id"])
-			camp_traits_taken.append(r["trait"]["id"])
+		if w.event_traits.size() >= GameData.EVENT_TRAIT_SLOTS:  # filled by an earlier chest while this one waited
+			crystals_found += GameData.CHEST_FALLBACK_CRYSTALS
+			player.heal(player.max_hp * 0.3)
 		else:
 			w.add_event_trait(r["trait"]["id"])
 			event_traits_taken.append(r["trait"]["id"])
@@ -1743,21 +1750,15 @@ func use_echo_check(o: Dictionary) -> Array:
 func reward_reroll_check() -> Array:
 	if consumable_left("reroll") <= 0:
 		return [false, Loc.t("You have no Reroll Tokens.")]
-	var camp := _reward_kind() == "camp"
 	if _reward_pool().is_empty():
-		return [false, Loc.t("No other camp trait is left to roll.") if camp else Loc.t("No other event trait is left to roll.")]
-	return [true, Loc.t("Roll a different camp trait.") if camp else Loc.t("Roll a different event trait.")]
+		return [false, Loc.t("No other event trait is left to roll.")]
+	return [true, Loc.t("Roll a different event trait.")]
 
 
 func reward_banish_check(index: int = 0) -> Array:
 	if consumable_left("banish") <= 0:
 		return [false, Loc.t("You have no Banish Seals.")]
-	var camp := _reward_kind() == "camp"
-	if not camp:
-		return [false, Loc.t("Event chest traits can't be banished.")]
-	if _reward_pool().is_empty() and (pending_rewards.is_empty() or pending_rewards[0]["options"].size() <= 1):
-		return [false, Loc.t("Banishing this would leave the chest empty: no other camp trait is left.") if camp else Loc.t("Banishing this would leave the chest empty: no other event trait is left.")]
-	return [true, Loc.t("Banish this camp trait for the rest of the run and roll another.") if camp else Loc.t("Banish this event trait for the rest of the run and roll another.")]
+	return [false, Loc.t("Event chest traits can't be banished.")]
 
 
 func reroll_reward() -> bool:

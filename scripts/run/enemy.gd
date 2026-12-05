@@ -70,11 +70,20 @@ var ab_trail_t := 0.0
 var mini := false       # a small slime from a split: doesn't split again, drops no XP
 var champion := false   # Champion Hunt event: a much tougher, faster-acting version
 var event_site = null   # the map event this enemy belongs to (champions, nests)
+var marked := false     # Blood Ritual: Sacrifice: only marked kills fill the blood meter
+var shielded := false   # Champion Hunt: Twins: the shielded twin can't be hurt (EventSite.filter_damage)
+var summon_t := 0.0     # Blood Ritual: being summoned in: it can't move or hit until this runs out
+var summon_len := 1.0
+var event_owner = null   # the event site that steers this enemy and filters its damage (not for progress: that is event_site)
+var event_steer := false  # EventSite.steer_enemy() decides how this enemy moves (marked, twins, event guards)
+var event_guard := 0      # Burn the Nests: Guarded: 1 a guard, 2 its Captain
+var buff_stacks := 0      # Champion Hunt: Retinue: how many fallen champions have empowered it
 var vault := false      # Vault Elite (GameData.VAULT_*): drops a Trait Chest, despawns when vault_t runs out
 var vault_t := 0.0
 var camp = null         # the enemy camp this guard belongs to (Test Lab), see camps/camp.gd
 var home := Vector2.ZERO  # a guard's patrol spot, relative to its camp
 var guard_t := 0.0        # a guard's pause before it picks its next patrol spot
+var flee_t := 0.0         # > 0: its Warchief fell, so it runs from the hero and vanishes when this runs out
 
 
 ## Hoarder Goblin state (GameData.GOBLIN_*; AI and gem collection live in world.gd).
@@ -170,10 +179,10 @@ func _ready() -> void:
 func take_damage(amount: float, kb: Vector2 = Vector2.ZERO, can_crit: bool = true) -> void:
 	if dead:
 		return
+	if shielded:
+		return  # a shielded twin champion can't be hurt (nor poisoned or burned)
 	var crit := false
 	var src0 = world.dmg_source
-	if src0 != null and is_instance_valid(src0) and src0.has_method("camp_hit_mult"):
-		amount *= src0.camp_hit_mult(self)  # camp traits (Test Lab): 1.0 for weapons without any
 	var crit_bonus := 0.0
 	if src0 != null and is_instance_valid(src0) and src0.has_method("crit_chance_bonus"):
 		crit_bonus = src0.crit_chance_bonus()
@@ -195,6 +204,10 @@ func take_damage(amount: float, kb: Vector2 = Vector2.ZERO, can_crit: bool = tru
 			_emit("shatter", world.dmg_source, amount)
 			world.spawn_effect("ring", position, GameData.CHILL_COLOR, radius * 2.0, 0.25)
 			queue_redraw()
+	if event_owner != null:
+		amount = event_owner.filter_damage(self, amount)  # twin champions: cut off at each swap threshold
+		if amount <= 0.0:
+			return
 	var dealt := minf(amount, maxf(hp, 0.0))
 	world.damage_dealt += dealt
 	hp -= amount
@@ -369,7 +382,7 @@ func is_stunned() -> bool:
 
 ## Contact damage is off while stunned, mid-leap (in the air) or faded out mid-blink.
 func can_touch() -> bool:
-	return stun_t <= 0.0 and frozen_t <= 0.0 and ab_state != "leap" and ab_state != "fade"
+	return flee_t <= 0.0 and stun_t <= 0.0 and frozen_t <= 0.0 and ab_state != "leap" and ab_state != "fade"
 
 
 # --- Abilities ------------------------------------------------------------------------
@@ -968,6 +981,7 @@ func _draw() -> void:
 		CreatureArt.draw_creature(self, shape, r, pal, {"glow": glow, "frost": frost, "type": type_id, "flash": flash > 0.0})
 
 	_draw_status(r)
+	_draw_event_marks(r)
 	# Health bar over the head (above horns and ears) with an outline; champions also wear a crown
 	if elite or champion:
 		var bc: Color = GameData.EVENTS["champions"]["color"] if champion else (GameData.VAULT_COLOR if vault else Color("ffd36b"))
@@ -986,3 +1000,32 @@ func _draw() -> void:
 			draw_rect(Rect2(-7.5, cy + 0.5, 15.0, 6.0), bc.lightened(0.15))
 			draw_rect(Rect2(-7.5, cy + 6.5, 15.0, 4.0), bc.darkened(0.2))
 			draw_rect(Rect2(-1.5, cy + 4.5, 3.0, 4.0), CreatureArt.OUTLINE)
+
+
+## Event overlays: summoning glow, Sacrifice sigil, twin shield, retinue buff aura, event guard pennant.
+func _draw_event_marks(r: float) -> void:
+	var tm := Time.get_ticks_msec() / 1000.0
+	if summon_t > 0.0:
+		var k := 1.0 - summon_t / maxf(summon_len, 0.01)
+		var rc: Color = GameData.EVENTS["ritual"]["color"]
+		draw_arc(Vector2.ZERO, r * (2.2 - 1.2 * k), 0.0, TAU, 28, Color(rc, 0.4 + 0.5 * k), 2.5)
+		draw_circle(Vector2.ZERO, r * (0.5 + 0.9 * k), Color(rc, 0.18))
+	if marked:
+		var rc2: Color = GameData.EVENTS["ritual"]["color"]
+		var pr := r * 1.5 + sin(tm * 5.0) * 2.0
+		draw_arc(Vector2.ZERO, pr, 0.0, TAU, 32, Color(rc2, 0.9), 3.0)
+		for i in 5:  # a little pentagram sigil over its head
+			var a0 := -PI / 2.0 + TAU * i / 5.0 + tm
+			var a1 := -PI / 2.0 + TAU * ((i + 2) % 5) / 5.0 + tm
+			draw_line(Vector2.from_angle(a0) * r * 0.9 + Vector2(0, -r * 2.0), Vector2.from_angle(a1) * r * 0.9 + Vector2(0, -r * 2.0), Color(rc2.lightened(0.2), 0.95), 2.0)
+	if shielded:
+		draw_circle(Vector2.ZERO, r * 1.45, Color(0.5, 0.85, 1.0, 0.2))
+		draw_arc(Vector2.ZERO, r * 1.45, 0.0, TAU, 32, Color(0.7, 0.92, 1.0, 0.9), 3.0)
+	for i in buff_stacks:
+		draw_arc(Vector2.ZERO, r * (1.9 + 0.3 * i), 0.0, TAU, 28, Color(1.0, 0.35, 0.2, 0.75), 2.5)
+	if event_guard > 0:  # an event guard wears an amber ring; its Captain a pennant too
+		draw_arc(Vector2.ZERO, r * 1.2 + 2.0, 0.0, TAU, 32, Color(GameData.EVENTS["nests"]["color"], 0.95), 3.0)
+		if event_guard == 2:
+			var top := -r * 1.5
+			draw_line(Vector2(0, top), Vector2(0, top - 26.0), Color(0.15, 0.1, 0.1), 3.0)
+			draw_colored_polygon(PackedVector2Array([Vector2(0, top - 26.0), Vector2(18, top - 20.0), Vector2(0, top - 14.0)]), Color(GameData.EVENTS["nests"]["color"]))

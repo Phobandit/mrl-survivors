@@ -50,7 +50,7 @@ func _physics_process(delta: float) -> void:
 	spawn_t -= delta
 	if spawn_t > 0.0:
 		return
-	spawn_t = spawn_every
+	spawn_t = spawn_every * event_site.hatch_scale(position)  # (Spread Nests hatch slowly while you are away)
 	if world.player.position.distance_to(position) > 1100.0:
 		return
 	if world.wave_count() >= world.MAX_ENEMIES + 40:

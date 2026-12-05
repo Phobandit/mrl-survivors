@@ -37,7 +37,7 @@ func indicator_color() -> Color:
 	if kind == "event_chest":
 		return GameData.EVENT_TRAIT_COLOR
 	if kind == "camp_chest":
-		return GameData.CAMP_TRAIT_COLOR
+		return GameData.WAR_CHEST_COLOR
 	if kind == "trait_chest":
 		return GameData.TRAIT_CHEST_COLOR
 	if kind == "cache":
@@ -129,7 +129,7 @@ func _draw() -> void:
 			draw_circle(c + Vector2(0, -4), 5.5, ol, false, 1.5)
 			draw_circle(c + Vector2(0, -4), 2.0, Color.WHITE)
 		"camp_chest":  # a raider's war chest: dark wood, iron bands, bronze glow
-			var col: Color = GameData.CAMP_TRAIT_COLOR
+			var col: Color = GameData.WAR_CHEST_COLOR
 			var pulse := 0.5 + 0.5 * sin(t * 4.0)
 			var c := Vector2(0, -4.0 - 3.0 * sin(t * 2.5))
 			var ol := CreatureArt.OUTLINE

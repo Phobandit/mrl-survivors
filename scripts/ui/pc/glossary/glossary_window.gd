@@ -210,7 +210,7 @@ func _weapon_detail(id: String) -> void:
 		row.add_child(UI.label(GameData.describe_step(id, GameData.step_for_level(id, lv)), 14, Color.WHITE))
 		detail.add_child(row)
 	detail.add_child(UI.label("Weapon traits", 20, UI.GOLD))
-	detail.add_child(UI.wrap_label(Loc.t("Traits come in tiers, taken in order: pick one of the three, for the rest of the run. Level-ups never give traits: a cleared Camp leaves a Trait Chest with a Weapon Trait pick."), 13, UI.MUTED))
+	detail.add_child(UI.wrap_label(Loc.t("Traits come in tiers, taken in order: pick one of the three, for the rest of the run. Level-ups never give traits: a cleared Garrison leaves a Trait Chest with a Weapon Trait pick."), 13, UI.MUTED))
 	for tier in GameData.trait_tiers(id):
 		detail.add_child(_trait_fork(id, tier, col))
 		var pk := GameData.tier_package(id, tier)
