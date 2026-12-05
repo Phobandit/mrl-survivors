@@ -1076,13 +1076,10 @@ func _check_workshop() -> void:
 		await get_tree().process_frame
 	var w = main.current
 	var packed_ok: bool = w.consumable_left("reroll") == 3 and w.consumable_left("banish") == 3 and w.consumable_left("echo") == 2
-	# Debug tuning (F12 > Tuning): health by minute, and a type's base HP and spawn weight
-	var hp_base: float = w._hp_mult(30.0)
+	# Debug tuning (F12 > Tuning): a type's base HP and spawn weight; the Health tab holds the health curves
 	main.open_debug_menu()
 	await get_tree().process_frame
-	var tune_ok: bool = main.debug_menu.find_child("Tuning", true, false) != null and w.debug_hp_steps.size() == w.DEBUG_HP_STEPS
-	w.debug_hp_steps[0] = 2.0
-	tune_ok = tune_ok and is_equal_approx(w._hp_mult(30.0), hp_base * 2.0) and is_equal_approx(w._hp_mult(90.0), w._hp_mult(90.0))
+	var tune_ok: bool = main.debug_menu.find_child("Tuning", true, false) != null and main.debug_menu.find_child("Health", true, false) != null
 	var tune_id: String = w.stage["enemies"][0]
 	w.debug_enemy_hp[tune_id] = 500.0
 	var tune_e = w.spawn_enemy(tune_id, w.player.position + Vector2(900, 0), false, 1.0)
@@ -1096,11 +1093,44 @@ func _check_workshop() -> void:
 		if w._pick_type() == tune_id:
 			tune_picks += 1
 	tune_ok = tune_ok and tune_picks == 40
-	w.debug_hp_steps = []
 	w.debug_enemy_hp.clear()
 	w.debug_enemy_weight.clear()
 	main.close_debug_menu()
-	_report("DEBUG TUNING", tune_ok, "tab built, x2 health in minute 0, base HP override, weight 0 for the other types (%d/40 picks)" % tune_picks)
+	_report("DEBUG TUNING", tune_ok, "tabs built, base HP override, weight 0 for the other types (%d/40 picks)" % tune_picks)
+	# Health curves (hp_curve.gd): smooth, hits its points, feeds _hp_mult / mod_hp_mult, and survives a save
+	var HpC = preload("res://scripts/run/hp_curve.gd")
+	var n0: Array = HpC.normal.duplicate()
+	var m0: Array = HpC.modified.duplicate()
+	var curve_ok: bool = is_equal_approx(HpC.value(HpC.normal, 120.0), float(HpC.normal[2])) and is_equal_approx(HpC.value(HpC.normal, 5000.0), float(HpC.normal[10]))
+	var prev := -1.0
+	var steady := true
+	for sec in range(0, 601, 5):  # a rising set of points gives a rising curve with no dips or overshoot
+		var cv: float = HpC.value(HpC.DEFAULT_NORMAL, float(sec))
+		steady = steady and cv >= prev - 0.0001 and cv <= 3.0001
+		prev = cv
+	curve_ok = curve_ok and steady and is_equal_approx(HpC.value(HpC.DEFAULT_NORMAL, 600.0), 3.0)
+	var hp_base: float = w._hp_mult(30.0)
+	HpC.normal = HpC.normal.map(func(x): return float(x) * 2.0)  # (every point, so the smooth curve scales exactly)
+	curve_ok = curve_ok and is_equal_approx(w._hp_mult(30.0), hp_base * 2.0)
+	var elite_hp0: float = w.spawn_enemy(w.stage["enemies"][0], w.player.position + Vector2(0, 7000), true, 1.0).max_hp
+	HpC.modified = HpC.modified.map(func(x): return float(x) * 2.0)
+	var elite2 = w.spawn_enemy(w.stage["enemies"][0], w.player.position + Vector2(0, 7000), true, 1.0)
+	curve_ok = curve_ok and is_equal_approx(elite2.max_hp, elite_hp0 * 2.0)
+	HpC.path_override = "user://hp_curve_test.json"
+	var saved_n: Array = HpC.normal.duplicate()
+	curve_ok = curve_ok and HpC.save()
+	HpC.normal = []
+	HpC.modified = []
+	HpC.reload()
+	var round_trip: bool = HpC.normal.size() == HpC.MINUTES
+	for i in HpC.MINUTES:
+		round_trip = round_trip and absf(float(HpC.normal[i]) - float(saved_n[i])) < 0.011
+	curve_ok = curve_ok and round_trip
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://hp_curve_test.json"))
+	HpC.path_override = ""
+	HpC.normal = n0
+	HpC.modified = m0
+	_report("HEALTH CURVE", curve_ok, "points hit, rising and smooth, feeds _hp_mult and elites, saves and reloads")
 	w.request_level_up()
 	await get_tree().process_frame
 	# Reroll through its R shortcut: the cards change and one Reroll Token is used up for good.

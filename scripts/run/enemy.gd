@@ -128,7 +128,7 @@ func setup(w, id: String, hp_mult: float, is_elite: bool) -> void:
 		ab = GameData.ENEMY_ABILITIES[ability]
 		ab_cd = randf_range(1.0, float(ab.get("cooldown", 3.0)))  # stagger the first use
 	if elite:
-		max_hp *= 14.0
+		max_hp *= 14.0 * world.mod_hp_mult()  # (the modified-enemy curve of F12 > Health)
 		radius *= 1.7
 		damage *= 1.5
 		speed *= 0.9
@@ -158,7 +158,7 @@ func indicator_color() -> Color:
 func make_champion(hp_k: float, dmg_k: float) -> void:
 	champion = true
 	# Even a champion bat must be a real fight: HP counts at least a 30 HP base enemy.
-	max_hp = maxf(max_hp, 30.0 * world._hp_mult()) * hp_k
+	max_hp = maxf(max_hp, 30.0 * world._hp_mult()) * hp_k * world.mod_hp_mult()
 	hp = max_hp
 	radius *= 1.55
 	damage *= dmg_k

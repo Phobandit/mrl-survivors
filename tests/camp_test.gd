@@ -655,7 +655,7 @@ func _rewards() -> void:
 		return
 	var chief = chiefs[0]
 	var strongest: Dictionary = GameData.ENEMIES[w._pick_type(true)]
-	var elite_hp: float = float(strongest["hp"]) * w._hp_mult() * 14.0
+	var elite_hp: float = float(strongest["hp"]) * w._hp_mult() * 14.0 * w.mod_hp_mult()
 	print("WARCHIEF: %s hp %.0f (elite %.0f, boss %.0f), radius %.0f, damage %.1f" % [chief.title_name, chief.max_hp, elite_hp, float(w.boss_def["hp"]), chief.radius, chief.damage])
 	_check(chief.max_hp > elite_hp and chief.max_hp <= float(w.boss_def["hp"]) * GameData.WARCHIEF["hp_cap"] + 1.0, "the Warchief sits between an elite and the boss")
 	_check(chief.position.distance_to(c.position + c.chief_home()) < 20.0, "the Warchief waits in its yard")

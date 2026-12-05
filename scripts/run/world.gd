@@ -6,6 +6,7 @@ extends Node2D
 const PlayerScript = preload("res://scripts/run/player.gd")
 const CreatureArt = preload("res://scripts/run/creature_art.gd")
 const EnemyScript = preload("res://scripts/run/enemy.gd")
+const HpCurve = preload("res://scripts/run/hp_curve.gd")
 const BossScript = preload("res://scripts/run/boss.gd")
 const PropScript = preload("res://scripts/run/prop.gd")
 const PickupScript = preload("res://scripts/run/pickup.gd")
@@ -110,11 +111,9 @@ var event_traits_taken: Array = []  # event trait ids claimed this run
 var consumables_used := {}       # id -> times used this run
 var consumables_brought := {}    # id -> how many this run carries (filled on first look)
 var offer: Array = []            # the level-up cards on screen now
-# Debug tuning (F12 > Tuning; this run only, never saved): an extra enemy-health multiplier per
-# minute of the run (the last one holds from then on), and per enemy type a base HP and a spawn
-# weight that replace the data's. They apply to enemies spawned from then on.
-const DEBUG_HP_STEPS := 11
-var debug_hp_steps: Array = []        # extra health multiplier for minute 0, 1, ... (all 1.0 by default)
+# Debug tuning (F12 > Tuning; this run only, never saved): per enemy type a base HP and a spawn
+# weight that replace the data's. They apply to enemies spawned from then on. (Enemy health over
+# time is the saved curve in F12 > Health, see hp_curve.gd.)
 var debug_enemy_hp := {}              # enemy id -> base HP override
 var debug_enemy_weight := {}          # enemy id -> spawn weight override (0 stops it spawning)
 # Weapon rewards: picks waiting to show, {"kind": "new" (a new
@@ -358,23 +357,17 @@ func _pick_type(strongest: bool = false, at_time: float = -1.0) -> String:
 	return ids[-1]
 
 
-## Enemy health multiplier at this moment. It grows by 100% every "hp_growth" seconds; a stage
-## may add a late surge on top ("hp_surge_start" seconds in, a further 100% every
-## "hp_surge_growth" seconds), so builds that snowball early still meet a wall late in the night.
+## Enemy health multiplier at this moment: the stage's hp_mult times the run's health curve
+## (scripts/run/hp_curve.gd, edited in F12 > Health; it already includes the old 0.7 base scale).
 func _hp_mult(at_time: float = -1.0) -> float:
 	var t := time if at_time < 0.0 else at_time
-	var growth := 1.0 + t / float(stage["hp_growth"])
-	var surge := float(stage.get("hp_surge_growth", 0.0))
-	if surge > 0.0:
-		growth += maxf(0.0, t - float(stage.get("hp_surge_start", 0.0))) / surge
-	return float(stage["hp_mult"]) * growth * GameData.ENEMY_HP_SCALE * debug_hp_factor(t)
+	return float(stage["hp_mult"]) * HpCurve.normal_at(t)
 
 
-## The debug "health by minute" multiplier at run time t (1.0 unless set in F12 > Tuning).
-func debug_hp_factor(t: float) -> float:
-	if debug_hp_steps.is_empty():
-		return 1.0
-	return float(debug_hp_steps[clampi(int(t / 60.0), 0, debug_hp_steps.size() - 1)])
+## The extra health multiplier for modified enemies (elites, champions, Vault Elites, Warchiefs and
+## the boss), on top of `_hp_mult`.
+func mod_hp_mult(at_time: float = -1.0) -> float:
+	return HpCurve.modified_at(time if at_time < 0.0 else at_time)
 
 
 ## Enemy damage multiplier at this moment: the stage's damage_mult, growing by 100% every

@@ -1489,7 +1489,7 @@ var BOSSES := {
 
 # --- Stages ----------------------------------------------------------------------------------
 # Each stage sets its enemies, boss, look and difficulty. Enemy HP at time t is
-# hp_mult x (1 + t / hp_growth). "unlock" = the stage whose boss must be beaten first.
+# hp_mult x the run's health curve (scripts/run/hp_curve.gd). "unlock" = the stage whose boss must be beaten first.
 const STAGE_ORDER := ["meadow", "emberfall", "frostveil"]
 var STAGES := {
 	"meadow": {
@@ -1500,8 +1500,8 @@ var STAGES := {
 		# every 4 minutes, plus a health surge from 4:30, so flat armor and regen from gear pay
 		# off and a fresh save rarely sees 6:00 (about 1 in 4), while a full R set with ~25 toys
 		# clears about two runs in three.
-		"hp_mult": 1.0, "hp_growth": 150.0, "spawn_mult": 1.0, "damage_mult": 0.72,  # spawn_mult was 1.35 (3 Dec 2026: late game too crowded)
-		"damage_growth": 240.0, "hp_surge_start": 330.0, "hp_surge_growth": 70.0,  # was 270 / 35: late enemy HP was far too high (3 Dec 2026)
+		"hp_mult": 1.0, "spawn_mult": 1.0, "damage_mult": 0.72,  # spawn_mult was 1.35 (3 Dec 2026: late game too crowded)
+		"damage_growth": 240.0,
 		"elite_interval": 60.0, "swarm_interval": 45.0,
 		"reward_mult": 1.0, "victory_tokens": {"gold_sigil": 1, "gold_key": 1, "gold_ingot": 1},
 		"ground": Color("17211d"), "grid": Color(1, 1, 1, 0.035), "decor": "meadow", "accent": Color("8fb3d9"),
@@ -1510,7 +1510,7 @@ var STAGES := {
 		"name": "Emberfall Wastes", "number": 2, "unlock": "meadow",
 		"desc": "Scorched ground and falling ash. Tougher, faster foes; the Ember Tyrant rules here.",
 		"boss": "ember_tyrant", "enemies": ["ember_slime", "imp", "ash_knight", "magma_brute", "flame_wraith"],
-		"hp_mult": 1.15, "hp_growth": 140.0, "spawn_mult": 1.1, "damage_mult": 1.1,
+		"hp_mult": 1.15, "spawn_mult": 1.1, "damage_mult": 1.1,
 		"elite_interval": 50.0, "swarm_interval": 40.0,
 		"reward_mult": 1.35, "victory_tokens": {"gold_sigil": 2, "gold_key": 2, "gold_ingot": 1},
 		"ground": Color("1f1513"), "grid": Color(1.0, 0.55, 0.35, 0.04), "decor": "ember", "accent": Color("ff7a3d"),
@@ -1519,7 +1519,7 @@ var STAGES := {
 		"name": "Frostveil Peaks", "number": 3, "unlock": "emberfall",
 		"desc": "Frozen heights in a ceaseless snowfall. Ice and shards Chill your steps; the Rime Sovereign holds the summit.",
 		"boss": "rime_sovereign", "enemies": ["frost_slime", "snow_wisp", "rime_archer", "yeti", "ice_wraith"],
-		"hp_mult": 1.3, "hp_growth": 130.0, "spawn_mult": 1.2, "damage_mult": 1.2,
+		"hp_mult": 1.3, "spawn_mult": 1.2, "damage_mult": 1.2,
 		"elite_interval": 45.0, "swarm_interval": 36.0,
 		"reward_mult": 1.7, "victory_tokens": {"gold_sigil": 3, "gold_key": 3, "gold_ingot": 1},
 		"ground": Color("141c24"), "grid": Color(0.7, 0.9, 1.0, 0.045), "decor": "frost", "accent": Color("8fe3ff"),

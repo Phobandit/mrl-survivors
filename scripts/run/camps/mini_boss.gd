@@ -35,7 +35,7 @@ func setup_warchief(w, stage_id: String) -> void:
 	frost = base.get("frost", false)
 	color = base["color"]
 	var strongest: Dictionary = GameData.ENEMIES[w._pick_type(true)]
-	var hp_total: float = maxf(float(strongest["hp"]) * float(k["hp_k"]), float(k["hp_min"])) * w._hp_mult()
+	var hp_total: float = maxf(float(strongest["hp"]) * float(k["hp_k"]), float(k["hp_min"])) * w._hp_mult() * w.mod_hp_mult()
 	max_hp = minf(hp_total, float(w.boss_def["hp"]) * float(k["hp_cap"]))
 	hp = max_hp
 	damage = float(strongest["damage"]) * w.damage_scale() * float(k["damage_k"])

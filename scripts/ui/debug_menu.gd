@@ -45,6 +45,7 @@ func _ready() -> void:
 	var run_page := _page(tabs, "Run")
 	var weapons_page := _page(tabs, "Weapons")
 	var tuning_page := _page(tabs, "Tuning")
+	var health_page := _page(tabs, "Health")
 	var tutorial_page := _page(tabs, "Tutorial")
 
 	var grid := GridContainer.new()
@@ -195,8 +196,11 @@ func _ready() -> void:
 
 	# Tuning: enemy health by minute, and each map enemy's base HP and spawn weight
 	v = tuning_page
-	if w != null and "debug_hp_steps" in w:
+	if w != null and "debug_enemy_hp" in w:
 		_build_tuning(v, w)
+
+	# Health: the enemy-health curves, saved between runs (hp_curve.gd), so any screen can edit them
+	_build_health(health_page)
 
 	# The consumables used in runs
 	v = items_page
@@ -296,38 +300,8 @@ func _page(tabs: TabContainer, title: String) -> VBoxContainer:
 
 
 ## F12 > Tuning (in a run): the world keeps these (World.debug_*), so they outlast closing the menu
-## and apply to enemies spawned from then on.
+## and apply to enemies spawned from then on. (Enemy health over time is on the Health tab.)
 func _build_tuning(v: VBoxContainer, w) -> void:
-	if w.debug_hp_steps.is_empty():
-		for i in w.DEBUG_HP_STEPS:
-			w.debug_hp_steps.append(1.0)
-	v.add_child(UI.label("Extra enemy health by minute", 18, Color("ff8a3d")))
-	v.add_child(UI.label("Multiplies the stage's normal health scaling for enemies that spawn in that minute of the run (the last box holds from then on). 1 = unchanged.", 12, UI.MUTED))
-	var grid := GridContainer.new()
-	grid.columns = 6
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 4)
-	v.add_child(grid)
-	var step_edits: Array = []
-	for i in w.DEBUG_HP_STEPS:
-		var last: bool = i == w.DEBUG_HP_STEPS - 1
-		var lab := UI.label("%d:00%s" % [i, "+" if last else ""], 14, UI.MUTED)
-		lab.custom_minimum_size.x = 60
-		grid.add_child(lab)
-		var ed := _num_edit(str(w.debug_hp_steps[i]), func(t: String):
-			var val := clampf(float(t), 0.05, 50.0) if t.is_valid_float() else 1.0
-			w.debug_hp_steps[i] = val
-			return str(val))
-		grid.add_child(ed)
-		step_edits.append(ed)
-	var reset := UI.button("Reset all to 1", 13, Color("6b3d3d"))
-	reset.pressed.connect(func():
-		for i in w.DEBUG_HP_STEPS:
-			w.debug_hp_steps[i] = 1.0
-			step_edits[i].text = "1.0")
-	v.add_child(reset)
-
-	v.add_child(HSeparator.new())
 	v.add_child(UI.label("Enemies on this map", 18, Color("ff8a3d")))
 	v.add_child(UI.label("Base health and spawn weight replace the game's numbers (the weight is the share of spawns against the other types; 0 stops that type). Empty = default.", 12, UI.MUTED))
 	var eg := GridContainer.new()
@@ -354,6 +328,36 @@ func _build_tuning(v: VBoxContainer, w) -> void:
 			if ch is LineEdit:
 				ch.text = "")
 	v.add_child(clear)
+
+
+## F12 > Health: the two enemy-health curves as a draggable line graph (hp_curve.gd). Edits apply to
+## enemies spawned from then on and are saved when you let go of a point, so they carry over to the
+## next run and into the build.
+func _build_health(v: VBoxContainer) -> void:
+	var HpCurve = preload("res://scripts/run/hp_curve.gd")
+	HpCurve.ensure_loaded()
+	v.add_child(UI.label("Enemy health over the run", 18, Color("ff8a3d")))
+	v.add_child(UI.wrap_label("Drag a point. Blue: every enemy's health multiplier. Orange: extra on top for elites, champions, Warchiefs and the boss. Applies to enemies spawned from then on; saved when you let go (data/hp_curve.json).", 12, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT))
+	var graph := Control.new()
+	graph.set_script(preload("res://scripts/ui/hp_curve_graph.gd"))
+	v.add_child(graph)
+	var readout := UI.label("Hover a point to read it.", 14, UI.MUTED)
+	v.add_child(readout)
+	graph.hovered.connect(func(t: String): readout.text = t if t != "" else "Hover a point to read it.")
+	var row := UI.hbox(10)
+	v.add_child(row)
+	var rn := UI.button("Reset blue to default", 13, Color("2d4a6b"))
+	rn.pressed.connect(func():
+		HpCurve.reset_normal()
+		HpCurve.save()
+		graph.queue_redraw())
+	row.add_child(rn)
+	var rm := UI.button("Reset orange to default", 13, Color("7a4a1f"))
+	rm.pressed.connect(func():
+		HpCurve.reset_modified()
+		HpCurve.save()
+		graph.queue_redraw())
+	row.add_child(rm)
 
 
 ## A number box that commits on Enter or when it loses focus. `commit` takes the text and returns
