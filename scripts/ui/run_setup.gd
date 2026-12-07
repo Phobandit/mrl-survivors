@@ -9,6 +9,7 @@ extends Control
 ## to the PC desktop.
 
 const UI = preload("res://scripts/ui/ui.gd")
+const CharacterSheet = preload("res://scripts/ui/character_sheet.gd")
 const Starfield = preload("res://scripts/ui/starfield.gd")
 const Portrait = preload("res://scripts/ui/hero_portrait.gd")
 
@@ -189,12 +190,16 @@ func _hero_stage() -> Control:
 	side.custom_minimum_size.x = 210
 	side.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hero_row.add_child(side)
+	Tutorial.tag(side, "consumables_column")
 	var tools_title := UI.label("Consumables", 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	tools_title.tooltip_text = "Used up when you use them; buy more in the Royal Parlor's Consumables tab."
 	side.add_child(tools_title)
 	tools_row = UI.vbox(10)
 	side.add_child(tools_row)
 	_build_tools()
+	if not Meta.consumables_open():  # a new menu item to discover: hidden until the challenge is done (the column keeps its width)
+		tools_title.visible = false
+		tools_row.visible = false
 	roster_row = UI.hbox(8)
 	roster_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_child(roster_row)
@@ -203,7 +208,7 @@ func _hero_stage() -> Control:
 
 
 func _owned_order() -> Array:
-	var ids := GameData.HEROES.keys()
+	var ids := GameData.hero_ids()
 	ids.sort_custom(func(a, b):
 		var oa := Meta.heroes.has(a)
 		var ob := Meta.heroes.has(b)
@@ -512,27 +517,27 @@ func show_details(id: String = "", page: String = "") -> void:
 	head.add_child(_browse_button(">", 1, col))
 	d.add_child(HSeparator.new())
 	if page == "details":
-		var s := Meta.get_hero_stats(id)
-		var stat_row := UI.hbox(26)
-		stat_row.tooltip_text = "Stats include rank, perk, toy and equipment bonuses." if GameData.RELICS_ENABLED else "Stats include rank, perk and equipment bonuses."
-		d.add_child(stat_row)
-		for pair in [["Max HP", "%d" % roundi(s["max_hp"])], ["Move speed", "%d" % roundi(s["speed"])], ["Damage", "%+d%%" % roundi((s["might"] - 1.0) * 100.0)]]:
-			var cell := UI.vbox(0)
-			stat_row.add_child(cell)
-			cell.add_child(UI.label(pair[0], 14, UI.MUTED))
-			cell.add_child(UI.label(pair[1], 22, Color.WHITE))
+		var rank: float = maxi(0, copies - 1) * GameData.HERO_RANK_BONUS
+		var srcs: Array = []
+		if rank > 0.0:
+			srcs.append({"name": "Hero rank", "mods": {"might_pct": rank, "max_hp_pct": rank}})
+		srcs.append({"name": "Hero perk", "mods": h["perk"]})
+		srcs.append({"name": "Equipment", "mods": Meta.get_equipment_mods()})
+		if GameData.RELICS_ENABLED:
+			srcs.append({"name": "Toys", "mods": Meta.get_relic_mods()})
+		var sheet_stats := GameData.derive_stats(h, Meta.get_start_mods(id), rank)
+		var proj: bool = bool(GameData.WEAPONS[h["weapon"]].get("projectile", false))
+		var sheet := CharacterSheet.build(Loc.t("Starting stats"), h, sheet_stats, srcs, proj, col)
+		sheet.custom_minimum_size.x = 510
+		var sheet_scroll := ScrollContainer.new()
+		sheet_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		sheet_scroll.custom_minimum_size = Vector2(560, 360)
+		sheet_scroll.add_child(sheet)
+		d.add_child(sheet_scroll)
 		var w: Dictionary = GameData.WEAPONS[h["weapon"]]
 		d.add_child(UI.wrap_label(Loc.t("Starting weapon:  %s  -  %s") % [w["name"], w["desc"]], 14, Color.WHITE))
 		d.add_child(UI.wrap_label(Loc.t("Perk:  %s") % GameData.describe_mods(h["perk"]), 14, Color("9fe8a0")))
-		if GameData.RELICS_ENABLED:
-			var relic_text := GameData.describe_mods(Meta.get_relic_mods())
-			d.add_child(UI.wrap_label(Loc.t("Toys:  %s") % (relic_text if relic_text != "" else Loc.t("none yet")), 13))
-		var filled := 0
-		for slot in GameData.EQUIP_SLOTS:
-			if not Meta.equipped_item(slot).is_empty():
-				filled += 1
-		var gear_text := GameData.describe_mods(Meta.get_equipment_mods())
-		d.add_child(UI.wrap_label(Loc.t("Equipment (%d / %d slots, shared by every hero; change it in the Equipment app):  %s") % [filled, GameData.EQUIP_SLOTS.size(), gear_text if gear_text != "" else Loc.t("none")], 13))
+		d.add_child(UI.wrap_label(Loc.t("Hover a stat to see where it comes from. Equipment is shared by every hero; change it in the Equipment app."), 12, UI.MUTED))
 	else:
 		d.add_child(UI.label("Records", 20, UI.GOLD))
 		var r := Meta.get_hero_record(id)

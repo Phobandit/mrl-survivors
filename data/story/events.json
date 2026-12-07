@@ -111,6 +111,76 @@
 					"zh_CN": "关掉 Parley，打开皇家会客厅。先看看装备卡池，然后去商店的每日特惠领取身甲！"}}},
 				{"delay": 0.4, "tutorial": "story_done"}
 			]
+		},
+		{
+			"id": "tutorial_daisy_quests",
+			"trigger": "tutorial_daisy_quests",
+			"once": false,
+			"steps": [
+				{"delay": 1.2, "message": {"thread": "dm_daisy", "author": "daisy", "text": {
+					"en": "Hi again, it's Daisy! You've been playing for a while, so I wanted to show you something.",
+					"zh_CN": "又是我，黛西！你已经玩了一阵子了，我想给你看个东西。"}}},
+				{"delay": 2.2, "message": {"thread": "dm_daisy", "author": "daisy", "text": {
+					"en": "There's a Quests app on your desktop. Daily and weekly quests pay crystals and banner currency, and a chest of Gold currency waits at the end of the week!",
+					"zh_CN": "你的桌面上有个任务应用。每日和每周任务会奖励水晶和卡池货币，每周结束时还有一个金色货币宝箱在等你！"}}},
+				{"delay": 0.3, "tutorial": "story_done"}
+			]
+		},
+		{
+			"id": "tutorial_daisy_quests_early",
+			"trigger": "tutorial_daisy_quests_early",
+			"once": false,
+			"steps": [
+				{"delay": 1.2, "message": {"thread": "dm_daisy", "author": "daisy", "text": {
+					"en": "Oh, you found the Quests app already! I was about to tell you about it.",
+					"zh_CN": "哎呀，你已经找到任务应用了！我正想告诉你呢。"}}},
+				{"delay": 2.2, "message": {"thread": "dm_daisy", "author": "daisy", "text": {
+					"en": "It has daily and weekly quests that pay crystals and banner currency, plus a chest of Gold currency for the week. Let me show you around.",
+					"zh_CN": "里面有每日和每周任务，会奖励水晶和卡池货币，每周还有一个金色货币宝箱。我带你看看吧。"}}},
+				{"delay": 0.3, "tutorial": "story_done"}
+			]
+		},
+		{
+			"id": "tutorial_daisy_quests_dm",
+			"trigger": "tutorial_daisy_quests_dm",
+			"once": false,
+			"steps": [
+				{"delay": 1.0, "message": {"thread": "dm_daisy", "author": "daisy", "text": {
+					"en": "Close Parley and open Quests. Quests refresh on their own every day (weekly ones every Monday). Claim finished ones to fill the Activity track and open its chest!",
+					"zh_CN": "关掉 Parley，打开任务。任务每天自动刷新（每周任务在周一刷新）。领取完成的任务来填满活跃度进度条，然后开宝箱吧！"}}},
+				{"delay": 0.3, "tutorial": "story_done"}
+			]
+		},
+		{
+			"id": "tutorial_daisy_cons",
+			"trigger": "tutorial_daisy_cons",
+			"once": false,
+			"steps": [
+				{"delay": 1.2, "message": {"thread": "dm_daisy", "author": "daisy", "text": {
+					"en": "Hey, it's Daisy! You've picked 100 level-up cards, which means you're ready for consumables!",
+					"zh_CN": "嘿，我是黛西！你已经选了 100 张升级卡牌，说明你可以使用消耗品啦！"}}},
+				{"delay": 2.2, "claim_challenge": "c_levelups", "message": {"thread": "dm_daisy", "author": "daisy", "text": {
+					"en": "I unlocked them for you, and I sent a starter pack: 4 Reroll Tokens, 3 Banish Seals and 2 Echo Charms. My treat!",
+					"zh_CN": "我已经帮你解锁了，还送了新手礼包：4 个重掷代币、3 个放逐印章和 2 个回响护符。我请客！"}}},
+				{"delay": 0.3, "tutorial": "story_done"}
+			]
+		},
+		{
+			"id": "tutorial_daisy_cons_dm",
+			"trigger": "tutorial_daisy_cons_dm",
+			"once": false,
+			"steps": [
+				{"delay": 1.0, "message": {"thread": "dm_daisy", "author": "daisy", "text": {
+					"en": "Here's how they work. During a level-up: a Reroll Token deals a fresh set of cards, a Banish Seal crosses out one card for the rest of the run, and an Echo Charm takes the card you pick twice.",
+					"zh_CN": "它们是这样用的。升级时：重掷代币会换一组新卡牌，放逐印章会在本局剩余时间里划掉一张卡牌，回响护符会让你选的卡牌生效两次。"}}},
+				{"delay": 2.4, "message": {"thread": "dm_daisy", "author": "daisy", "text": {
+					"en": "Use Reroll when nothing fits your build, Banish to stop cards you never want from showing up, and Echo on a card you really need. You can bring a few of each into a run!",
+					"zh_CN": "没有合适的卡牌时用重掷，用放逐来阻止你不想要的卡牌出现，遇到你真正需要的卡牌就用回响。每局可以带几个进去！"}}},
+				{"delay": 2.4, "message": {"thread": "dm_daisy", "author": "daisy", "text": {
+					"en": "Open MRL-Survivors and look at the Start Run screen to see them.",
+					"zh_CN": "打开 MRL-Survivors，在开始游戏界面就能看到它们。"}}},
+				{"delay": 0.3, "tutorial": "story_done"}
+			]
 		}
 	]
 }

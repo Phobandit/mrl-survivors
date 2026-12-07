@@ -41,7 +41,7 @@ func setup_boss(w, boss_def: Dictionary) -> void:
 	is_boss = true
 	custom_move = true
 	knock_mult = 0.0
-	max_hp = float(def["hp"]) * w.mod_hp_mult()  # (the modified-enemy curve of F12 > Health)
+	max_hp = float(def["hp"])  # the final objective: its HP is hand-set and does not follow the health curves
 	hp = max_hp
 	speed = def["speed"]
 	damage = def["damage"]

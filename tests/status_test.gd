@@ -157,7 +157,7 @@ func _chill_and_freeze() -> void:
 	e.apply_chill(60.0)
 	_check(e.frozen_t > 0.0 and e.chill == 0.0 and e.freeze_count == 1, "a full meter freezes the enemy")
 	_check(e.move_mult() == 0.0 and not e.can_touch(), "a frozen enemy can't move or touch you")
-	e.status_tick(2.0)
+	e.status_tick(GameData.FREEZE_TIME + 0.5)
 	_check(e.frozen_t <= 0.0, "the freeze wears off")
 	_check(is_equal_approx(e.freeze_need(), 150.0), "the next freeze needs 150")
 	e.apply_chill(100.0)
@@ -175,6 +175,28 @@ func _chill_and_freeze() -> void:
 	f.freeze_reset = 0.05
 	f.status_tick(0.1)
 	_check(f.freeze_count == 0 and is_equal_approx(f.freeze_need(), 100.0), "the freeze count resets after 5 s without one")
+	# Cryo rework (feedback 98): weak enemies need less, big hits add more, a lethal Chill hit freezes first
+	var wk = _enemy(w)
+	wk.max_hp = 12.0
+	wk.hp = 12.0
+	_check(is_equal_approx(wk.freeze_need(), 100.0 * 0.25), "a weak enemy (12 max HP) freezes at a quarter of the meter")
+	wk.max_hp = 30.0
+	_check(is_equal_approx(wk.freeze_need(), 50.0), "30 max HP: half the meter")
+	wk.max_hp = 200.0
+	_check(is_equal_approx(wk.freeze_need(), 100.0), "a sturdy enemy needs the full meter")
+	var big = _enemy(w)
+	big.max_hp = 200.0
+	big.hp = 200.0
+	big.apply_chill(10.0, 5.0)  # 2.5% of its HP: x1.1
+	var small_hit: float = big.chill
+	big.chill = 0.0
+	big.apply_chill(10.0, 100.0)  # half its HP: x3 (capped)
+	_check(small_hit < 11.1 and is_equal_approx(big.chill, 30.0), "a hit worth half the enemy's HP adds triple Chill (%.1f vs %.1f)" % [big.chill, small_hit])
+	var lt = _enemy(w)
+	lt.max_hp = 200.0
+	lt.hp = 20.0
+	lt.apply_chill(6.0, 20.0, true)
+	_check(lt.frozen_t > 0.0 and lt.freeze_count == 1, "a lethal Chill hit freezes the enemy before it dies")
 	var d = _enemy(w)
 	d.apply_chill(80.0)
 	d.status_tick(2.0)

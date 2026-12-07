@@ -102,7 +102,7 @@ func _pool_info(banner_id: String) -> VBoxContainer:
 	var owned: Dictionary = Meta.heroes if pool == "hero" else Meta.relics
 	v.add_child(UI.label(Loc.t("SSR %s") % (Loc.t("heroes") if pool == "hero" else Loc.t("dolls")), 14, GameData.RARITY_COLORS[2]))
 	for id in defs:
-		if int(defs[id]["rarity"]) != 2:
+		if int(defs[id]["rarity"]) != 2 or bool(defs[id].get("disabled", false)):
 			continue
 		var copies := int(owned.get(id, 0))
 		var state := Loc.t("new") if copies == 0 else ("%d/%d" % [copies, GameData.max_copies(pool)])

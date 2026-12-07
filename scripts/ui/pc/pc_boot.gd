@@ -42,6 +42,7 @@ func _ready() -> void:
 	_bar.add_theme_stylebox_override("background", UI.style(Color(1, 1, 1, 0.08), Color(0, 0, 0, 0), 4, 0, 0.0))
 	_bar.add_theme_stylebox_override("fill", UI.style(Color("8f74e8"), Color(0, 0, 0, 0), 4, 0, 0.0))
 	v.add_child(_bar)
+	Sfx.play("boot", 0.0)  # computer start-up sounds (feedback 91)
 
 
 func _process(delta: float) -> void:
@@ -68,6 +69,8 @@ func skip() -> void:
 	if _done:
 		return
 	_done = true
+	if _t < DURATION:
+		Sfx.stop("boot")  # skipped: the sound ends with the screen
 	finished.emit()
 
 

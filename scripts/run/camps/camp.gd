@@ -23,7 +23,7 @@ var def: Dictionary = {}
 var layout: Dictionary = {}
 var look: Dictionary = {}
 var color := Color.WHITE
-var vault_camp := false   # clearing this camp earns the run's Vault Elite for its size (chosen at placement)
+var vault_camp := false   # clearing this camp earns the run's Vault Guardian for its size (chosen at placement)
 var state := "asleep"   # asleep (guards not out yet), idle, alert, returning, cleared
 var t := 0.0
 var live: Node2D

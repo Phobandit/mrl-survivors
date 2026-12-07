@@ -104,8 +104,39 @@ const STEPS := [
 		"hint": "Double-click Equipment to manage your gear."},
 	{"id": "eq_drag", "target": "equip_free_armor", "who": "daisy", "until": "item_equipped", "checkpoint": "eq_app", "drag": true, "drop": "equip_slot:body", "skip_if": "armor_worn",
 		"hint": "Drag your new armor onto the Body Armor slot (or double-click it)."},
-	{"id": "eq_done", "target": "equip_slot:body", "who": "daisy", "ok": true, "checkpoint": "done",
+	{"id": "eq_done", "target": "equip_slot:body", "who": "daisy", "ok": true, "checkpoint": "q_wait",
 		"hint": "Now you're wearing it! Equipment works for every hero, and the Equipment Banners are open now."},
+	# Daisy's Quests part (feedback 88, 100): it starts by itself, either when the player opens the Quests app
+	# or after QUESTS_TUTORIAL_SECONDS of play, whichever comes first (the entry picks which messages arrive).
+	{"id": "q_wait", "side": "quests", "until": ["quests_opened", "quests_time"], "skip_if": "quests_seen", "checkpoint": "q_wait"},
+	{"id": "q_exit", "side": "quests", "target": "exit_program", "who": "daisy", "until": "desktop_shown", "checkpoint": "q_daisy", "skip_if": "on_desktop",
+		"hint": "Daisy messaged you on the PC. Go back to the desktop."},
+	{"id": "q_daisy", "side": "quests", "story": "tutorial_daisy_quests", "story_alt": {"quests_opened": "tutorial_daisy_quests_early"}, "until": "story_done", "block": true, "checkpoint": "q_daisy"},
+	{"id": "q_toast", "side": "quests", "target": "toast:dm_daisy", "who": "daisy", "until": "dm_opened:dm_daisy", "checkpoint": "q_daisy",
+		"hint": "Daisy sent you a message. Click the notification to read it."},
+	{"id": "q_read", "side": "quests", "story": "tutorial_daisy_quests_dm", "target": "parley_messages", "who": "daisy", "ok": true, "wait_story": true,
+		"checkpoint": "q_app", "hint": "Read Daisy's messages, then press Got it."},
+	{"id": "q_close", "side": "quests", "target": "window_close", "who": "daisy", "until": "window_closed", "checkpoint": "q_app",
+		"hint": "Now close Parley."},
+	{"id": "q_app", "side": "quests", "target": "app:quests", "who": "daisy", "until": "quests_opened", "skip_if": "quests_window", "checkpoint": "q_app",
+		"hint": "Double-click Quests to open the quest board."},
+	{"id": "q_info", "side": "quests", "target": "quests_track", "who": "daisy", "ok": true, "checkpoint": "c_wait",
+		"hint": "Daily and weekly quests pay crystals, and every quest you claim fills this Activity track. Fill it for a chest of Gold banner currency. The Challenges tab holds one-time goals."},
+	# Daisy's consumables part: it starts when the "Pick 100 level-up cards" challenge unlocks them.
+	{"id": "c_wait", "side": "cons", "until": "consumables_unlocked", "skip_if": "consumables_unlocked", "checkpoint": "c_wait"},
+	{"id": "c_exit", "side": "cons", "target": "exit_program", "who": "daisy", "until": "desktop_shown", "checkpoint": "c_daisy", "skip_if": "on_desktop",
+		"hint": "Daisy messaged you on the PC. Go back to the desktop."},
+	{"id": "c_daisy", "side": "cons", "story": "tutorial_daisy_cons", "until": "story_done", "block": true, "checkpoint": "c_daisy"},
+	{"id": "c_toast", "side": "cons", "target": "toast:dm_daisy", "who": "daisy", "until": "dm_opened:dm_daisy", "checkpoint": "c_daisy",
+		"hint": "Daisy sent you a message. Click the notification to read it."},
+	{"id": "c_read", "side": "cons", "story": "tutorial_daisy_cons_dm", "target": "parley_messages", "who": "daisy", "ok": true, "wait_story": true,
+		"checkpoint": "c_survivors", "hint": "Read Daisy's messages, then press Got it."},
+	{"id": "c_close", "side": "cons", "target": "window_close", "who": "daisy", "until": "window_closed", "checkpoint": "c_survivors",
+		"hint": "Now close Parley."},
+	{"id": "c_survivors", "side": "cons", "target": "app:survivors", "who": "daisy", "until": "run_setup_shown", "checkpoint": "c_survivors",
+		"hint": "Double-click MRL-Survivors to see your new consumables."},
+	{"id": "c_column", "side": "cons", "target": "consumables_column", "who": "daisy", "ok": true, "checkpoint": "done",
+		"hint": "Here they are! The Consumables column shows how many you will bring into a run. Buy more in the Royal Parlor's Consumables tab."},
 ]
 
 ## The tutorial's parts, for the Esc prompt: each runs from its "first" step to the next part's.
@@ -115,11 +146,14 @@ const PARTS := [
 	{"first": "yukiko", "text": "Skip Yukiko's tutorial about the PC and your first run?", "gifts": []},
 	{"first": "abby", "text": "Skip Abby's tutorial about The Royal Parlor? You still get her 1000 crystals.", "gifts": ["tutorial_abby"]},
 	{"first": "eq_wait", "text": "Skip Daisy's tutorial about equipment? You still get her free Body Armor.", "gifts": [], "armor": true},
+	{"first": "q_wait", "text": "Skip Daisy's tutorial about the Quests app?", "gifts": []},
+	{"first": "c_wait", "text": "Skip Daisy's tutorial about consumables? You still get her starter pack.", "gifts": ["tutorial_daisy_cons"]},
 ]
 
 signal step_changed(id: String)  # "" when the tutorial is over
 
 var index := -1           # current step in STEPS, -1 when the tutorial isn't running
+var _entry := ""          # the "until" event that ended the last waiting step (picks a story_alt)
 var _story_started := ""  # the step whose story already played this session
 var _story_finished := ""  # the step whose story has finished (wait_story steps)
 var _target: Control = null
@@ -159,7 +193,10 @@ func _resume() -> void:
 	if Meta.tutorials_off and not Meta.no_tutorial and _find(Meta.tutorial) >= 0 and SaveSlots.active_slot >= 0:
 		# This user turned tutorials off: the rest never shows (and still gives what it would
 		# have given).
-		for i in range(part_index_of(_find(Meta.tutorial)), PARTS.size()):
+		var from := _find(Meta.tutorial)
+		if Meta.tutorial_return != "":
+			from = mini(from, _find(Meta.tutorial_return))
+		for i in range(part_index_of(from), PARTS.size()):
 			_pay_part(i)
 		index = 0
 		_finish(true)
@@ -173,6 +210,7 @@ func _resume() -> void:
 			return
 	_start_story()  # already on the desktop (a save reset from Settings)
 	_refresh_view()
+	_interrupt("")
 
 
 ## Picks up the logged-in user's own progress (save_slot_manager.gd log_in).
@@ -251,10 +289,19 @@ func skip_part(all_off: bool = false) -> void:
 	var last := PARTS.size() - 1 if all_off else p
 	for i in range(p, last + 1):
 		_pay_part(i)
+	var side := String(STEPS[index].get("side", ""))
+	if not all_off and side != "" and Meta.tutorial_return != "":  # a side part that interrupted another: back to it
+		_side_finished(side)
+		return
+	if side != "" and not side in Meta.side_done:
+		Meta.side_done.append(side)
 	if all_off or p >= PARTS.size() - 1:
 		_finish(true)
 		return
 	index = _find(PARTS[p + 1]["first"])
+	_enter_step()  # (a part already played as a side part is passed over)
+	if index < 0:
+		return
 	if p + 1 == part_of("eq_wait"):
 		SaveSlots.set_flag("event:tutorial_done")  # Abby was skipped: no "cute haul" message
 	Meta.tutorial = String(STEPS[index]["checkpoint"])
@@ -300,7 +347,12 @@ static func tag(c: Control, id: String) -> void:
 
 ## Screens report what happened; the step waiting for it is finished.
 func notify(event: String) -> void:
+	if event == "quests_opened" and not Meta.quests_seen:
+		Meta.quests_seen = true  # remembered: if Daisy's Quests part is still ahead, it starts as soon as it is reached
+		Meta.save_game()
 	if not is_active():
+		return
+	if _interrupt(event):
 		return
 	if event == "desktop_shown":
 		_start_story()
@@ -309,12 +361,19 @@ func notify(event: String) -> void:
 		_bubble_ok.disabled = false
 		if _bubble.visible:
 			_bubble_ok.grab_focus()
-	if String(STEPS[index].get("until", "")) == event:
+	var until = STEPS[index].get("until", "")
+	if (until is Array and event in until) or (until is String and until == event):
+		if until is Array:
+			_entry = event  # which way the step was reached picks its messages (story_alt)
 		_advance()
 
 
 func _advance() -> void:
+	var side := String(STEPS[index].get("side", ""))
 	index += 1
+	if side != "" and (index >= STEPS.size() or String(STEPS[index].get("side", "")) != side):
+		if _side_finished(side):
+			return
 	if index >= STEPS.size():
 		_finish()
 		return
@@ -326,6 +385,69 @@ func _advance() -> void:
 	_start_story()
 	_refresh_view()
 	step_changed.emit(step_id())
+	_interrupt("")
+
+
+## The Quests and consumables parts are side parts: they start whenever their trigger happens, even
+## while an earlier part is waiting (eq_wait / q_wait / c_wait), and then go back to where they were.
+const SIDE_STARTS := {"quests": "q_exit", "cons": "c_exit"}
+const SIDE_TRIGGERS := {"quests": ["quests_opened", "quests_time"], "cons": ["consumables_unlocked"]}
+const WAIT_STEPS := ["eq_wait", "q_wait", "c_wait"]
+
+
+## True if `event` (or a trigger already waiting) starts a side part from a waiting step.
+func _interrupt(event: String) -> bool:
+	if Meta.tutorial_return != "" or not step_id() in WAIT_STEPS:
+		return false
+	for side in SIDE_STARTS:
+		if side in Meta.side_done or STEPS[index].get("side", "") == side:
+			continue  # (its own waiting step reacts to the event by itself)
+		var hit: bool = event in SIDE_TRIGGERS[side]
+		if event == "" and side == "quests":
+			hit = Meta.quests_seen or Meta.play_seconds >= GameData.QUESTS_TUTORIAL_SECONDS
+		if event == "" and side == "cons":
+			hit = Meta.consumables_unlocked
+		if not hit:
+			continue
+		Meta.tutorial_return = step_id()
+		_entry = event if event != "" else ("quests_opened" if Meta.quests_seen else "quests_time")
+		index = _find(SIDE_STARTS[side])
+		_enter_step()
+		if index < 0:
+			return true
+		Meta.tutorial = String(STEPS[index]["checkpoint"])
+		Meta.save_game()
+		_story_started = ""
+		_story_finished = ""
+		_target = null
+		_start_story()
+		_refresh_view()
+		step_changed.emit(step_id())
+		return true
+	return false
+
+
+## A side part ended (played or skipped): remember it, and go back to the step it interrupted.
+func _side_finished(side: String) -> bool:
+	if not side in Meta.side_done:
+		Meta.side_done.append(side)
+	if Meta.tutorial_return == "":
+		return false
+	var back := _find(Meta.tutorial_return)
+	Meta.tutorial_return = ""
+	index = back
+	_story_started = ""
+	_story_finished = ""
+	_target = null
+	_enter_step()
+	if index >= 0:
+		Meta.tutorial = String(STEPS[index]["checkpoint"])
+		Meta.save_game()
+		_start_story()
+		_refresh_view()
+		step_changed.emit(step_id())
+		_interrupt("")  # (another side part may be waiting too)
+	return true
 
 
 ## Passes over steps whose skip_if holds, then applies the step's side effects (unlock_equipment).
@@ -343,12 +465,27 @@ func _enter_step() -> void:
 
 
 func _skippable(step: Dictionary) -> bool:
+	if String(step.get("side", "")) in Meta.side_done:
+		return true  # this side part (Quests, consumables) was already played or skipped
 	match String(step.get("skip_if", "")):
 		"deal_claimed":  # (or it can't be claimed: a full inventory must not strand the player)
 			return Meta.free_armor_claimed() or Meta.inventory_full()
 		"armor_worn":  # worn already, or gone (salvaged)
 			var uid := Meta.free_armor_uid()
 			return uid <= 0 or Meta.is_equipped(uid)
+		"on_desktop":  # already on the PC desktop: nothing to go back to
+			return _desktop() != null
+		"consumables_unlocked":
+			return Meta.consumables_unlocked
+		"quests_window":  # the Quests window is already open (opened early): nothing to open
+			var d := _desktop()
+			return d != null and d.window != null and String(d.window.get_script().resource_path).ends_with("quests_window.gd")
+		"quests_seen":  # the Quests app was opened (or the play time passed) before this part: no waiting
+			if Meta.quests_seen:
+				_entry = "quests_opened"
+			elif Meta.play_seconds >= GameData.QUESTS_TUTORIAL_SECONDS:
+				_entry = "quests_time"
+			return Meta.quests_seen or Meta.play_seconds >= GameData.QUESTS_TUTORIAL_SECONDS
 	return false
 
 
@@ -356,6 +493,7 @@ func _skippable(step: Dictionary) -> bool:
 ## (eq_wait's story), so nothing is sent here.
 func _finish(_skipped: bool = false) -> void:
 	index = -1
+	Meta.tutorial_return = ""
 	Meta.tutorial = "done"
 	Meta.save_game()
 	_target = null
@@ -376,6 +514,9 @@ func _start_story() -> void:
 	if not is_active() or _story_started == step_id():
 		return
 	var story := String(STEPS[index].get("story", ""))
+	var alt: Dictionary = STEPS[index].get("story_alt", {})
+	if alt.has(_entry):
+		story = String(alt[_entry])
 	if story == "" or _desktop() == null:
 		return
 	_story_started = step_id()
@@ -390,11 +531,20 @@ func _desktop() -> Node:
 
 func _process(delta: float) -> void:
 	_time += delta
+	if SaveSlots.active_slot >= 0 and not Meta.no_tutorial:  # play time with a user logged in (Daisy's Quests part)
+		Meta.play_seconds += delta
+		if is_active() and step_id() in WAIT_STEPS and not "quests" in Meta.side_done and Meta.play_seconds >= GameData.QUESTS_TUTORIAL_SECONDS:
+			notify("quests_time")
 	if not is_active():
 		if _overlay.visible:
 			_refresh_view()
 		return
 	var step: Dictionary = STEPS[index]
+	if step.get("until", "") == "quests_opened" and step_id() == "q_app" and _skippable({"skip_if": "quests_window"}):
+		notify("quests_opened")  # the window is already open (it opened before this step): nothing more to open
+		if not is_active():
+			return
+		step = STEPS[index]
 	_target = _find_target(String(step.get("target", "")))
 	if _target == null and String(step.get("target", "")).begins_with("toast:"):
 		var d := _desktop()
@@ -632,6 +782,10 @@ func lets_click(event: InputEventMouseButton) -> bool:
 
 
 func _input(event: InputEvent) -> void:
+	# The F5 feedback box and the debug panel come first: the Esc prompt used to swallow every key
+	# typed into the box while it was up (feedback 92)
+	if get_tree().get_first_node_in_group("dev_overlay") != null or get_tree().get_first_node_in_group("debug_menu") != null:
+		return
 	if is_asking():
 		# The prompt is modal: Esc again means Keep going; menu keys move between its controls
 		# and press them; every other key is swallowed. Mouse clicks reach it (the dim behind it

@@ -243,6 +243,14 @@ func _ready() -> void:
 	ht.tooltip_text = "Unlocks every hero trait on this save, whatever its challenge says (they normally unlock from Quests > Challenges)."
 	ht.pressed.connect(Meta.unlock_all_hero_traits)
 	v.add_child(ht)
+	var hn := UI.button("", 15, Color("5a3d8a"))
+	hn.tooltip_text = "Runs start as on a fresh character: only the hero traits that need no challenge are active. Your unlocks are kept; this resets when the game closes."
+	var hn_text := func(): hn.text = "Challenge hero traits in runs: OFF" if Meta.debug_no_hero_traits else "Challenge hero traits in runs: on"
+	hn_text.call()
+	hn.pressed.connect(func():
+		Meta.debug_no_hero_traits = not Meta.debug_no_hero_traits
+		hn_text.call())
+	v.add_child(hn)
 
 	v = tutorial_page
 	var row := UI.hbox(12)
@@ -302,14 +310,50 @@ func _page(tabs: TabContainer, title: String) -> VBoxContainer:
 ## F12 > Tuning (in a run): the world keeps these (World.debug_*), so they outlast closing the menu
 ## and apply to enemies spawned from then on. (Enemy health over time is on the Health tab.)
 func _build_tuning(v: VBoxContainer, w) -> void:
+	var packs: bool = w.pack_mode()
+	v.add_child(UI.label("Spawning", 18, Color("ff8a3d")))
+	var sp_note := UI.wrap_label(("Enemies arrive in packs here. Rate multiplies how many packs spawn each second. Map density multiplies every pack's size (the stage's own density times this: 1.5 turns a pack of 6 into 9). Spread is how far round its spot a pack lands. Each type's own pack size range is in the table below." if packs else "Rate multiplies how many enemies spawn each second (this mode has no packs).") + " Applies from now on, this run only.", 12, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT)
+	sp_note.custom_minimum_size.x = 900
+	v.add_child(sp_note)
+	var sp := UI.hbox(10)
+	v.add_child(sp)
+	sp.add_child(UI.label("Packs per second x" if packs else "Spawn rate x", 14, UI.MUTED))
+	var rate := _num_edit(str(w.debug_rate_mult), func(t: String):
+		w.debug_rate_mult = clampf(float(t), 0.0, 10.0) if t.is_valid_float() else 1.0
+		return str(w.debug_rate_mult))
+	sp.add_child(rate)
+	var dens: LineEdit = null
+	var spr: LineEdit = null
+	if packs:
+		sp.add_child(UI.label("Map density x", 14, UI.MUTED))
+		dens = _num_edit(str(w.debug_density), func(t: String):
+			w.debug_density = clampf(float(t), 0.1, 10.0) if t.is_valid_float() else 1.0
+			return str(w.debug_density))
+		sp.add_child(dens)
+		sp.add_child(UI.label("Spread (px)", 14, UI.MUTED))
+		spr = _num_edit(str(w.debug_pack_spread), func(t: String):
+			w.debug_pack_spread = clampf(float(t), 0.0, 400.0) if t.is_valid_float() else GameData.PACK_SPREAD
+			return str(w.debug_pack_spread))
+		sp.add_child(spr)
+	var sp_reset := UI.button("Reset", 13, Color("6b3d3d"))
+	sp_reset.pressed.connect(func():
+		w.debug_rate_mult = 1.0
+		w.debug_density = 1.0
+		w.debug_pack_spread = GameData.PACK_SPREAD
+		rate.text = "1.0"
+		if dens != null:
+			dens.text = "1.0"
+			spr.text = str(GameData.PACK_SPREAD))
+	sp.add_child(sp_reset)
+	v.add_child(HSeparator.new())
 	v.add_child(UI.label("Enemies on this map", 18, Color("ff8a3d")))
 	v.add_child(UI.label("Base health and spawn weight replace the game's numbers (the weight is the share of spawns against the other types; 0 stops that type). Empty = default.", 12, UI.MUTED))
 	var eg := GridContainer.new()
-	eg.columns = 5
+	eg.columns = 6 if packs else 5
 	eg.add_theme_constant_override("h_separation", 12)
 	eg.add_theme_constant_override("v_separation", 4)
 	v.add_child(eg)
-	for h in ["Enemy", "Base HP", "Spawn weight", "From", "Default HP / weight"]:
+	for h in ["Enemy", "Base HP", "Spawn weight"] + (["Pack size"] if packs else []) + ["From", "Default HP / weight"]:
 		eg.add_child(UI.label(h, 12, UI.MUTED))
 	for id in w.stage["enemies"]:
 		var d: Dictionary = GameData.ENEMIES[id]
@@ -318,12 +362,15 @@ func _build_tuning(v: VBoxContainer, w) -> void:
 		eg.add_child(nm)
 		eg.add_child(_override_edit(w.debug_enemy_hp, id, float(d["hp"])))
 		eg.add_child(_override_edit(w.debug_enemy_weight, id, float(d["weight"])))
+		if packs:
+			eg.add_child(_pack_edit(w.debug_enemy_pack, id, GameData.ENEMY_PACKS.get(id, [1, 1])))
 		eg.add_child(UI.label("%d:%02d" % [int(d["from"]) / 60, int(d["from"]) % 60], 13, UI.MUTED))
 		eg.add_child(UI.label("%s / %s" % [d["hp"], d["weight"]], 13, UI.MUTED))
 	var clear := UI.button("Reset enemy overrides", 13, Color("6b3d3d"))
 	clear.pressed.connect(func():
 		w.debug_enemy_hp.clear()
 		w.debug_enemy_weight.clear()
+		w.debug_enemy_pack.clear()
 		for ch in eg.get_children():
 			if ch is LineEdit:
 				ch.text = "")
@@ -337,7 +384,7 @@ func _build_health(v: VBoxContainer) -> void:
 	var HpCurve = preload("res://scripts/run/hp_curve.gd")
 	HpCurve.ensure_loaded()
 	v.add_child(UI.label("Enemy health over the run", 18, Color("ff8a3d")))
-	v.add_child(UI.wrap_label("Drag a point. Blue: every enemy's health multiplier. Orange: extra on top for elites, champions, Warchiefs and the boss. Applies to enemies spawned from then on; saved when you let go (data/hp_curve.json).", 12, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT))
+	v.add_child(UI.wrap_label("Drag a point. Blue: every enemy's health multiplier. Orange: extra on top for elites, champions and Warchiefs (not the boss). Applies to enemies spawned from then on; saved when you let go (data/hp_curve.json).", 12, UI.MUTED, HORIZONTAL_ALIGNMENT_LEFT))
 	var graph := Control.new()
 	graph.set_script(preload("res://scripts/ui/hp_curve_graph.gd"))
 	v.add_child(graph)
@@ -371,6 +418,23 @@ func _num_edit(text: String, commit: Callable) -> LineEdit:
 		ed.text = commit.call(ed.text)
 	ed.text_submitted.connect(done)
 	ed.focus_exited.connect(done)
+	return ed
+
+
+## A box for one enemy type's pack size override: "6" or "6-10" (empty = the game's `default` range).
+func _pack_edit(store: Dictionary, id: String, default: Array) -> LineEdit:
+	var show := func(a: Array) -> String:
+		return str(a[0]) if int(a[0]) == int(a[1]) else "%d-%d" % [a[0], a[1]]
+	var ed := _num_edit("" if not store.has(id) else show.call(store[id]), func(t: String):
+		var parts := t.strip_edges().split("-")
+		var lo := parts[0].strip_edges()
+		var hi := parts[parts.size() - 1].strip_edges()
+		if lo.is_valid_int() and hi.is_valid_int() and int(lo) >= 1 and int(hi) >= int(lo) and [int(lo), int(hi)] != [int(default[0]), int(default[1])]:
+			store[id] = [int(lo), int(hi)]
+			return show.call(store[id])
+		store.erase(id)
+		return "")
+	ed.placeholder_text = show.call(default)
 	return ed
 
 

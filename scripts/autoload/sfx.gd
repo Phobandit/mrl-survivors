@@ -46,6 +46,13 @@ func play(sound: String, pitch_var: float = -1.0, vol_mult: float = 1.0) -> void
 	p.play()
 
 
+## Cuts a long sound short (e.g. the boot sound when the boot screen is skipped).
+func stop(sound: String) -> void:
+	for p in players:
+		if p.playing and p.stream == streams.get(sound):
+			p.stop()
+
+
 func _free_player() -> AudioStreamPlayer:
 	for p in players:
 		if not p.playing:
@@ -75,6 +82,16 @@ func _build_all() -> void:
 	_add("click", mix([tone(900, 500, 0.06, "square", 0.5, 0.001, 3.0), noise(0.025, 0.3, 4.0, 0.5)]), 0.35, 0.03, 0.03)
 	_add("summon", mix([tone(260, 1300, 0.7, "tri", 0.6, 0.05, 0.6), _arp([1047, 1319, 1568, 2093], 0.08, 0.25, "sine", 0.3), noise(0.7, 0.12, 1.0, 0.08, 0.3)]), 0.5)
 	_add("message", _arp([988, 1319], 0.08, 0.3, "sine", 0.5), 0.35, 0.3)  # PC chat notification
+	# PC boot (pc_boot.gd, about 2.4 s): power-on thump, a POST beep, fan spin-up, drive clicks, a startup chime
+	_add("boot", mix([
+		tone(80, 45, 0.3, "sine", 0.7, 0.003, 1.5),
+		_delay(tone(1000, 1000, 0.12, "square", 0.22, 0.002, 0.5), 0.3),
+		_delay(noise(1.9, 0.16, 0.6, 0.12, 0.6), 0.2),
+		_delay(tone(70, 130, 1.6, "tri", 0.12, 0.5, 0.8), 0.25),
+		_delay(noise(0.012, 0.45, 2.0, 0.6), 0.75), _delay(noise(0.012, 0.4, 2.0, 0.6), 0.86),
+		_delay(noise(0.012, 0.45, 2.0, 0.6), 1.0), _delay(noise(0.012, 0.35, 2.0, 0.6), 1.07),
+		_delay(noise(0.012, 0.45, 2.0, 0.6), 1.3), _delay(noise(0.012, 0.4, 2.0, 0.6), 1.38),
+		_delay(_arp([392, 523, 659, 784], 0.1, 0.45, "tri", 0.35), 1.55)]), 0.5)
 	_add("reveal_r", tone(700, 700, 0.12, "sine", 0.6, 0.002, 2.0), 0.3, 0.05, 0.04)
 	_add("reveal_sr", _arp([880, 1320], 0.07, 0.2, "sine", 0.6), 0.4, 0.05)
 	_add("reveal_ssr", mix([_arp([523, 659, 784, 1047, 1319], 0.07, 0.6, "tri", 0.55), noise(0.8, 0.15, 2.0, 0.9, 0.0)]), 0.6)

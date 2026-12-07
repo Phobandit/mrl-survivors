@@ -57,6 +57,7 @@ func _run() -> void:
 	await _rewards()
 	await _packages()
 	await _debug()
+	await _payday()
 	print("LAB TEST RESULT: ", "PASS" if failures.is_empty() else "FAIL (%d)" % failures.size())
 	for f in failures:
 		print("  - ", f)
@@ -248,10 +249,10 @@ func _rewards() -> void:
 	_check(w.hud.mode == "reward" and w.weapon_reward_queue.is_empty(), "an Event Chest shows its event trait and queues no weapon level")
 	await _take(w)
 	_check(not w.weapon_reward_open and not get_tree().paused, "...and play resumes")
-	# A Vault Elite's chest: a pick of three event traits (titled VAULT ELITE), no weapon level
+	# A Vault Guardian's chest: a pick of three event traits (titled VAULT GUARDIAN), no weapon level
 	w.spawn_pickup("trait_chest", w.player.position + Vector2(4, 0), 1, "vault")
 	await _frames(3)
-	_check(w.hud.mode == "reward" and w.pending_rewards.size() == 1 and String(w.pending_rewards[0].get("title", "")) == "VAULT ELITE" and w.pending_rewards[0]["options"].size() >= 1, "a Vault Elite's chest is an event trait pick")
+	_check(w.hud.mode == "reward" and w.pending_rewards.size() == 1 and String(w.pending_rewards[0].get("title", "")) == "VAULT GUARDIAN" and w.pending_rewards[0]["options"].size() >= 1, "a Vault Guardian's chest is an event trait pick")
 	_check(w.pending_rewards[0]["options"].size() <= GameData.CHEST_CHOICES and w.weapon_reward_queue.is_empty(), "...up to %d cards, and no weapon level" % GameData.CHEST_CHOICES)
 	await _take(w)
 	_check(not w.weapon_reward_open and w.weapon_reward_queue.is_empty() and not get_tree().paused, "...and play resumes")
@@ -343,3 +344,96 @@ func _debug() -> void:
 		x.set_level(x.max_level())
 	_check(w.player.weapons.values().all(func(x): return x.level == 5), "debug: max all weapons")
 	w.running = false
+
+
+## Rizzi's Payday (Test Lab only): shotgun kills fill the coin meter, at 50 the streak doubles shotgun damage for 6 s while the coins run out.
+func _payday() -> void:
+	var w = await _start("test", "rizzi")
+	var p = w.player
+	var sg = p.weapons.values()[0]
+	_check("rz_payday" in p.hero_traits, "Rizzi starts with Payday")
+	var base: float = sg.dmg()
+	var foe = w.spawn_enemy("slime", p.position + Vector2(900, 0), false)
+	for i in GameData.PAYDAY_COINS - 1:
+		sg._on_kill(foe, 1.0)
+	_check(p.payday_coins == GameData.PAYDAY_COINS - 1 and p.payday_t <= 0.0, "49 kills: the meter is nearly full, no streak yet")
+	sg._on_kill(foe, 1.0)
+	_check(p.payday_t > 5.9 and is_equal_approx(sg.dmg(), base * GameData.PAYDAY_DAMAGE), "the 50th kill starts the streak and doubles shotgun damage")
+	sg._on_kill(foe, 1.0)
+	_check(p.payday_coins == GameData.PAYDAY_COINS, "kills during the streak add no coins")
+	sg._tick(3.0)
+	_check(p.payday_coins > 20 and p.payday_coins < 30, "the coins run out over the streak")
+	sg._tick(3.5)
+	_check(p.payday_t <= 0.0 and p.payday_coins == 0 and is_equal_approx(sg.dmg(), base), "the streak ends: meter empty, damage back to normal")
+	# Cut and Run (dodge trait, unlocked by its challenge)
+	Meta.unlock_all_hero_traits()
+	var w3 = await _start("test", "rizzi")
+	var p3 = w3.player
+	var sg3 = p3.weapons.values()[0]
+	_check("rz_cutrun" in p3.hero_traits, "Cut and Run is in the trait list once unlocked")
+	var hit_before := 10.0
+	sg3.on_dodge(Vector2.RIGHT)
+	_check(p3.cutrun_t > 2.9 and p3.payday_t <= 0.0, "a dodge outside Payday gives the armor buff")
+	_check(is_equal_approx(p3.stats["armor"] + GameData.CUTRUN_ARMOR, float(p3.stats["armor"]) + 2.0), "buff constants are wired")
+	p3.payday_t = 7.0
+	sg3.on_dodge(Vector2.RIGHT)
+	_check(is_equal_approx(p3.payday_t, 8.5), "a dodge during Payday adds 1.5 s")
+	sg3.on_dodge(Vector2.RIGHT)
+	sg3.on_dodge(Vector2.RIGHT)
+	_check(is_equal_approx(p3.payday_t, GameData.PAYDAY_MAX_TIME), "the streak caps at 9 s")
+	p3.cutrun_t = 0.0
+	p3.hp = p3.max_hp
+	p3.take_damage(10.0)
+	var plain: float = p3.max_hp - p3.hp
+	p3.invuln = 0.0
+	p3.hp = p3.max_hp
+	p3.cutrun_t = 3.0
+	p3.take_damage(10.0)
+	_check(p3.max_hp - p3.hp < plain, "armor and damage reduction cut the damage taken")
+	# Hazard Pay (trigger trait): a hit gives Attack Speed per point of Armor
+	p3.invuln = 0.0
+	p3.cutrun_t = 0.0
+	p3.hazard_t = 0.0  # the earlier armor test's hit already started one
+	p3.hazard_bonus = 0.0
+	p3._recalc()
+	var iv_before: float = p3.stats["interval"]
+	var armor_now: float = p3.stats["armor"]
+	p3.take_damage(5.0)
+	var foe3 = w3.spawn_enemy("slime", p3.position + Vector2(900, 0), false)
+	_check("rz_hazard" in p3.hero_traits and p3.hazard_t > 3.9, "a hit starts Hazard Pay")
+	_check(is_equal_approx(p3.hazard_bonus, GameData.HAZARD_ATTACK_PER_ARMOR * armor_now) and p3.stats["interval"] < iv_before, "it gives 8% Attack Speed per Armor and shortens the interval")
+	p3.invuln = 0.0
+	p3.cutrun_t = 3.0
+	p3.take_damage(5.0)
+	_check(is_equal_approx(p3.hazard_bonus, GameData.HAZARD_ATTACK_PER_ARMOR * (armor_now + GameData.CUTRUN_ARMOR)), "Cut and Run's armor counts towards it")
+	p3.hazard_t = 0.01
+	p3._physics_process(0.1)
+	_check(p3.hazard_t <= 0.0 and is_equal_approx(p3.stats["interval"], iv_before), "it ends and the attack speed goes back")
+	# The Boss's Cut (capstone): armor strengthens the streak and adds extra coins outside it
+	_check("rz_boss" in p3.hero_traits, "The Boss's Cut is in the trait list once unlocked")
+	p3.payday_t = 0.0
+	p3.payday_coins = 0
+	p3.cutrun_t = 0.0
+	p3.stats["armor"] = 10.0
+	sg3._on_kill(foe3, 1.0)
+	_check(p3.payday_coins == 3, "at 10 armor a kill adds 1 coin plus 2 guaranteed extras")
+	p3.payday_coins = 0
+	p3.stats["armor"] = 7.0
+	var got := 0
+	for i in 200:
+		p3.payday_coins = 0
+		sg3._on_kill(foe3, 1.0)
+		got += p3.payday_coins
+	_check(got > 200 * 2.2 and got < 200 * 2.6, "at 7 armor a kill adds 1 plus 1 sure extra and a 40%% chance of a second (avg ~%.2f)" % (got / 200.0))
+	p3.payday_coins = 48
+	p3.stats["armor"] = 10.0
+	sg3._on_kill(foe3, 1.0)
+	_check(p3.payday_t > 0.0, "extra coins fill the meter and start the streak")
+	var base3: float = sg3.dmg() / sg3.payday_mult()
+	_check(is_equal_approx(sg3.payday_mult(), GameData.PAYDAY_DAMAGE + GameData.BOSS_DAMAGE_PER_ARMOR * 10.0), "the streak multiplier grows 0.15 per armor (x3.5 at 10 armor)")
+	p3.payday_t = 0.0
+	p3.payday_coins = 0
+	var w2 = await _start("standard", "rizzi")
+	var sg2 = w2.player.weapons.values()[0]
+	sg2._on_kill(foe, 1.0)
+	_check(w2.player.payday_coins == 0, "Payday does nothing in MRL-Survivors mode")

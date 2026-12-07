@@ -39,6 +39,8 @@ var swap_t := 0.0        # Twins: the swap beat; both twins are untouchable whil
 var vuln = null          # Twins: the one that can be hurt
 var beacon_rel: Array = []   # Two Beacons: each beacon's offset from position
 var charges := [0.0, 0.0]    # Two Beacons: each beacon's charge, in seconds
+var lock_t := [0.0, 0.0]     # Two Beacons: seconds a full beacon stays locked before it may drain
+const BEACON_LOCK := 8.0
 var nest_rel: Array = []     # Spread Nests: each nest's offset from position
 var heading := 0.0       # Drifting Beacon: which way the light is moving
 var drift_phase := 0.0
@@ -135,13 +137,25 @@ func wake() -> void:
 			_spawn_guards()
 
 
-## "around 1:30-3:00": where the wake time falls, to the nearest 15 s, as a vague window for the map.
+## "1:30-3:00": where the wake time falls, to the nearest 15 s, as a vague window for the map.
+## It is drawn after a small hourglass (`draw_hourglass`), not the word "around" (feedback 94).
 func window_text() -> String:
 	var half: float = GameData.EVENT_WINDOW / 2.0
 	var a := roundf((wake_t - half) / 15.0) * 15.0
 	var b := a + GameData.EVENT_WINDOW
 	a = maxf(a, 0.0)
-	return Loc.t("around %d:%02d-%d:%02d") % [int(a) / 60, int(a) % 60, int(b) / 60, int(b) % 60]
+	return "%d:%02d-%d:%02d" % [int(a) / 60, int(a) % 60, int(b) / 60, int(b) % 60]
+
+
+## A small hourglass centred on c, h px tall (drawn, since the game font has no hourglass glyph).
+static func draw_hourglass(ci: CanvasItem, c: Vector2, h: float, col: Color) -> void:
+	var w := h * 0.7
+	var top := c.y - h / 2.0
+	var bot := c.y + h / 2.0
+	ci.draw_colored_polygon(PackedVector2Array([Vector2(c.x - w / 2.0, top), Vector2(c.x + w / 2.0, top), c]), col)
+	ci.draw_colored_polygon(PackedVector2Array([c, Vector2(c.x + w / 2.0, bot), Vector2(c.x - w / 2.0, bot)]), col)
+	ci.draw_line(Vector2(c.x - w / 2.0 - 1.0, top), Vector2(c.x + w / 2.0 + 1.0, top), col, 1.5)
+	ci.draw_line(Vector2(c.x - w / 2.0 - 1.0, bot), Vector2(c.x + w / 2.0 + 1.0, bot), col, 1.5)
 
 
 # --- Text for the HUD ----------------------------------------------------------------------
@@ -328,7 +342,10 @@ func _tick_two(delta: float) -> void:
 		if world.player.position.distance_to(c) < radius:
 			player_inside = true
 			charges[i] = minf(cap, charges[i] + delta)
+			lock_t[i] = BEACON_LOCK  # a full beacon stays lit for a while after you step away
 			chest_pos = c
+		elif charges[i] >= cap and lock_t[i] > 0.0:
+			lock_t[i] -= delta
 		else:
 			charges[i] = maxf(0.0, charges[i] - float(def["drain"]) * delta)
 	progress = charges[0] + charges[1]
@@ -632,7 +649,10 @@ func _draw() -> void:
 		draw_arc(Vector2.ZERO, radius - 12.0, -PI / 2.0, -PI / 2.0 + TAU * progress_ratio(), 64, Color(1.0, 0.35, 0.4, a), 6.0)
 	if state == "dormant":  # name and when it is expected to wake (a hint, not a timer)
 		_label(def["name"], Vector2(0, -radius * 0.25 - 40.0), 18, col, a * 1.6)
-		_label(window_text(), Vector2(0, -radius * 0.25 - 18.0), 14, Color.WHITE, a * 1.6)
+		var wt := window_text()
+		var tw := ThemeDB.fallback_font.get_string_size(wt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		_label(wt, Vector2(6, -radius * 0.25 - 18.0), 14, Color.WHITE, a * 1.6)
+		draw_hourglass(self, Vector2(6.0 - tw / 2.0 - 7.0, -radius * 0.25 - 23.0), 11.0, Color(1, 1, 1, minf(a * 1.6, 1.0)))
 	# Floating marker while it waits for you (once it runs, the HUD tracker shows the timer)
 	if state == "idle":
 		var y := -radius * 0.25 - 46.0 + sin(t * 3.0) * 5.0

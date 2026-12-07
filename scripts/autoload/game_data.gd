@@ -31,6 +31,23 @@ const SPAWN_RAMP_TIME := 480.0  # 8 minutes
 const SPAWN_GROWTH_TIME := 24.0
 # Global multiplier on the steady spawn rate and swarm sizes (0.5 = half as many enemies).
 const SPAWN_COUNT_SCALE := 0.5
+# Pack spawns (GAME_MODES "pack_spawns", Test Lab): the steady spawn rate above counts PACKS per second
+# there, divided by PACK_RATE_DIVISOR (about an average pack's size, so the flow starts near the old
+# enemies-per-second). Each pack is one enemy type, ENEMY_PACKS[type] = [min, max] rolled, times the
+# map's "density" (a stage key, 1.0 = normal), rounded. Members land within PACK_SPREAD px of the spot.
+const PACK_RATE_DIVISOR := 4.0
+# The pack rate never drops below PACK_MIN_RATE (a pack every 10 s; only matters in the first ~35 s),
+# and the run starts with PACK_OPENING_ACC of a pack already counted, so the first one is ~2 s in.
+const PACK_MIN_RATE := 0.1
+const PACK_OPENING_ACC := 0.8
+const PACK_SPREAD := 70.0
+const ENEMY_PACKS := {
+	"slime": [6, 10], "ember_slime": [6, 10], "frost_slime": [6, 10],
+	"bat": [4, 7], "imp": [4, 7], "snow_wisp": [4, 7],
+	"skeleton": [2, 4], "ash_knight": [2, 4], "rime_archer": [2, 4],
+	"wraith": [1, 3], "flame_wraith": [1, 3], "ice_wraith": [1, 3],
+	"brute": [1, 2], "magma_brute": [1, 2], "yeti": [1, 2],
+}
 # Hoarder Goblin: a skittish, harmless thief that gathers XP gems off screen and drops all the XP
 # it collected when killed. It is not in ENEMIES (never in a stage roster, never baked).
 const GOBLIN_ID := "hoarder_goblin"
@@ -53,7 +70,7 @@ const GOBLIN_BURST_MAX := 100         # gems its death burst makes, at most (als
 const GOBLIN_SACK_FULL := 300         # gem count at which the sack stops growing
 const GOBLIN_SACK_GROWTH := 1.4       # extra sack size at full (1.0 = twice as big)
 const GOBLIN_COLOR := Color("d9b24a")
-# Vault Elite (feedback 58h, 74): a rare, tougher elite that always drops a Trait Chest (a weapon
+# Vault Guardian (feedback 58h, 74): a rare, tougher elite that always drops a Trait Chest (a weapon
 # trait pick plus a free weapon level). No timer: one is earned when half (rounded down) of the
 # camps of a size are cleared, once per size (so 3 a run with the three camp sizes). One at a time,
 # never a camp guard; it despawns if it is still alive after VAULT_LIFETIME.
@@ -86,6 +103,11 @@ func hero_sprite(hero_id: String) -> Texture2D:
 
 
 ## Copy limit for a collection kind ("hero" or "relic").
+## Heroes that are in the game right now (not "disabled"), in definition order.
+func hero_ids() -> Array:
+	return HEROES.keys().filter(func(id): return not bool(HEROES[id].get("disabled", false)))
+
+
 func max_copies(kind: String) -> int:
 	return MAX_RELIC_COPIES if kind == "relic" else MAX_COPIES
 const OVERFLOW_REFUND := [10, 30, 100]  # crystals refunded for copies past max
@@ -215,7 +237,14 @@ const BLEED_CASH_COOLDOWN := 0.2    # a bleeding enemy cashes in 1 s of bleed pe
 const CHILL_FREEZE_BASE := 100.0    # Chill meter needed to freeze (x1.5, x2, x2.5 for repeated freezes)
 const FREEZE_STEP := 0.5
 const FREEZE_STEPS_MAX := 3
-const FREEZE_TIME := 1.5
+const FREEZE_TIME := 2.5            # was 1.5 (feedback 98)
+# Cryo rework (feedback 98): weak enemies freeze at a lower meter, big hits add more Chill, and a
+# Chill hit that would kill freezes the enemy first (so a "frozen enemy dies" trigger can fire).
+const CHILL_REF_HP := 60.0          # an enemy with at least this much max HP needs the full meter...
+const CHILL_NEED_MIN := 0.25        # ...weaker ones need proportionally less, down to this share
+const CHILL_HIT_K := 4.0            # a hit adds its Chill x (1 + this x hit damage / enemy max HP)...
+const CHILL_HIT_MAX := 3.0          # ...up to this many times the flat amount
+const LETHAL_HIT_FREEZES := true    # a Chill hit that would kill freezes the enemy just before it dies
 const CHILL_DRAIN := 20.0           # meter lost per second
 const CHILL_SLOW_MAX := 0.5         # the meter slows by its own value, up to this
 # Trigger vocabulary (status effects plan, step 4): the events a weapon trait can react to. A weapon
@@ -322,6 +351,8 @@ var MOD_LABELS := {
 	"xp_pct": ["XP Gain", true],
 	"crystal_pct": ["Crystal Gain", true],
 	"regen": ["HP Regen/s", false],
+	"regen_pct": ["Max HP Regen/s", true],  # healing per second as a share of max HP
+	"heal_pct": ["Healing Power", true],  # x every heal: regen, orbs, shrines, on-hit heals
 	"armor": ["Armor", false],
 	"amount": ["Projectiles", false],
 	"kill_blast": ["Kill Explosion Chance", true],
@@ -366,50 +397,63 @@ var MOD_LABELS := {
 }
 
 # --- Heroes (gacha) ---------------------------------------------------------
+# A hero with "disabled": true is parked for now: not in Start Run, the summon pools or the glossary.
+# Its data, the save's copies and records stay; delete the key to bring the hero back.
 var HEROES := {
 	"wren": {
+		"disabled": true,
 		"name": "Wren", "title": "Apprentice Mage", "rarity": 0, "color": Color("6fc3ff"),
 		"hp": 100, "speed": 210.0, "weapon": "pistol", "perk": {"xp_pct": 0.10},
 	},
 	"pip": {
+		"disabled": true,
 		"name": "Pip", "title": "Nimble Scout", "rarity": 0, "color": Color("9be36b"),
 		"hp": 80, "speed": 245.0, "weapon": "smg", "perk": {"magnet_pct": 0.25},
 	},
 	"brakka": {
+		"disabled": true,
 		"name": "Brakka", "title": "Ironhide Warden", "rarity": 1, "color": Color("d98a4e"),
 		"hp": 150, "speed": 180.0, "weapon": "riot_shield", "perk": {"armor": 2},
 	},
 	"vesper": {
+		"disabled": true,
 		"name": "Vesper", "title": "Storm Witch", "rarity": 1, "color": Color("b387ff"),
 		"hp": 95, "speed": 215.0, "weapon": "launcher", "perk": {"might_pct": 0.15},
 	},
 	"solenne": {
+		"disabled": true,
 		"name": "Solenne", "title": "Dawn Saint", "rarity": 2, "color": Color("ffe07a"),
 		"hp": 130, "speed": 210.0, "weapon": "shotgun", "perk": {"regen": 1.0, "area_pct": 0.20},
 	},
 	"kairo": {
+		"disabled": true,
 		"name": "Kairo", "title": "Starblade", "rarity": 2, "color": Color("ff6f91"),
 		"hp": 110, "speed": 225.0, "weapon": "smg", "perk": {"amount": 1, "attack_speed": 0.11},
 	},
 	"mirela": {
+		"disabled": true,
 		"name": "Mirela", "title": "Plague Alchemist", "rarity": 0, "color": Color("4fd1a5"),
 		"hp": 95, "speed": 205.0, "weapon": "launcher", "perk": {"area_pct": 0.15},
 	},
 	"tock": {
+		"disabled": true,
 		"name": "Tock", "title": "Clockwork Sapper", "rarity": 0, "color": Color("c9a35a"),
 		"hp": 105, "speed": 200.0, "weapon": "rifle", "perk": {"attack_speed": 0.09},
 	},
 	"lumi": {
+		"disabled": true,
 		"name": "Lumi", "title": "Spirit Caller", "rarity": 1, "color": Color("ffa8d8"),
 		"hp": 90, "speed": 215.0, "weapon": "pistol", "perk": {"xp_pct": 0.15, "magnet_pct": 0.20},
 	},
 	"grimm": {
+		"disabled": true,
 		"name": "Grimm", "title": "Harvest Reaper", "rarity": 1, "color": Color("8a8f9e"),
 		"hp": 140, "speed": 190.0, "weapon": "shotgun", "perk": {"regen": 0.6, "might_pct": 0.08},
 	},
-	"nyx": {
-		"name": "Nyx", "title": "Void Lancer", "rarity": 2, "color": Color("6a4cff"),
-		"hp": 105, "speed": 230.0, "weapon": "rifle", "perk": {"might_pct": 0.20, "speed_pct": 0.08},
+	"rizzi": {
+		"name": "Rizzi", "title": "Street Boss", "rarity": 2, "color": Color("f29cc0"),
+		"hp": 125, "speed": 215.0, "weapon": "shotgun", "perk": {"magnet_pct": 0.30, "regen": 0.5, "armor": 1},
+		"sprite": "res://assets/heroes/rizzi.png",
 	},
 	# "sprite" = hand-drawn art used instead of the drawn circle body (menus and in runs).
 	"vixen": {
@@ -455,6 +499,9 @@ var HERO_CHALLENGES := {
 	"vx_burn_500": {"hero": "vixen", "stat": "burned", "need": 500, "title": "Set 500 enemies ablaze with Vixen"},
 	"vx_guards_25": {"hero": "vixen", "stat": "guards_killed", "need": 25, "title": "Defeat 25 camp guards with Vixen"},
 	"vx_win": {"hero": "vixen", "stat": "wins", "need": 1, "title": "Win a run with Vixen"},
+	"rz_win": {"hero": "rizzi", "stat": "wins", "need": 1, "title": "Win a run with Rizzi"},  # placeholder, tailored later
+	"rz_kills_1000": {"hero": "rizzi", "stat": "kills", "need": 1000, "title": "Defeat 1,000 enemies with Rizzi"},  # placeholder, tailored later
+	"rz_kills_2000": {"hero": "rizzi", "stat": "kills", "need": 2000, "title": "Defeat 2,000 enemies with Rizzi"},  # placeholder, tailored later
 }
 var HERO_TRAITS := {
 	"vixen": [
@@ -467,7 +514,36 @@ var HERO_TRAITS := {
 		{"id": "vx_tails", "slot": "capstone", "name": "Nine Tails", "challenge": "vx_win",
 			"desc": "Every 9th shot releases 3 homing foxfire spirits that burn the enemies they hit."},
 	],
+	# Test Lab only for now (mode flag "rizzi_payday"). Combat-only on purpose: no hero trait boosts the economy.
+	"rizzi": [
+		{"id": "rz_payday", "slot": "weapon", "name": "Payday", "challenge": "",
+			"desc": "Every shotgun kill adds a coin. At 50 coins, Payday starts: 6s of double shotgun damage while the coins run out, then it starts over."},
+		{"id": "rz_cutrun", "slot": "dodge", "name": "Cut and Run", "challenge": "rz_kills_2000",
+			"desc": "Dodging during Payday adds 1.5s to the streak (up to 9s in all). Dodging any other time gives +2 Armor and +5% Damage Reduction for 3s."},
+		{"id": "rz_hazard", "slot": "trigger", "name": "Hazard Pay", "challenge": "rz_kills_1000",
+			"desc": "Taking a hit gives +8% Attack Speed for every point of Armor you have, for 4s. A new hit refreshes it."},
+		{"id": "rz_boss", "slot": "capstone", "name": "The Boss's Cut", "challenge": "rz_win",
+			"desc": "Every point of Armor makes Payday's double damage 0.15 stronger. Outside Payday, each shotgun kill adds 20% of an extra coin per point of Armor (100% is a guaranteed extra coin)."},
+	],
 }
+# Rizzi's Payday (rz_payday): coins to fill the meter, streak length in seconds, and the shotgun damage multiplier.
+const PAYDAY_COINS := 50
+const PAYDAY_TIME := 6.0
+const PAYDAY_DAMAGE := 2.0
+# Rizzi's Cut and Run (rz_cutrun): a dodge during Payday adds CUTRUN_EXTEND seconds (the streak never passes
+# PAYDAY_MAX_TIME); a dodge outside it gives flat armor and damage reduction for CUTRUN_TIME seconds.
+const CUTRUN_EXTEND := 1.5
+const PAYDAY_MAX_TIME := 9.0
+const CUTRUN_ARMOR := 2.0
+const CUTRUN_REDUCTION := 0.05
+const CUTRUN_TIME := 3.0
+# Rizzi's Hazard Pay (rz_hazard): a hit taken gives this much Attack Speed per point of Armor, for HAZARD_TIME seconds.
+const HAZARD_ATTACK_PER_ARMOR := 0.08
+const HAZARD_TIME := 4.0
+# Rizzi's The Boss's Cut (rz_boss): each point of Armor adds this much to Payday's damage multiplier, and
+# this much chance (over 100% = guaranteed extra coins) of an extra coin per shotgun kill outside the streak.
+const BOSS_DAMAGE_PER_ARMOR := 0.15
+const BOSS_COIN_PER_ARMOR := 0.2
 
 # --- Equipment (account-wide, the PC Equipment app; summoned on Equipment Banners) --------
 # Every item is its own record with rolled stats (see roll_equipment), so items never stack as
@@ -488,7 +564,7 @@ const DAMAGE_REDUCTION_CAP := 0.5           # total damage reduction (applied af
 # player stat: any enemy shot that would hit you is blocked with that chance. Nothing grants it
 # yet (design note: equipment, toys or blocking weapon traits could). The Riot Shield blocks
 # shots in its arc (every side with Riot Wall) with its own chance, rolled once per shot.
-const BLOCK_CHANCE_CAP := 0.75
+const BLOCK_CHANCE_CAP := 0.35  # was 0.75 (feedback 2026-12-05: too high)
 const SHIELD_BLOCK_CHANCE := 0.5
 
 
@@ -518,7 +594,9 @@ var EQUIPMENT_AFFIXES := {
 	# Body Armor
 	"max_hp": {"slots": ["body"], "mod": "max_hp_pct", "values": [[0.05, 0.05], [0.08, 0.08], [0.12, 0.12]], "step": 0.01, "prefix": "Stalwart", "suffix": "Vitality"},
 	"max_hp_flat": {"slots": ["body"], "mod": "max_hp_flat", "values": [[10.0, 10.0], [20.0, 20.0], [35.0, 35.0]], "step": 1.0, "prefix": "Sturdy", "suffix": "Endurance"},
-	"regen": {"slots": ["body"], "mod": "regen", "values": [[0.2, 0.2], [0.4, 0.4], [0.7, 0.7]], "step": 0.1, "prefix": "Mending", "suffix": "Renewal"},
+	"regen": {"slots": ["body"], "mod": "regen", "values": [[0.2, 0.2], [0.3, 0.3], [0.5, 0.5]], "step": 0.1, "prefix": "Mending", "suffix": "Renewal"},
+	"regen_pct": {"slots": ["body"], "mod": "regen_pct", "values": [[0.001, 0.001], [0.002, 0.002], [0.003, 0.003]], "step": 0.001, "prefix": "Lifewell", "suffix": "the Wellspring"},
+	"heal_pct": {"slots": ["body", "helmet"], "mod": "heal_pct", "values": [[0.05, 0.05], [0.08, 0.08], [0.12, 0.12]], "step": 0.01, "prefix": "Soothing", "suffix": "Remedy"},
 	"armor": {"slots": ["body"], "mod": "armor", "values": [[0.5, 0.5], [1.0, 1.0], [2.0, 2.0]], "step": 0.5, "prefix": "Ironbound", "suffix": "Plating"},
 	"damage_reduction": {"slots": ["body"], "mod": "damage_reduction", "values": [[0.02, 0.02], [0.04, 0.04], [0.06, 0.06]], "step": 0.01, "prefix": "Warded", "suffix": "Warding"},
 	# Gloves
@@ -1023,6 +1101,7 @@ var WEAPON_LEVELS := {
 # --- Dodge (Space / right bumper) ---------------------------------------------------
 # A quick dash in the direction you're moving (or facing). You can't be hurt while dashing,
 # for a short grace period after it, and enemy shots pass through you.
+const PLAYER_BASE_MAGNET := 90.0  # pickup radius before bonuses (same as Player.BASE_MAGNET)
 const DODGE_COOLDOWN := 2.0    # seconds between dodges
 const DODGE_DISTANCE := 150.0  # pixels travelled
 const DODGE_TIME := 0.16       # dash duration
@@ -1044,6 +1123,40 @@ var CONSUMABLES := {
 	"echo": {"name": "Echo Charm", "short": "Echo", "color": Color("c08cff"), "price": 60,
 		"desc": "Applies the chosen card twice."},
 }
+
+# --- Quests (feedback 100; the Quests app) -----------------------------------------------------------
+# Daily and weekly quests are picked at random (the same set for everyone on a given real day / week:
+# seeded by the date) from the pools below. "stat" is what the game counts (QuestBook.add / best);
+# "mode": "sum" adds up, "max" keeps the best single run. Each quest pays crystals when claimed,
+# weeklies also 1-2 silver banner currencies, and every claimed quest adds activity points to the one
+# shared Activity track; its chest (QUEST_CHEST) opens at QUEST_ACTIVITY_MAX. A week starts on Monday.
+# "title" holds a %d for the target. "needs_consumables": only offered once consumables are unlocked.
+const QUEST_DAILY_COUNT := 3
+const QUEST_WEEKLY_COUNT := 3
+const QUEST_ACTIVITY_MAX := 100
+const QUEST_DAILY_POINTS := 5
+const QUEST_WEEKLY_POINTS := 25
+const QUEST_DAILY_CRYSTALS := 15
+const QUEST_WEEKLY_CRYSTALS := 80
+const QUEST_WEEKLY_TOKENS := ["silver_sigil", "silver_key", "silver_ingot"]  # a weekly pays 1-2 of one of these
+const QUEST_CHEST := {"gold_sigil": 1, "gold_key": 1, "gold_ingot": 1}  # the Activity chest: one of each SSR banner currency
+var QUESTS := {
+	"d_run": {"cadence": "daily", "title": "Finish a run", "stat": "runs", "target": 1, "mode": "sum"},
+	"d_kills": {"cadence": "daily", "title": "Defeat %d enemies", "stat": "kills", "target": 500, "mode": "sum"},
+	"d_events": {"cadence": "daily", "title": "Clear %d events", "stat": "events", "target": 5, "mode": "sum"},
+	"d_camp": {"cadence": "daily", "title": "Clear a camp", "stat": "camps", "target": 1, "mode": "sum"},
+	"d_consumable": {"cadence": "daily", "title": "Use a consumable in a run", "stat": "consumables", "target": 1, "mode": "sum", "needs_consumables": true},
+	"w_boxes": {"cadence": "weekly", "title": "Open %d Mystery Boxes", "stat": "boxes", "target": 50, "mode": "sum"},
+	"w_level": {"cadence": "weekly", "title": "Reach level %d in a run", "stat": "level", "target": 30, "mode": "max"},
+	"w_boss": {"cadence": "weekly", "title": "Defeat a boss", "stat": "boss", "target": 1, "mode": "sum"},
+	"w_kills": {"cadence": "weekly", "title": "Defeat %d enemies", "stat": "kills", "target": 5000, "mode": "sum"},
+	"w_runs": {"cadence": "weekly", "title": "Finish %d runs", "stat": "runs", "target": 10, "mode": "sum"},
+	# Challenges never reset. This one unlocks consumables (feedback 88) and pays one run's worth of each.
+	"c_levelups": {"cadence": "challenge", "title": "Pick %d level-up cards", "stat": "levelups", "target": 100, "mode": "sum",
+		"unlocks": "consumables", "items": {"reroll": 4, "banish": 3, "echo": 2}},
+}
+# After this much play time (seconds, counted while a user is logged in) Daisy tells the player about the Quests app.
+const QUESTS_TUTORIAL_SECONDS := 1200.0
 
 # --- Map events -----------------------------------------------------------------------
 # The run plans 3-4 events at the start (feedback 72), each a different type: their sites are fixed
@@ -1231,7 +1344,11 @@ var GENERIC_TRAITS := {
 	"bulwark": {"name": "Bulwark", "tiers": [
 		{"armor": 0.5}, {"armor": 1}, {"armor": 2}, {"armor": 4}]},
 	"vigor": {"name": "Vigor", "tiers": [
-		{"regen": 0.1}, {"regen": 0.25}, {"regen": 0.5}, {"regen": 1.0}]},
+		{"regen": 0.15}, {"regen": 0.3}, {"regen": 0.5}, {"regen": 0.8}]},
+	"wellspring": {"name": "Wellspring", "tiers": [
+		{"regen_pct": 0.001}, {"regen_pct": 0.002}, {"regen_pct": 0.003}, {"regen_pct": 0.005}]},
+	"remedy": {"name": "Remedy", "tiers": [
+		{"heal_pct": 0.05}, {"heal_pct": 0.08}, {"heal_pct": 0.12}, {"heal_pct": 0.20}]},
 	"attraction": {"name": "Attraction", "tiers": [
 		{"magnet_flat": 10}, {"magnet_flat": 25}, {"magnet_pct": 0.20}, {"magnet_flat": 30, "magnet_pct": 0.30}]},
 	"insight": {"name": "Insight", "tiers": [
@@ -1318,8 +1435,9 @@ var GAME_MODES := {
 	# the only rules) and the frost and shock status effects followed on 3 Dec 2026.
 	"standard": {"name": "MRL-Survivors", "title": "PREPARE FOR THE RUN", "color": Color("ffd36b"), "camps": true, "minimap": true},
 	"test": {"name": "Test Lab", "title": "TEST LAB", "color": Color("5fe08a"),
-		"desc": "Testing: events are planned at the start of a run (3-4 sites on the map, each waking in a time window).",
-		"camps": true, "minimap": true, "planned_events": true},
+		"desc": "Testing: events are planned at the start of a run (3-4 sites on the map, each waking in a time window), and enemies arrive in packs.",
+		"camps": true, "minimap": true, "planned_events": true, "pack_spawns": true, "rizzi_payday": true,
+		"spawn_rate_scale": 1.3, "hp_scale": 1.3},  # 30% more spawns and 30% more enemy health than the standard numbers
 }
 
 # --- Enemy camps (GAME_MODES "camps": both modes) --------------------------------------------
@@ -1500,7 +1618,7 @@ var STAGES := {
 		# every 4 minutes, plus a health surge from 4:30, so flat armor and regen from gear pay
 		# off and a fresh save rarely sees 6:00 (about 1 in 4), while a full R set with ~25 toys
 		# clears about two runs in three.
-		"hp_mult": 1.0, "spawn_mult": 1.0, "damage_mult": 0.72,  # spawn_mult was 1.35 (3 Dec 2026: late game too crowded)
+		"hp_mult": 1.0, "density": 1.0, "spawn_mult": 1.0, "damage_mult": 0.72,  # spawn_mult was 1.35 (3 Dec 2026: late game too crowded)
 		"damage_growth": 240.0,
 		"elite_interval": 60.0, "swarm_interval": 45.0,
 		"reward_mult": 1.0, "victory_tokens": {"gold_sigil": 1, "gold_key": 1, "gold_ingot": 1},
@@ -1510,7 +1628,7 @@ var STAGES := {
 		"name": "Emberfall Wastes", "number": 2, "unlock": "meadow",
 		"desc": "Scorched ground and falling ash. Tougher, faster foes; the Ember Tyrant rules here.",
 		"boss": "ember_tyrant", "enemies": ["ember_slime", "imp", "ash_knight", "magma_brute", "flame_wraith"],
-		"hp_mult": 1.15, "spawn_mult": 1.1, "damage_mult": 1.1,
+		"hp_mult": 1.15, "density": 1.0, "spawn_mult": 1.1, "damage_mult": 1.1,
 		"elite_interval": 50.0, "swarm_interval": 40.0,
 		"reward_mult": 1.35, "victory_tokens": {"gold_sigil": 2, "gold_key": 2, "gold_ingot": 1},
 		"ground": Color("1f1513"), "grid": Color(1.0, 0.55, 0.35, 0.04), "decor": "ember", "accent": Color("ff7a3d"),
@@ -1519,7 +1637,7 @@ var STAGES := {
 		"name": "Frostveil Peaks", "number": 3, "unlock": "emberfall",
 		"desc": "Frozen heights in a ceaseless snowfall. Ice and shards Chill your steps; the Rime Sovereign holds the summit.",
 		"boss": "rime_sovereign", "enemies": ["frost_slime", "snow_wisp", "rime_archer", "yeti", "ice_wraith"],
-		"hp_mult": 1.3, "spawn_mult": 1.2, "damage_mult": 1.2,
+		"hp_mult": 1.3, "density": 1.0, "spawn_mult": 1.2, "damage_mult": 1.2,
 		"elite_interval": 45.0, "swarm_interval": 36.0,
 		"reward_mult": 1.7, "victory_tokens": {"gold_sigil": 3, "gold_key": 3, "gold_ingot": 1},
 		"ground": Color("141c24"), "grid": Color(0.7, 0.9, 1.0, 0.045), "decor": "frost", "accent": Color("8fe3ff"),
@@ -1621,6 +1739,60 @@ func describe_step(weapon_id: String, step: Dictionary) -> String:
 const MIN_INTERVAL := 0.35
 func attack_interval(attack_speed: float) -> float:
 	return maxf(MIN_INTERVAL, 1.0 / maxf(0.01, 1.0 + attack_speed))
+
+
+## Every player stat from a hero's base numbers and the summed mods `m` (shared by the run and the
+## character sheet on Start Run). Includes "max_hp".
+func derive_stats(hero: Dictionary, m: Dictionary, rank_bonus: float) -> Dictionary:
+	var max_hp: float = (float(hero["hp"]) + float(m.get("max_hp_flat", 0.0))) * (1.0 + float(m.get("max_hp_pct", 0.0)) + rank_bonus)
+	var stats := {
+		"max_hp": max_hp,
+		"speed": (float(hero["speed"]) + float(m.get("speed_flat", 0.0))) * (1.0 + float(m.get("speed_pct", 0.0))),
+		"might": 1.0 + float(m.get("might_pct", 0.0)) + rank_bonus,
+		"flat_damage": float(m.get("flat_damage", 0.0)),
+		"crit_chance": clampf(GameData.BASE_CRIT_CHANCE + float(m.get("crit_chance", 0.0)), 0.0, 1.0),
+		"crit_damage": GameData.BASE_CRIT_DAMAGE + float(m.get("crit_damage", 0.0)),
+		"proj_speed": maxf(0.3, 1.0 + float(m.get("proj_speed_pct", 0.0))),
+		"attack_speed": float(m.get("attack_speed", 0.0)),  # bonus, e.g. 0.25 = +25%
+		"interval": GameData.attack_interval(float(m.get("attack_speed", 0.0))),  # x each weapon's interval
+		"area": maxf(0.3, 1.0 + float(m.get("area_pct", 0.0))),
+		"area_damage": maxf(0.1, 1.0 + float(m.get("area_damage_pct", 0.0))),  # x explosions, shockwaves, zones, bursts
+		"magnet": (PLAYER_BASE_MAGNET + float(m.get("magnet_flat", 0.0))) * (1.0 + float(m.get("magnet_pct", 0.0))),
+		"xp": 1.0 + float(m.get("xp_pct", 0.0)),
+		"crystal": 1.0 + float(m.get("crystal_pct", 0.0)),
+		"regen": float(m.get("regen", 0.0)),                    # flat HP a second (hero perks)
+		"regen_pct": maxf(0.0, float(m.get("regen_pct", 0.0))),  # share of max HP a second (Wellspring, Lifewell)
+		"heal_mult": maxf(0.1, 1.0 + float(m.get("heal_pct", 0.0))),  # x every heal (Remedy, Soothing)
+		"armor": float(m.get("armor", 0.0)),
+		"amount": int(m.get("amount", 0.0)),
+		"kill_blast": clampf(float(m.get("kill_blast", 0.0)), 0.0, 1.0),
+		"dodge_cd": maxf(GameData.EQUIP_DODGE_MIN, GameData.DODGE_COOLDOWN * (1.0 + float(m.get("dodge_cd_pct", 0.0)))),
+		"dodge_dist": GameData.DODGE_DISTANCE * maxf(0.3, 1.0 + float(m.get("dodge_dist_pct", 0.0))),
+		"damage_reduction": clampf(float(m.get("damage_reduction", 0.0)), 0.0, GameData.DAMAGE_REDUCTION_CAP),
+		"block_chance": clampf(float(m.get("block_chance", 0.0)), 0.0, GameData.BLOCK_CHANCE_CAP),
+		"status_dur": maxf(0.0, 1.0 + float(m.get("stun_pct", 0.0))),    # x how long every timed status you cause lasts (Status Duration)
+		"powerup": maxf(0.1, 1.0 + float(m.get("powerup_pct", 0.0))),     # x timed power-up duration
+		# Ring stats: only weapons that fire projectiles use these (Weapon.is_projectile)
+		"proj_pierce": int(m.get("proj_pierce", 0.0)),
+		"proj_amount": int(m.get("proj_amount", 0.0)),
+		"chain_chance": clampf(float(m.get("chain_chance", 0.0)), 0.0, 1.0),
+		"fork_chance": clampf(float(m.get("fork_chance", 0.0)), 0.0, 1.0),
+		"proj_dot_damage": maxf(0.0, 1.0 + float(m.get("proj_dot_damage_pct", 0.0))),
+		"proj_dot_duration": maxf(0.1, 1.0 + float(m.get("proj_dot_duration_pct", 0.0))),
+		"dot_chance": maxf(0.0, float(m.get("dot_chance", 0.0))),          # added to each trait's chance
+		"dot_damage": maxf(0.0, 1.0 + float(m.get("dot_damage_pct", 0.0))),  # burn / poison / bleed damage
+		"burn_spread": clampf(float(m.get("burn_spread", 0.0)), 0.0, 1.0),  # Ember Brazier
+		"poison_cloud": float(m.get("poison_cloud", 0.0)) > 0.0,            # Plague Censer
+		"bleed_burst": float(m.get("bleed_burst", 0.0)) > 0.0,              # Crimson Chalice
+	}
+	for uid in GameData.EQUIPMENT_UNIQUES:  # unique effects from equipment: on/off
+		var key: String = GameData.EQUIPMENT_UNIQUES[uid]["mod"]
+		stats[key] = float(m.get(key, 0.0)) > 0.0
+	# Per kind: the shared bonus (Virulence, Agony) plus that kind's own (its relics).
+	for kind in GameData.DOT_KINDS:
+		stats[kind + "_chance"] = stats["dot_chance"] + maxf(0.0, float(m.get(kind + "_chance", 0.0)))
+		stats[kind + "_damage"] = maxf(0.0, stats["dot_damage"] + float(m.get(kind + "_damage_pct", 0.0)))
+	return stats
 
 
 func add_mods(into: Dictionary, mods: Dictionary, mult: float = 1.0) -> void:

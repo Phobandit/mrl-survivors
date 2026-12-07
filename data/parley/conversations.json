@@ -6,7 +6,7 @@
 			"name": {"en": "MRL Fanclub", "zh_CN": "MRL 粉丝团"},
 			"icon": "",
 			"color": "#c0733a",
-			"members": ["fanclub_bot", "abby", "daisy", "yukiko", "solenne", "brakka", "wren", "mirela", "player", "nyx", "kairo", "grimm", "pip", "b_gt_a", "chaos", "goon_lord", "kurikuripaniya"],
+			"members": ["fanclub_bot", "abby", "daisy", "yukiko", "solenne", "brakka", "wren", "mirela", "player", "rizzi", "kairo", "grimm", "pip", "b_gt_a", "chaos", "goon_lord", "kurikuripaniya"],
 			"categories": [
 				{
 					"name": {"en": "Information", "zh_CN": "信息"},

@@ -58,6 +58,11 @@ var dodges := 0
 var ghosts: Array = []         # afterimages: [world position, age]
 var chill_t := 0.0             # > 0: Chilled (Frostveil): walking is slowed by chill_amount
 var chill_amount := 0.0
+var payday_coins := 0          # Rizzi's Payday (rz_payday): coins in the meter
+var hazard_t := 0.0            # > 0: Hazard Pay is giving Attack Speed (seconds left)
+var hazard_bonus := 0.0        # ...and how much (set when the hit landed)
+var cutrun_t := 0.0            # > 0: Cut and Run is giving armor and damage reduction (seconds left)
+var payday_t := 0.0            # > 0: the Payday streak is running (seconds left)
 
 
 func setup(w, id: String) -> void:
@@ -66,7 +71,9 @@ func setup(w, id: String) -> void:
 	hero = GameData.HEROES[id]
 	hero_traits = []
 	for t in GameData.HERO_TRAITS.get(id, []):
-		if Meta.hero_trait_unlocked(id, t["id"]):
+		# Debug "fresh character": only the traits that need no challenge (unlocked from the start)
+		var fresh_ok: bool = String(t["challenge"]) == ""
+		if (fresh_ok or not Meta.debug_no_hero_traits) and Meta.hero_trait_unlocked(id, t["id"]):
 			hero_traits.append(t["id"])
 	sprite = GameData.hero_sprite(id)
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
@@ -87,53 +94,12 @@ func _recalc(initial: bool = false) -> void:
 	GameData.add_mods(m, generic_mods)
 	for bid in buffs:
 		GameData.add_mods(m, GameData.POWERUPS[bid]["mods"])
+	if hazard_t > 0.0:  # Rizzi's Hazard Pay
+		m["attack_speed"] = float(m.get("attack_speed", 0.0)) + hazard_bonus
 	var rank_bonus := (copies - 1) * GameData.HERO_RANK_BONUS
 	var old_max := max_hp
-	max_hp = (float(hero["hp"]) + float(m.get("max_hp_flat", 0.0))) * (1.0 + float(m.get("max_hp_pct", 0.0)) + rank_bonus)
-	stats = {
-		"speed": (float(hero["speed"]) + float(m.get("speed_flat", 0.0))) * (1.0 + float(m.get("speed_pct", 0.0))),
-		"might": 1.0 + float(m.get("might_pct", 0.0)) + rank_bonus,
-		"flat_damage": float(m.get("flat_damage", 0.0)),
-		"crit_chance": clampf(GameData.BASE_CRIT_CHANCE + float(m.get("crit_chance", 0.0)), 0.0, 1.0),
-		"crit_damage": GameData.BASE_CRIT_DAMAGE + float(m.get("crit_damage", 0.0)),
-		"proj_speed": maxf(0.3, 1.0 + float(m.get("proj_speed_pct", 0.0))),
-		"attack_speed": float(m.get("attack_speed", 0.0)),  # bonus, e.g. 0.25 = +25%
-		"interval": GameData.attack_interval(float(m.get("attack_speed", 0.0))),  # x each weapon's interval
-		"area": maxf(0.3, 1.0 + float(m.get("area_pct", 0.0))),
-		"area_damage": maxf(0.1, 1.0 + float(m.get("area_damage_pct", 0.0))),  # x explosions, shockwaves, zones, bursts
-		"magnet": (BASE_MAGNET + float(m.get("magnet_flat", 0.0))) * (1.0 + float(m.get("magnet_pct", 0.0))),
-		"xp": 1.0 + float(m.get("xp_pct", 0.0)),
-		"crystal": 1.0 + float(m.get("crystal_pct", 0.0)),
-		"regen": float(m.get("regen", 0.0)),
-		"armor": float(m.get("armor", 0.0)),
-		"amount": int(m.get("amount", 0.0)),
-		"kill_blast": clampf(float(m.get("kill_blast", 0.0)), 0.0, 1.0),
-		"dodge_cd": maxf(GameData.EQUIP_DODGE_MIN, GameData.DODGE_COOLDOWN * (1.0 + float(m.get("dodge_cd_pct", 0.0)))),
-		"dodge_dist": GameData.DODGE_DISTANCE * maxf(0.3, 1.0 + float(m.get("dodge_dist_pct", 0.0))),
-		"damage_reduction": clampf(float(m.get("damage_reduction", 0.0)), 0.0, GameData.DAMAGE_REDUCTION_CAP),
-		"block_chance": clampf(float(m.get("block_chance", 0.0)), 0.0, GameData.BLOCK_CHANCE_CAP),
-		"status_dur": maxf(0.0, 1.0 + float(m.get("stun_pct", 0.0))),    # x how long every timed status you cause lasts (Status Duration)
-		"powerup": maxf(0.1, 1.0 + float(m.get("powerup_pct", 0.0))),     # x timed power-up duration
-		# Ring stats: only weapons that fire projectiles use these (Weapon.is_projectile)
-		"proj_pierce": int(m.get("proj_pierce", 0.0)),
-		"proj_amount": int(m.get("proj_amount", 0.0)),
-		"chain_chance": clampf(float(m.get("chain_chance", 0.0)), 0.0, 1.0),
-		"fork_chance": clampf(float(m.get("fork_chance", 0.0)), 0.0, 1.0),
-		"proj_dot_damage": maxf(0.0, 1.0 + float(m.get("proj_dot_damage_pct", 0.0))),
-		"proj_dot_duration": maxf(0.1, 1.0 + float(m.get("proj_dot_duration_pct", 0.0))),
-		"dot_chance": maxf(0.0, float(m.get("dot_chance", 0.0))),          # added to each trait's chance
-		"dot_damage": maxf(0.0, 1.0 + float(m.get("dot_damage_pct", 0.0))),  # burn / poison / bleed damage
-		"burn_spread": clampf(float(m.get("burn_spread", 0.0)), 0.0, 1.0),  # Ember Brazier
-		"poison_cloud": float(m.get("poison_cloud", 0.0)) > 0.0,            # Plague Censer
-		"bleed_burst": float(m.get("bleed_burst", 0.0)) > 0.0,              # Crimson Chalice
-	}
-	for uid in GameData.EQUIPMENT_UNIQUES:  # unique effects from equipment: on/off
-		var key: String = GameData.EQUIPMENT_UNIQUES[uid]["mod"]
-		stats[key] = float(m.get(key, 0.0)) > 0.0
-	# Per kind: the shared bonus (Virulence, Agony) plus that kind's own (its relics).
-	for kind in GameData.DOT_KINDS:
-		stats[kind + "_chance"] = stats["dot_chance"] + maxf(0.0, float(m.get(kind + "_chance", 0.0)))
-		stats[kind + "_damage"] = maxf(0.0, stats["dot_damage"] + float(m.get(kind + "_damage_pct", 0.0)))
+	stats = GameData.derive_stats(hero, m, rank_bonus)
+	max_hp = float(stats["max_hp"])
 	if initial:
 		hp = max_hp
 	elif max_hp > old_max:
@@ -157,6 +123,12 @@ func _physics_process(delta: float) -> void:
 		facing = dir.normalized()
 	dodge_cd = maxf(0.0, dodge_cd - delta)
 	dodge_t = maxf(0.0, dodge_t - delta)
+	cutrun_t = maxf(0.0, cutrun_t - delta)
+	if hazard_t > 0.0:
+		hazard_t = maxf(0.0, hazard_t - delta)
+		if hazard_t <= 0.0:
+			hazard_bonus = 0.0
+			_recalc()
 	if Input.is_action_just_pressed("dodge"):
 		try_dodge()
 	if dodge_dash > 0.0:
@@ -177,8 +149,9 @@ func _physics_process(delta: float) -> void:
 	ghosts = ghosts.filter(func(g): return g[1] < 0.25)
 	if invuln > 0.0:
 		invuln -= delta
-	if stats["regen"] > 0.0:
-		heal(stats["regen"] * delta)
+	var regen_rate: float = float(stats["regen"]) + float(stats["regen_pct"]) * max_hp
+	if regen_rate > 0.0:
+		heal(regen_rate * delta)
 	if not buffs.is_empty():
 		var expired := false
 		for bid in buffs.keys():
@@ -267,12 +240,26 @@ func show_block(at: Vector2) -> void:
 	world.spawn_effect("text", position + Vector2(0, -30), Color("cfe0ff"), 0.0, 0.5, "Blocked", 14)
 
 
+## Flat armor right now: the stat plus Cut and Run's temporary bonus (Hazard Pay and The Boss's Cut read this).
+func total_armor() -> float:
+	return float(stats["armor"]) + (GameData.CUTRUN_ARMOR if cutrun_t > 0.0 else 0.0)
+
+
 func take_damage(amount: float) -> void:
 	if dead or invuln > 0.0 or dodge_t > 0.0 or world.boss_defeated:
 		return
 	# Armor removes a flat amount, then damage reduction (body armor) a share of the rest.
-	var dmg := maxf(1.0, (amount - float(stats["armor"])) * (1.0 - float(stats["damage_reduction"])))
+	var armor := float(stats["armor"])
+	var reduction := float(stats["damage_reduction"])
+	if cutrun_t > 0.0:  # Rizzi's Cut and Run
+		armor += GameData.CUTRUN_ARMOR
+		reduction = minf(GameData.DAMAGE_REDUCTION_CAP, reduction + GameData.CUTRUN_REDUCTION)
+	var dmg := maxf(1.0, (amount - armor) * (1.0 - reduction))
 	invuln = HIT_INVULN
+	if "rz_hazard" in hero_traits and bool(world.mode.get("rizzi_payday", false)):  # Hazard Pay: Attack Speed per point of Armor
+		hazard_bonus = GameData.HAZARD_ATTACK_PER_ARMOR * maxf(0.0, armor)
+		hazard_t = GameData.HAZARD_TIME
+		_recalc()
 	if shield > 0.0:
 		var absorbed := minf(shield, dmg)
 		shield -= absorbed
@@ -302,7 +289,7 @@ func _notify_hurt() -> void:
 
 
 func heal(amount: float) -> void:
-	hp = minf(hp + amount, max_hp)
+	hp = minf(hp + amount * float(stats["heal_mult"]), max_hp)
 
 
 func add_xp(amount: float) -> void:

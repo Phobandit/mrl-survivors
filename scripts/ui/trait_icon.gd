@@ -84,7 +84,7 @@ func _draw() -> void:
 			draw_colored_polygon(sh, Color("5f7fae"))
 			draw_polyline(sh + PackedVector2Array([sh[0]]), Color("d8e6ff"), 2 * k)
 			draw_line(p.call(0, -13), p.call(0, 12), Color("d8e6ff"), 2 * k)
-		"vigor":  # healing cross
+		"vigor", "wellspring", "remedy":  # healing cross
 			draw_rect(Rect2(p.call(-5, -15), Vector2(10, 30) * k), Color("4fd17a"))
 			draw_rect(Rect2(p.call(-15, -5), Vector2(30, 10) * k), Color("4fd17a"))
 			draw_rect(Rect2(p.call(-3, -13), Vector2(3, 10) * k), Color(1, 1, 1, 0.45))

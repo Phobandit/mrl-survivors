@@ -50,7 +50,7 @@ func place_camps() -> void:
 		var p = _spot(origin, origin, GameData.CAMP_LOOSE_DIST, rs, placed, [], 0.0)
 		if p != null:
 			spawn_camp("small", p, placed)
-	for sid in GameData.CAMP_ORDER:  # one random camp per size carries its Vault Elite
+	for sid in GameData.CAMP_ORDER:  # one random camp per size carries its Vault Guardian
 		var of_size: Array = camps.filter(func(c): return c.size_id == sid)
 		if not of_size.is_empty():
 			of_size.pick_random().vault_camp = true

@@ -33,7 +33,7 @@ static func accent_of(aid: String) -> Color:
 	match aid:
 		"move_speed", "dodge_cd", "dodge_dist":
 			return Color("8ff0a8")
-		"max_hp", "max_hp_flat", "regen":
+		"max_hp", "max_hp_flat", "regen", "regen_pct", "heal_pct":
 			return Color("ff7a8a")
 		"armor", "damage_reduction":
 			return Color("a8c4ff")

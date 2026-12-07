@@ -75,6 +75,7 @@ func _run() -> void:
 	await _shots()
 	await _standard()
 	await _trait_no_move()
+	await _packs()
 	await _block_chance()
 	await _hud_layout()
 	await _trait_milestones()
@@ -243,6 +244,63 @@ func _quiet_run(rng: int):
 	return w
 
 
+## Pack spawns (Test Lab prototype, GAME_MODES "pack_spawns"): the steady spawn rate counts packs,
+## each one enemy type with its own size range times the map's density; MRL-Survivors keeps single spawns.
+func _packs() -> void:
+	var w = await _start("test", 41)
+	_check(w.pack_mode(), "the Test Lab spawns in packs")
+	w.time = 300.0
+	var enemies_per_s: float = (1.0 + 300.0 / GameData.SPAWN_GROWTH_TIME) * float(w.stage["spawn_mult"]) * w._spawn_ramp() * GameData.SPAWN_COUNT_SCALE * 1.3  # (Test Lab: 30% more spawns)
+	_check(is_equal_approx(w.spawn_rate() * GameData.PACK_RATE_DIVISOR, enemies_per_s), "the steady rate counts packs per second (%.2f packs vs %.2f enemies)" % [w.spawn_rate(), enemies_per_s])
+	w.debug_rate_mult = 2.0
+	_check(is_equal_approx(w.spawn_rate() * GameData.PACK_RATE_DIVISOR, enemies_per_s * 2.0), "the debug rate multiplier doubles it")
+	w.debug_rate_mult = 1.0
+	_check(is_equal_approx(w._hp_mult(), float(w.stage["hp_mult"]) * 1.3 * load("res://scripts/run/hp_curve.gd").normal_at(w.time)), "the Test Lab's enemies have 30%% more health (x%.3f)" % w._hp_mult())
+	# Sizes: each type's own range; weak types in bigger packs than strong ones
+	var in_range := true
+	for id in w.stage["enemies"]:
+		var rng: Array = GameData.ENEMY_PACKS[id]
+		for i in 40:
+			var n: int = w.roll_pack_size(id)
+			in_range = in_range and n >= int(rng[0]) and n <= int(rng[1])
+	_check(in_range, "every type rolls a pack inside its own size range")
+	_check(int(GameData.ENEMY_PACKS["slime"][0]) > int(GameData.ENEMY_PACKS["brute"][1]), "many weak enemies, few strong ones (slime packs beat brute packs)")
+	# The map's density scales a pack: 6 at 150% is 9
+	w.debug_enemy_pack["slime"] = [6, 6]
+	_check(w.roll_pack_size("slime") == 6, "a pack of 6 at density 1.0 is 6")
+	w.debug_density = 1.5
+	_check(w.roll_pack_size("slime") == 9, "a pack of 6 at density 150%% is 9 (%d)" % w.roll_pack_size("slime"))
+	w.stage["density"] = 2.0  # the stage's own density multiplies with the debug one
+	_check(w.roll_pack_size("slime") == 18, "a stage density of 2.0 on top makes it 18 (%d)" % w.roll_pack_size("slime"))
+	w.stage["density"] = 1.0
+	w.debug_density = 1.0
+	# A pack lands as one type in a loose cluster
+	var before: int = w.enemies.size()
+	w._spawn_pack("slime", 6)
+	var group: Array = w.enemies.slice(before)
+	_check(group.size() == 6 and group.all(func(e): return e.type_id == "slime" and e.position.distance_to(group[0].position) <= w.debug_pack_spread + 1.0), "a pack of 6 is six slimes in one cluster")
+	for e in group:
+		e.dead = true
+		e.visible = false
+	w.enemies_dirty = true
+	# The spawn timer fires whole packs
+	for other in w.stage["enemies"]:
+		w.debug_enemy_weight[other] = 1.0 if other == "slime" else 0.0
+	w.debug_enemy_pack["slime"] = [5, 5]
+	w.spawn_acc = 0.0
+	w.next_swarm = 1e9  # (no swarm or elite in the count)
+	w.next_elite = 1e9
+	var wave0: int = w.wave_count()
+	w._update_spawning(1.05 / w.spawn_rate())  # one pack's worth of time
+	_check(w.wave_count() - wave0 == 5, "one pack event spawns the whole pack (%d)" % (w.wave_count() - wave0))
+	# MRL-Survivors: single spawns, no packs
+	var std = await _start("standard", 42)
+	_check(not std.pack_mode(), "MRL-Survivors does not spawn in packs")
+	std.time = 300.0
+	_check(is_equal_approx(std.spawn_rate(), (1.0 + 300.0 / GameData.SPAWN_GROWTH_TIME) * float(std.stage["spawn_mult"]) * std._spawn_ramp() * GameData.SPAWN_COUNT_SCALE), "...and its rate still counts single enemies")
+	std.running = false
+
+
 ## Weapon traits never move the hero (feedback 13): the rapier's Lunge and the riot shield's
 ## Shield Charge reach further instead. An enemy held 190 px away (beyond the plain reach of both,
 ## 135 and 95 px) still gets hit, and the hero standing still stays exactly where it was.
@@ -313,13 +371,13 @@ func _trait_milestones() -> void:
 
 ## HUD layout (feedback 24): the XP bar along the bottom edge with the level just above it; the
 ## version and the map's name top right, above the corner minimap (Test Lab) or the kills.
-## Vault Elite (feedback 58h, 74, 83): each camp size has one randomly chosen camp; clearing it earns
-## that size's Vault Elite, once, one alive at a time; it despawns, and a kill drops a Trait Chest.
+## Vault Guardian (feedback 58h, 74, 83): each camp size has one randomly chosen camp; clearing it earns
+## that size's Vault Guardian, once, one alive at a time; it despawns, and a kill drops a Trait Chest.
 func _vault() -> void:
 	var w = await _quiet_run(31)
 	w.time = 500.0
 	await _frames(3)
-	_check(w.vault_elite == null and w.vault_spawned == 0 and w.vault_pending == 0, "no Vault Elite on a timer, whatever the clock says")
+	_check(w.vault_elite == null and w.vault_spawned == 0 and w.vault_pending == 0, "no Vault Guardian on a timer, whatever the clock says")
 	var by_size := {}
 	var chosen := {}  # size -> its Vault camp
 	for c in w.camps.camps:
@@ -327,7 +385,7 @@ func _vault() -> void:
 			by_size[c.size_id] = []
 		by_size[c.size_id].append(c)
 		if c.vault_camp:
-			_check(not chosen.has(c.size_id), "%s: only one camp carries the Vault Elite" % c.size_id)
+			_check(not chosen.has(c.size_id), "%s: only one camp carries the Vault Guardian" % c.size_id)
 			chosen[c.size_id] = c
 	_check(chosen.size() == 3 and by_size.size() == 3, "each of the three sizes has one chosen camp (%d)" % chosen.size())
 	var earning: Array = GameData.CAMP_ORDER.filter(func(sid): return chosen.has(sid))
@@ -339,16 +397,16 @@ func _vault() -> void:
 		if c != chosen[first]:
 			c.state = "cleared"
 			w.camps.on_camp_cleared(c)
-	_check(w.vault_pending == 0 and w.vault_spawned == 0, "%s: clearing the other camps earns no Vault Elite" % first)
+	_check(w.vault_pending == 0 and w.vault_spawned == 0, "%s: clearing the other camps earns no Vault Guardian" % first)
 	chosen[first].state = "cleared"
 	w.camps.on_camp_cleared(chosen[first])
 	await _frames(3)
 	var v = w.vault_elite
-	_check(v != null and v.elite and v.vault and w.vault_spawned == 1, "%s: clearing its chosen camp earns a Vault Elite" % first)
+	_check(v != null and v.elite and v.vault and w.vault_spawned == 1, "%s: clearing its chosen camp earns a Vault Guardian" % first)
 	if v == null:
 		return
 	var plain = w.spawn_enemy(v.type_id, w.player.position + Vector2(0, 6000), true)
-	_check(v.max_hp >= plain.max_hp * GameData.VAULT_HP_MULT * 0.99 and v.radius > plain.radius, "the Vault Elite is %.1fx a plain elite's HP and bigger" % (v.max_hp / plain.max_hp))
+	_check(v.max_hp >= plain.max_hp * GameData.VAULT_HP_MULT * 0.99 and v.radius > plain.radius, "the Vault Guardian is %.1fx a plain elite's HP and bigger" % (v.max_hp / plain.max_hp))
 	plain.dead = true
 	plain.visible = false
 	v.max_hp = 1e9  # (the hero must not kill it before the despawn check)
@@ -362,13 +420,13 @@ func _vault() -> void:
 	chosen[second].state = "cleared"
 	w.camps.on_camp_cleared(chosen[second])
 	await _frames(3)
-	_check(w.vault_pending == 1 and w.vault_spawned == 1, "only one Vault Elite at a time (the next one waits)")
+	_check(w.vault_pending == 1 and w.vault_spawned == 1, "only one Vault Guardian at a time (the next one waits)")
 	# The first despawns when its time runs out, and the waiting one comes
 	v.vault_t = 0.02
 	await _frames(4)
-	_check(not is_instance_valid(v) or v.dead, "an unkilled Vault Elite despawns (running %s, paused %s)" % [w.running, get_tree().paused])
+	_check(not is_instance_valid(v) or v.dead, "an unkilled Vault Guardian despawns (running %s, paused %s)" % [w.running, get_tree().paused])
 	var v2 = w.vault_elite
-	_check(v2 != null and v2 != v and w.vault_spawned == 2 and w.vault_pending == 0, "the waiting Vault Elite follows")
+	_check(v2 != null and v2 != v and w.vault_spawned == 2 and w.vault_pending == 0, "the waiting Vault Guardian follows")
 	# Killed: a Trait Chest (pid vault) and no plain elite chest
 	if v2 != null:
 		v2.position = w.player.position + Vector2(0, 3000)
@@ -385,7 +443,7 @@ func _vault() -> void:
 	chosen[third].state = "cleared"
 	w.camps.on_camp_cleared(chosen[third])
 	await _frames(3)
-	_check(w.vault_spawned == 3 and w.vault_elite != null, "the third size earns the third (and last) Vault Elite")
+	_check(w.vault_spawned == 3 and w.vault_elite != null, "the third size earns the third (and last) Vault Guardian")
 
 
 func _hud_layout() -> void:

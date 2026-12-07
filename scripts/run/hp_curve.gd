@@ -2,7 +2,7 @@ extends RefCounted
 ## Enemy health over the run, as two editable curves with one point per minute (0:00 to 10:00,
 ## then held flat), smoothed between the points (monotone cubic, so it never overshoots a point).
 ##   normal   - the multiplier on every enemy's base HP (what World._hp_mult() uses, before the stage's own hp_mult)
-##   modified - an extra multiplier for modified enemies (elites, champions, Vault Elites, Warchiefs and the
+##   modified - an extra multiplier for modified enemies (elites, champions, Vault Guardians, Warchiefs; not the
 ##              stage boss), on top of the normal one (World.mod_hp_mult())
 ## The F12 > Health graph edits these and saves them to data/hp_curve.json (an editor / debug run writes
 ## the project file, so the numbers ship with the next export; any other build writes user://).
@@ -12,7 +12,7 @@ const MINUTES := 11
 const FILE_RES := "res://data/hp_curve.json"
 const FILE_USER := "user://hp_curve.json"
 const DEFAULT_NORMAL := [0.70, 0.93, 1.16, 1.39, 1.62, 1.85, 2.08, 2.31, 2.54, 2.77, 3.00]
-const DEFAULT_MODIFIED := [1.0, 1.05, 1.10, 1.15, 1.20, 1.25, 1.30, 1.35, 1.40, 1.45, 1.50]
+const DEFAULT_MODIFIED := [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]  # flat for now (2026-12-05); kept as a dial for elite difficulty
 const MIN_VALUE := 0.1
 const MAX_VALUE := 12.0
 

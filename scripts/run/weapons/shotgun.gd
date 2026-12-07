@@ -27,7 +27,29 @@ func _range() -> float:
 
 
 func dmg() -> float:
-	return super() * (1.4 if has("sawed") else 1.0)
+	return super() * (1.4 if has("sawed") else 1.0) * (payday_mult() if player.payday_t > 0.0 else 1.0)
+
+
+## Payday's damage multiplier: 2x, plus 0.15 per point of Armor with The Boss's Cut.
+func payday_mult() -> float:
+	return GameData.PAYDAY_DAMAGE + (GameData.BOSS_DAMAGE_PER_ARMOR * player.total_armor() if has("rz_boss") else 0.0)
+
+
+## Cut and Run: a dodge during Payday extends the streak; any other dodge gives a short armor buff.
+func on_dodge(_dir: Vector2) -> void:
+	if not (has("rz_cutrun") and bool(world.mode.get("rizzi_payday", false))):
+		return
+	if player.payday_t > 0.0:
+		player.payday_t = minf(GameData.PAYDAY_MAX_TIME, player.payday_t + GameData.CUTRUN_EXTEND)
+		world.spawn_effect("text", player.position + Vector2(0, -50), Color("ffd36b"), 0.0, 0.7, "+%.1fs" % GameData.CUTRUN_EXTEND, 16)
+	else:
+		player.cutrun_t = GameData.CUTRUN_TIME
+		world.spawn_effect("ring", player.position, Color("8fb0d8"), 40.0, 0.2)
+
+
+## Rizzi's Payday (Test Lab): on for her own shotgun when she has the trait and the mode allows it.
+func _payday_on() -> bool:
+	return has("rz_payday") and bool(world.mode.get("rizzi_payday", false))
 
 
 func fire() -> bool:
@@ -122,6 +144,9 @@ func on_projectile_hit(p, e) -> void:
 
 
 func _tick(delta: float) -> void:
+	if player.payday_t > 0.0:  # the streak: the coins run out over its length
+		player.payday_t = maxf(0.0, player.payday_t - delta)
+		player.payday_coins = mini(GameData.PAYDAY_COINS, int(ceil(GameData.PAYDAY_COINS * player.payday_t / GameData.PAYDAY_TIME)))
 	for i in range(pending.size() - 1, -1, -1):
 		pending[i] -= delta
 		if pending[i] <= 0.0:
@@ -165,6 +190,17 @@ func _breach(dir: Vector2) -> void:
 
 ## Close Quarters: a kill within point-blank range heals 1 HP (kill trigger, see Weapon.trigger).
 func _on_kill(e, _amount) -> void:
+	# Payday: kills fill the coin meter, except while the streak runs (no chaining)
+	if _payday_on() and not e.is_prop and player.payday_t <= 0.0:
+		var gain := 1.0
+		if has("rz_boss"):  # The Boss's Cut: 20% of an extra coin per Armor; the whole part is sure, the rest a chance
+			var extra: float = GameData.BOSS_COIN_PER_ARMOR * player.total_armor()
+			gain += floorf(extra) + (1.0 if randf() < extra - floorf(extra) else 0.0)
+		player.payday_coins = mini(GameData.PAYDAY_COINS, player.payday_coins + int(gain))
+		if player.payday_coins >= GameData.PAYDAY_COINS:
+			player.payday_t = GameData.PAYDAY_TIME
+			world.spawn_effect("text", player.position + Vector2(0, -50), Color("ffd36b"), 0.0, 1.0, "PAYDAY!", 20)
+			world.spawn_effect("ring", player.position, Color("ffd36b"), 90.0, 0.3)
 	if has("ev_close") and not e.is_prop and e.position.distance_to(player.position) <= POINT_BLANK:
 		player.heal(1.0)
 

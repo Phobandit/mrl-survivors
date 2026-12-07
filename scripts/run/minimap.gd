@@ -176,7 +176,11 @@ func _draw() -> void:
 			draw_arc(p, rr, 0.0, TAU, 24, Color(site.color, 0.55), 1.5)
 			_text(font, "?", p + Vector2(0, 5), 14, Color(site.color, 0.8))
 			if not corner:
-				_text(font, site.window_text(), p + Vector2(0, rr + 14.0), 12, Color(site.color.lightened(0.3), 0.9))
+				var wt: String = site.window_text()
+				var tw := font.get_string_size(wt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+				var wc := Color(site.color.lightened(0.3), 0.9)
+				_text(font, wt, p + Vector2(6, rr + 14.0), 12, wc)
+				site.draw_hourglass(self, p + Vector2(6.0 - tw / 2.0 - 6.0, rr + 9.0), 10.0, wc)
 		else:
 			_pip(_clamp_edge(p), Color(site.color, 0.6), 3.5)
 	# Loot worth walking to (not gems or crystals)
@@ -200,7 +204,7 @@ func _draw() -> void:
 			draw_circle(gp, 5.5 + pulse, OUTLINE)
 			draw_circle(gp, 4.0 + pulse * 0.6, GameData.GOBLIN_COLOR)
 			_text(font, "$", gp + Vector2(0, 4), 10, OUTLINE)
-	# The Vault Elite: always shown, a gold chest marker
+	# The Vault Guardian: always shown, a gold chest marker
 		var ve = world.vault_elite
 		if ve != null and is_instance_valid(ve) and not ve.dead:
 			var vp := to_map(ve.global_position)

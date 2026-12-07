@@ -163,8 +163,62 @@ func _skip_prompt() -> void:
 	Tutorial.skip_part(false)
 	_check(Tutorial.step_id() == "eq_wait" and SaveSlots.has_flag("event:tutorial_done") and not Meta.equipment_unlocked(), "Skip in Abby's part moves on to Daisy's (%s)" % Tutorial.step_id())
 	Tutorial.skip_part(false)
-	_check(not Tutorial.is_active() and Meta.tutorial == "done" and Meta.equipment_unlocked() and Meta.free_armor_claimed() and not Meta.find_item(Meta.free_armor_uid()).is_empty(), "Skip in Daisy's part ends it and still gives the free Body Armor")
+	_check(Meta.tutorial == "q_wait" and Meta.equipment_unlocked() and Meta.free_armor_claimed() and not Meta.find_item(Meta.free_armor_uid()).is_empty(), "Skip in Daisy's part ends it and still gives the free Body Armor")
 	_check(Meta.equipment_summons_open(), "...and opens the Equipment Banners")
+	# Either order: at the Quests part's wait, unlocking consumables plays Daisy's consumables part first
+	# and then goes back to waiting; then the timer starts the Quests part.
+	_check(Tutorial.step_id() == "q_wait", "waiting for the Quests part (%s)" % Tutorial.step_id())
+	Meta.unlock_consumables()
+	_check(Tutorial.step_id() in ["c_exit", "c_daisy"] and Meta.tutorial_return == "q_wait", "consumables unlocked first: their part plays (%s)" % Tutorial.step_id())
+	Tutorial.skip_part(false)
+	_check(Tutorial.step_id() == "q_wait" and "cons" in Meta.side_done, "...then back to waiting for the Quests part (%s)" % Tutorial.step_id())
+	Tutorial.notify("quests_time")
+	_check(Tutorial.step_id() in ["q_exit", "q_daisy"] and Tutorial._entry == "quests_time", "after enough play time the Quests part starts (%s)" % Tutorial.step_id())
+	Tutorial.skip_part(false)
+	_check(not Tutorial.is_active() and Meta.tutorial == "done", "both done: the tutorial is over (%s)" % Meta.tutorial)
+	# The Quests window is already open when Daisy asks to open it: no hanging on "open the app"
+	Meta.side_done = []
+	Meta.tutorial = "q_app"
+	main.show_pc("desktop")
+	await _frames(3)
+	_desktop().open_window(load("res://scripts/ui/pc/quests/quests_window.gd"))
+	await _frames(3)
+	Tutorial._resume()
+	await _frames(5)
+	_check(Tutorial.step_id() == "q_info", "Quests already open at the 'open Quests' step moves on (%s)" % Tutorial.step_id())
+	Tutorial.skip()
+	# Quests was opened early and is minimized (Parley opened over it): bringing it back moves on
+	Meta.side_done = []
+	Meta.tutorial = "eq_wait"
+	main.show_pc("desktop")
+	await _frames(3)
+	var quests_script = load("res://scripts/ui/pc/quests/quests_window.gd")
+	_desktop().open_window(quests_script)
+	await _frames(3)
+	var quests_win = _desktop().window
+	_desktop().minimize_window(quests_win)
+	Tutorial.skip()
+	Meta.side_done = []
+	Meta.tutorial = "q_app"
+	Tutorial._resume()
+	await _frames(5)
+	_check(Tutorial.step_id() == "q_app", "Quests minimized at the 'open Quests' step: still waiting (%s)" % Tutorial.step_id())
+	_desktop().open_window(quests_script)
+	await _frames(5)
+	_check(Tutorial.step_id() == "q_info", "bringing the minimized Quests back moves on (%s)" % Tutorial.step_id())
+	Tutorial.skip()
+	# ...and the usual way: the app opens while that step waits
+	Meta.side_done = []
+	Meta.tutorial = "q_app"
+	main.show_pc("desktop")
+	await _frames(3)
+	Tutorial._resume()
+	await _frames(3)
+	_check(Tutorial.step_id() == "q_app", "waiting for Quests to be opened (%s)" % Tutorial.step_id())
+	_desktop().open_window(load("res://scripts/ui/pc/quests/quests_window.gd"))
+	await _frames(5)
+	_check(Tutorial.step_id() == "q_info", "opening Quests moves on (%s)" % Tutorial.step_id())
+	Tutorial.skip()
 	await get_tree().create_timer(1.0).timeout
 	_check(store.messages("dm_abby").is_empty(), "no Abby messages after skipping (%d)" % store.messages("dm_abby").size())
 	Tutorial.skip()
@@ -399,9 +453,18 @@ func _run() -> void:
 	await _frames(3)
 	await _click_control(_icon("survivors"), true)
 	_check(main.current.get_script() != main.PcScreen, "while Daisy's part waits, nothing blocks")
+	# The Quests part is a side part: opening the app while the equipment part still waits starts it
+	# at once (the early entrance), and when it ends the tutorial goes back to waiting for the run.
+	Tutorial.notify("quests_opened")
+	_check(Meta.quests_seen and Tutorial.step_id() in ["q_exit", "q_daisy"] and Meta.tutorial_return == "eq_wait" and Tutorial._entry == "quests_opened", "opening the Quests app early starts Daisy's Quests part (%s)" % Tutorial.step_id())
+	_check(not Meta.equipment_summons_open(), "...while the Equipment Banners stay locked")
+	Tutorial.skip_part(false)
+	_check(Tutorial.step_id() == "eq_wait" and "quests" in Meta.side_done and Meta.tutorial_return == "", "ending it goes back to waiting for the equipment part (%s)" % Tutorial.step_id())
 	await _daisy_part(store)
-	_check(not Tutorial.is_active() and Meta.tutorial == "done", "tutorial finished")
+	_check(Meta.tutorial == "c_wait", "Daisy's equipment part finished; the Quests part was played already, so only consumables wait (%s)" % Meta.tutorial)
 	_check(Meta.equipment_summons_open() and Meta.can_pull("equip_common", 1) == (Meta.crystals >= 100), "the finished equipment tutorial opens the Equipment Banners")
+	Tutorial.skip_part(false)  # skip the consumables part
+	_check(Meta.tutorial == "done", "skipping it ends the tutorial (%s)" % Meta.tutorial)
 	main.show_pc("desktop")
 	await _frames(3)
 	await _click_control(_icon("survivors"), true)

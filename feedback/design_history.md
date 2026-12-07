@@ -125,8 +125,6 @@ The old Haven town screen was retired in favour of the PC desktop apps (Royal Pa
 15. **Equipment Summons: no buying yet, "Coming Soon!" notice; fresh saves start with 0 crystals** (2026-12-01 04:08, `shots/2026-12-01_040805.png`). Done 2026-12-01.
    Equipment Banners stay listed but can't be summoned on: the buttons are disabled with a "Coming Soon!" notice (also on Haven's summon screen). One switch reopens them: `GameData.equipment_summons_open`. Daisy's messages and hints now say the banners are coming soon. The 900 crystals came from the PC-wide tutorials-off setting (item 25): a reset user now starts with tutorials on and 0 crystals.
 
-
-
 ## Code comments that named Haven
 
 Removed 2026-12-03 (the Haven screen no longer exists):
@@ -148,3 +146,19 @@ Values from before a rebalance, moved out of code comments on 2026-12-03 (curren
 | `CAMP_CACHE_CRYSTALS` | 6-10 | now 3-6; crystal economy |
 | `SPAWN_GROWTH_TIME` | 16 | now 24; 16 felt far too dense by 6 minutes |
 | `stun_pct` stat | named "Stun Duration" | now "Status Duration", covers every timed status |
+
+## Items moved from the to-do list on 2026-12-07 (superseded by later items)
+
+These were first passes or decisions that a later item replaced. Their numbers stay reserved.
+
+55. **Pause menu: stats behind a button** (2026-12-03 04:36, `shots/2026-12-03_043602.png`). Built 2026-12-03; played: easy to find, hard to read (see 76).
+   The pause menu is short again (Resume, Stats and traits, volume, Abandon Run). The stats grid, equipment line and weapon traits moved to a "Stats and traits" page (`hud.gd` `show_pause_stats`; Back or Esc returns).
+56. **Banish shouldn't repopulate the slot** (2026-12-03 04:42, `shots/2026-12-03_044259.png`). Built 2026-12-03; superseded by 70 (played: works).
+   A banished card just disappears (`world.gd` `banish_card`). The last card can be banished too: the menu then says "Every card was banished." with a Continue button (`world.skip_empty_offer`) that spends the pick and takes nothing (level-up or weapon reward). `lab_test` and `smoke_test` updated.
+59. **Marker on camp enemies** (2026-12-03 05:08, `shots/2026-12-03_050855.png`). Built 2026-12-03; played: the pennant doesn't read (see 78).
+   Camp guards draw a small red pennant beside their feet (`enemy.gd` `_draw`, when `camp != null`).
+61. **Elites as the source of weapon levels** (2026-12-03 07:16, `shots/2026-12-03_071612.png`). Decided 2026-12-04 (see 75). Original note:
+   Event chests shouldn't carry both weapon traits and weapon levels; elites that spawn through the run should be where weapon levels come from, instead of dropping a free level-up. Overlaps 58a / 58h (regular elites keep today's chest; the Vault Elite gives the weapon level).
+74. **Vault Elite: marker, message, trigger** (2026-12-04 04:05, `shots/2026-12-04_040540.png`). All three built 2026-12-04; played: the trigger changes again (see 83). Confirmed by you: 3 at most with today's camp sizes.
+   Built: no edge arrow any more (`offscreen_indicators.gd`); a spawn popup replaces the plain banner: a gold framed card, "VAULT ELITE" with a line saying the gold chest on the map marks it (`hud.gd` `show_vault_alert`, 5 s). The minimap chest stays. (c) No timer any more: clearing half (rounded down) of a size's camps earns one Vault Elite, once per size (`camp_director.gd` `on_camp_cleared`, `world.gd` `earn_vault_elite` / `vault_pending`); one alive at a time, an earned one waits its turn. `GameData.VAULT_FIRST`, `VAULT_INTERVAL` and `VAULT_LAST_CALL` are gone. `camp_test` `_vault` rewritten and passes.
+   Reads differently and is tough enough. Changes: (a) minimap marker only, no edge arrow; (b) a special message popup when one spawns; (c) no spawn timer. A Vault Elite spawns after the player clears half (rounded down) of the camps of a size: one when half the small camps (Outposts) are cleared, one for half the medium (Camps), one for half the large (Strongholds). I read this as one Vault Elite per size, 3 in a run at most (about 1 Stronghold of 2, 1 Camp of 3, 2-4 Outposts); say if you meant one for each camp cleared past half. `GameData.VAULT_*` timers go away.

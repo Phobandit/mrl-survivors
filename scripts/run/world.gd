@@ -60,6 +60,7 @@ var time := 0.0
 var kills := 0
 var crystals_found := 0
 var spawn_acc := 0.0
+var pack_opened := false
 var next_elite := 60.0  # set from the stage in _ready
 var next_swarm := 30.0
 var pending_levelups := 0
@@ -72,9 +73,9 @@ var burned_count := 0       # enemies set ablaze this run (hero challenges, Meta
 var guards_killed := 0      # camp guards defeated this run
 var goblin_cd := 0.0        # seconds until another Hoarder Goblin may spawn
 var goblin_check_t := 0.0
-var vault_pending := 0                 # Vault Elites earned (camps cleared) and waiting to spawn
-var vault_earned := {}                 # camp size id -> true once its Vault Elite was earned
-var vault_elite = null                  # the live Vault Elite, if any
+var vault_pending := 0                 # Vault Guardians earned (camps cleared) and waiting to spawn
+var vault_earned := {}                 # camp size id -> true once its Vault Guardian was earned
+var vault_elite = null                  # the live Vault Guardian, if any
 var vault_spawned := 0                  # this run (tests)
 var gems_merged := 0 # offscreen gems folded into neighbours this run (tests)
 var prop_count := 0
@@ -114,6 +115,10 @@ var offer: Array = []            # the level-up cards on screen now
 # Debug tuning (F12 > Tuning; this run only, never saved): per enemy type a base HP and a spawn
 # weight that replace the data's. They apply to enemies spawned from then on. (Enemy health over
 # time is the saved curve in F12 > Health, see hp_curve.gd.)
+var debug_rate_mult := 1.0            # multiplies the steady spawn rate (enemies per second; packs per second in pack mode)
+var debug_density := 1.0              # pack mode: multiplies the map's density (pack sizes)
+var debug_pack_spread := 70.0         # pack mode: how far round its spot a pack's members land (px)
+var debug_enemy_pack := {}            # enemy id -> [min, max] pack size override (pack mode)
 var debug_enemy_hp := {}              # enemy id -> base HP override
 var debug_enemy_weight := {}          # enemy id -> spawn weight override (0 stops it spawning)
 # Weapon rewards: picks waiting to show, {"kind": "new" (a new
@@ -361,11 +366,11 @@ func _pick_type(strongest: bool = false, at_time: float = -1.0) -> String:
 ## (scripts/run/hp_curve.gd, edited in F12 > Health; it already includes the old 0.7 base scale).
 func _hp_mult(at_time: float = -1.0) -> float:
 	var t := time if at_time < 0.0 else at_time
-	return float(stage["hp_mult"]) * HpCurve.normal_at(t)
+	return float(stage["hp_mult"]) * float(mode.get("hp_scale", 1.0)) * HpCurve.normal_at(t)
 
 
-## The extra health multiplier for modified enemies (elites, champions, Vault Elites, Warchiefs and
-## the boss), on top of `_hp_mult`.
+## The extra health multiplier for modified enemies (elites, champions, Vault Guardians, Warchiefs; not
+## the stage boss), on top of `_hp_mult`.
 func mod_hp_mult(at_time: float = -1.0) -> float:
 	return HpCurve.modified_at(time if at_time < 0.0 else at_time)
 
@@ -382,15 +387,56 @@ func _spawn_ramp() -> float:
 	return lerpf(GameData.SPAWN_RAMP_START, 1.0, clampf(time / GameData.SPAWN_RAMP_TIME, 0.0, 1.0))
 
 
-func _update_spawning(delta: float) -> void:
-	var rate := (1.0 + time / GameData.SPAWN_GROWTH_TIME) * float(stage["spawn_mult"]) * _spawn_ramp() * GameData.SPAWN_COUNT_SCALE  # enemies per second
+## True when the steady spawns arrive in packs (GAME_MODES "pack_spawns": Test Lab).
+func pack_mode() -> bool:
+	return bool(mode.get("pack_spawns", false))
+
+
+## Steady spawning: enemies per second, or packs per second in pack mode (the F12 > Tuning rate
+## multiplier included).
+func spawn_rate() -> float:
+	var rate := (1.0 + time / GameData.SPAWN_GROWTH_TIME) * float(stage["spawn_mult"]) * _spawn_ramp() * GameData.SPAWN_COUNT_SCALE
 	if boss_spawned:
 		rate = (1.0 + GameData.RUN_LENGTH / GameData.SPAWN_GROWTH_TIME) * float(stage["spawn_mult"]) * float(boss_def["spawn_rate_mult"]) * GameData.SPAWN_COUNT_SCALE
-	spawn_acc += rate * delta
+	if pack_mode():
+		rate = maxf(rate / GameData.PACK_RATE_DIVISOR, GameData.PACK_MIN_RATE)  # early on, don't wait ~30 s for a pack
+	return rate * float(mode.get("spawn_rate_scale", 1.0)) * debug_rate_mult
+
+
+## The map's density: scales every pack's size (1.0 = normal; a hard mode or map modifier raises it).
+func map_density() -> float:
+	return float(stage.get("density", 1.0)) * debug_density
+
+
+## A pack of this type: its [min, max] rolled, times the map's density, at least one.
+func roll_pack_size(type_id: String) -> int:
+	var range_: Array = debug_enemy_pack.get(type_id, GameData.ENEMY_PACKS.get(type_id, [1, 1]))
+	return maxi(1, roundi(float(randi_range(int(range_[0]), int(range_[1]))) * map_density()))
+
+
+## `n` enemies of one type arriving together in a loose group round one spot just off screen.
+func _spawn_pack(type_id: String, n: int) -> void:
+	var center := _spawn_pos()
+	for i in n:
+		if wave_count() >= MAX_ENEMIES:
+			break
+		var off := Vector2.ZERO if i == 0 else Vector2.from_angle(randf() * TAU) * sqrt(randf()) * debug_pack_spread
+		spawn_enemy(type_id, center + off, false)
+
+
+func _update_spawning(delta: float) -> void:
+	if pack_mode() and not pack_opened:  # the first pack is nearly due at the start (feedback 97)
+		pack_opened = true
+		spawn_acc = GameData.PACK_OPENING_ACC
+	spawn_acc += spawn_rate() * delta
 	while spawn_acc >= 1.0:
 		spawn_acc -= 1.0
 		if wave_count() < MAX_ENEMIES:
-			spawn_enemy(_pick_type(), _spawn_pos(), false)
+			if pack_mode():
+				var type_id := _pick_type()
+				_spawn_pack(type_id, roll_pack_size(type_id))
+			else:
+				spawn_enemy(_pick_type(), _spawn_pos(), false)
 	if boss_spawned:
 		return  # no swarms or elites during the boss fight
 	_update_goblin_spawner(delta)
@@ -404,7 +450,7 @@ func _update_spawning(delta: float) -> void:
 		hud.show_banner("An elite foe approaches!", "warning")
 
 
-## The Vault Elite (GameData.VAULT_*): earned by clearing each size's chosen camp (see
+## The Vault Guardian (GameData.VAULT_*): earned by clearing each size's chosen camp (see
 ## `earn_vault_elite`), one at a time, and despawns when its time runs out. A kill drops a Trait
 ## Chest (on_enemy_killed).
 func _update_vault(delta: float) -> void:
@@ -420,7 +466,7 @@ func _update_vault(delta: float) -> void:
 				v.visible = false
 				enemies_dirty = true
 				spawn_effect("ring", v.position, GameData.VAULT_COLOR, 80.0, 0.5)
-				hud.show_banner("The Vault Elite slipped away.", "warning")
+				hud.show_banner("The Vault Guardian slipped away.", "warning")
 		return
 	if vault_pending <= 0:
 		return
@@ -428,7 +474,7 @@ func _update_vault(delta: float) -> void:
 	spawn_vault_elite(_spawn_pos())
 
 
-## The camp of size sid that carries the Vault Elite was just cleared: one is earned, once per
+## The camp of size sid that carries the Vault Guardian was just cleared: one is earned, once per
 ## size (it spawns as soon as none is alive).
 func earn_vault_elite(sid: String) -> void:
 	if vault_earned.has(sid):
@@ -1010,7 +1056,7 @@ func on_enemy_killed(e) -> void:
 	if e.xp <= 0:
 		return  # split-off minis drop nothing
 	if e.elite:
-		if e.vault:  # a Vault Elite always drops a Trait Chest
+		if e.vault:  # a Vault Guardian always drops a Trait Chest
 			spawn_pickup("trait_chest", e.position, 1, "vault")
 		elif e.camp == null:  # (a Camp's elite guard doesn't: Camps give a Trait Chest instead)
 			spawn_pickup("chest", e.position, 1)
@@ -1300,8 +1346,8 @@ func _collect(p) -> void:
 		"camp_chest":  # a Stronghold's Warchief: a pick of event traits
 			open_event_chest("STRONGHOLD")
 		"trait_chest":
-			if p.pid == "vault":  # a Vault Elite: a pick of three event traits
-				open_event_chest("VAULT ELITE")
+			if p.pid == "vault":  # a Vault Guardian: a pick of three event traits
+				open_event_chest("VAULT GUARDIAN")
 			else:
 				open_trait_chest()
 		"cache":  # a camp's Supply Cache: crystals, XP and a heal (an Outpost's also gives a weapon or a weapon trait)
@@ -1631,6 +1677,7 @@ func choose_upgrade(o: Dictionary, echo: bool = false) -> void:
 		player.apply_upgrade(o)
 		spawn_effect("text", player.position + Vector2(0, -34), GameData.CONSUMABLES["echo"]["color"], 0.0, 1.2, "Echo!", 18)
 	player.apply_upgrade(o)
+	Meta.quest_add("levelups")  # (the "Pick 100 level-up cards" challenge counts every level-up card taken)
 	if o["kind"] == "add_trait" and not trait_queue.is_empty():
 		trait_queue.pop_front()
 	pending_levelups -= 1
@@ -1799,6 +1846,7 @@ func _end_run(victory: bool) -> void:
 		"hero": player.hero_id, "time": time, "kills": kills, "victory": victory,
 		"level": player.level, "elite_kills": elite_kills, "boss_kills": boss_kills,
 		"tokens": tokens_found, "stage": stage_id, "burned": burned_count, "guards_killed": guards_killed,
+		"events": int(events.stats["completed"]) if events != null else 0, "camps": _camps_cleared(),
 		"weapons": player.weapons.values().map(func(w): return w.run_record()),
 	})
 	get_tree().paused = true
@@ -1806,6 +1854,16 @@ func _end_run(victory: bool) -> void:
 	Tutorial.notify("run_ended")
 	if game_mode == "standard":
 		Tutorial.notify("standard_run_ended")  # (Daisy's equipment tutorial waits for one)
+
+
+## Camps cleared this run (all sizes), for the quests.
+func _camps_cleared() -> int:
+	if camps == null:
+		return 0
+	var n := 0
+	for sid in camps.summary():
+		n += int(camps.summary()[sid][0])
+	return n
 
 
 func compute_reward(victory: bool) -> int:

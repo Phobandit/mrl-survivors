@@ -6,7 +6,9 @@ const UI = preload("res://scripts/ui/ui.gd")
 const Indicators = preload("res://scripts/run/offscreen_indicators.gd")
 const Minimap = preload("res://scripts/run/minimap.gd")
 const DodgeMeter = preload("res://scripts/run/dodge_meter.gd")
+const PaydayMeter = preload("res://scripts/run/payday_meter.gd")
 const WeaponIcon = preload("res://scripts/ui/weapon_icon.gd")
+const CharacterSheet = preload("res://scripts/ui/character_sheet.gd")
 const WeaponSlot = preload("res://scripts/ui/weapon_slot.gd")
 const TraitIcon = preload("res://scripts/ui/trait_icon.gd")
 const BuffIcon = preload("res://scripts/ui/buff_icon.gd")
@@ -33,6 +35,9 @@ var weapon_row: HBoxContainer  # held weapon icons (bottom-right)
 var weapon_key := ""
 const WEAPON_ICON_SIZE := 52.0
 var trait_box: VBoxContainer   # generic trait icons, grouped by rarity (left edge)
+var trait_list: VBoxContainer  # the groups inside trait_box; hidden while collapsed
+var trait_toggle: Button       # the collapse / open arrow above the trait icons
+var traits_collapsed := false
 var trait_key := ""            # what trait_box currently shows; rebuilt when it changes
 var tooltip: PanelContainer    # details of the hovered trait / weapon icon
 var tooltip_icon: Control      # the icon it describes
@@ -41,7 +46,7 @@ const TRAIT_ICON_SIZE := 44.0
 const TRAIT_COLUMNS := 4
 var banner: Label
 var banner_time := 0.0
-var vault_alert: PanelContainer  # the Vault Elite's spawn popup (built on first use)
+var vault_alert: PanelContainer  # the Vault Guardian's spawn popup (built on first use)
 var vault_alert_time := 0.0
 var boss_box: VBoxContainer
 var boss_bar: ProgressBar
@@ -192,6 +197,21 @@ func setup(w) -> void:
 	trait_box.grow_vertical = Control.GROW_DIRECTION_BOTH
 	trait_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(trait_box)
+	trait_toggle = Button.new()
+	trait_toggle.text = "<"
+	trait_toggle.flat = true
+	trait_toggle.focus_mode = Control.FOCUS_NONE
+	trait_toggle.tooltip_text = Loc.t("Hide or show your traits")
+	trait_toggle.custom_minimum_size = Vector2(28, 22)
+	trait_toggle.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	trait_toggle.add_theme_font_size_override("font_size", 16)
+	trait_toggle.add_theme_color_override("font_color", Color(0.85, 0.85, 0.95, 0.85))
+	trait_toggle.visible = false
+	trait_toggle.pressed.connect(_toggle_traits)
+	trait_box.add_child(trait_toggle)
+	trait_list = UI.vbox(6)
+	trait_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	trait_box.add_child(trait_list)
 
 	# Dodge cooldown, bottom-centre (weapons bottom-right)
 	var dodge := DodgeMeter.new()
@@ -202,6 +222,18 @@ func setup(w) -> void:
 	dodge.offset_top = -102 - XP_BAR_H
 	dodge.offset_bottom = -10 - XP_BAR_H
 	root.add_child(dodge)
+
+	# Rizzi's Payday coin meter, just right of the dodge button (Test Lab)
+	var rz: Array = world.player.hero_traits.filter(func(t): return String(t).begins_with("rz_"))
+	if not rz.is_empty() and bool(world.mode.get("rizzi_payday", false)):
+		var payday := PaydayMeter.new()
+		payday.world = world
+		payday.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+		payday.offset_left = 48
+		payday.offset_right = 198
+		payday.offset_top = -78 - XP_BAR_H
+		payday.offset_bottom = -38 - XP_BAR_H
+		root.add_child(payday)
 
 	banner = UI.label("", 28, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 6)
 	banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
@@ -615,8 +647,9 @@ func _update_traits(p) -> void:
 	if key == trait_key:
 		return
 	trait_key = key
-	for ch in trait_box.get_children():
+	for ch in trait_list.get_children():
 		ch.queue_free()
+	trait_toggle.visible = not p.generic_tiers.is_empty()
 	for tier in range(GameData.GENERIC_TIER_NAMES.size() - 1, -1, -1):
 		var ids: Array = []
 		for gid in GameData.GENERIC_TRAITS:  # fixed order, so icons don't jump around
@@ -627,7 +660,7 @@ func _update_traits(p) -> void:
 		var col: Color = GameData.GENERIC_TIER_COLORS[tier]
 		var group := UI.vbox(2)
 		group.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		trait_box.add_child(group)
+		trait_list.add_child(group)
 		group.add_child(UI.label(GameData.GENERIC_TIER_NAMES[tier].to_upper(), 12, col.lightened(0.35), HORIZONTAL_ALIGNMENT_LEFT, 3))
 		var grid := GridContainer.new()
 		grid.columns = TRAIT_COLUMNS
@@ -645,6 +678,12 @@ func _update_traits(p) -> void:
 			_hoverable(icon)
 
 
+func _toggle_traits() -> void:
+	traits_collapsed = not traits_collapsed
+	trait_list.visible = not traits_collapsed
+	trait_toggle.text = ">" if traits_collapsed else "<"
+
+
 func show_banner(text: String, sound: String = "") -> void:
 	if sound != "":
 		Sfx.play(sound)
@@ -653,7 +692,7 @@ func show_banner(text: String, sound: String = "") -> void:
 	banner.modulate.a = 1.0
 
 
-## The Vault Elite's spawn popup: a gold framed card under the banner line, for about 5 s.
+## The Vault Guardian's spawn popup: a gold framed card under the banner line, for about 5 s.
 func show_vault_alert() -> void:
 	Sfx.play("warning")
 	if vault_alert == null:
@@ -667,8 +706,8 @@ func show_vault_alert() -> void:
 		vault_alert.offset_top = 190
 		var v := UI.vbox(2)
 		vault_alert.add_child(v)
-		v.add_child(UI.label("VAULT ELITE", 26, col, HORIZONTAL_ALIGNMENT_CENTER, 5))
-		var sub := UI.wrap_label(Loc.t("A gold chest on your map marks it. Kill it before it slips away for a Trait Chest and a weapon level."), 14, Color(0.9, 0.86, 0.72), HORIZONTAL_ALIGNMENT_CENTER)
+		v.add_child(UI.label("VAULT GUARDIAN", 26, col, HORIZONTAL_ALIGNMENT_CENTER, 5))
+		var sub := UI.wrap_label(Loc.t("A gold chest on your map marks it. Kill it before it slips away for a pick of three event traits."), 14, Color(0.9, 0.86, 0.72), HORIZONTAL_ALIGNMENT_CENTER)
 		sub.custom_minimum_size.x = 420
 		v.add_child(sub)
 		root.add_child(vault_alert)
@@ -1159,97 +1198,182 @@ func show_pause() -> void:
 	resume.call_deferred("grab_focus")
 
 
-## The pause menu's second page (feedback 2026-12-03): character stats, worn equipment and the
-## weapon traits taken. Back (or Esc) returns to the pause menu.
+## The pause menu's second page: the same character sheet as the C screen (Back or Esc returns).
 func show_pause_stats() -> void:
-	var v := _open_modal(0.6)
-	mode = "pause_stats"
+	show_character(true)
+
+
+## The character screen (feedback 76; C during a run, or the pause menu's "Stats and traits"): the
+## sheet on the left, an Equipment tab and a Traits tab on the right. C or Esc closes it (or goes
+## back to the pause menu when it was opened from there).
+func show_character(from_pause: bool = false) -> void:
+	var tab := sheet_tab
+	_close_modal()
+	modal_opened_ms = Time.get_ticks_msec()
+	mode = "pause_stats" if from_pause else "sheet"
 	get_tree().paused = true
-	v.add_child(UI.label("STATS", 32, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER, 3))
-	v.add_child(_stats_grid(world.player))
-	var gear := GameData.describe_mods(Meta.get_equipment_mods())  # already included in the stats above
-	var gear_label := UI.wrap_label(Loc.t("Equipment (included above):  %s") % (gear if gear != "" else Loc.t("none worn")), 13, Color("9fe8a0"), HORIZONTAL_ALIGNMENT_CENTER)
-	gear_label.custom_minimum_size.x = 620
-	v.add_child(gear_label)
-	v.add_child(_weapon_traits_list(world.player))
-	var back := UI.button("Back", 20, Color("3a6fd8"))
-	back.custom_minimum_size.x = 320
-	back.pressed.connect(show_pause)
-	v.add_child(back)
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.3)  # light, so the run stays visible between the two panels
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(shade)
+	modal = shade
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 20)
+	shade.add_child(margin)
+	var cols := UI.hbox(18)
+	cols.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	margin.add_child(cols)
+	var p = world.player
+	# Left: the sheet
+	var left := UI.panel(Color(0.07, 0.08, 0.13, 0.97), UI.GOLD.darkened(0.3))
+	left.custom_minimum_size.x = 520
+	left.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cols.add_child(left)
+	var lscroll := ScrollContainer.new()
+	lscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	lscroll.custom_minimum_size.y = 410
+	left.add_child(lscroll)
+	var title := Loc.t("%s   Level %d   %s") % [p.hero["name"], p.level, UI.fmt_time(world.time)]
+	var proj: bool = p.weapons.values().any(func(w): return w.is_projectile())
+	var sheet := CharacterSheet.build(title, p.hero, p.stats, sheet_sources(p), proj, GameData.HEROES[p.hero_id]["color"])
+	sheet.custom_minimum_size.x = 470
+	lscroll.add_child(sheet)
+	# Right: tabs
+	var right := UI.panel(Color(0.07, 0.08, 0.13, 0.97), Color(0.28, 0.33, 0.5))
+	var gap := Control.new()  # the middle stays open: the run is still visible
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.add_child(gap)
+	right.custom_minimum_size = Vector2(420, 0)
+	right.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cols.add_child(right)
+	var rv := UI.vbox(10)
+	right.add_child(rv)
+	var tabs := UI.hbox(8)
+	rv.add_child(tabs)
+	var body := ScrollContainer.new()
+	body.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.custom_minimum_size.y = 410 - 56
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var content := UI.vbox(8)
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(content)
+	var tab_buttons := {}
+	var fill := func(which: String):
+		sheet_tab = which
+		for c in content.get_children():
+			c.queue_free()
+		content.add_child(_equipment_tab(p) if which == "equipment" else _traits_tab(p))
+		for k in tab_buttons:
+			tab_buttons[k].self_modulate = Color.WHITE if k == which else Color(0.6, 0.6, 0.7)
+	for t in [["equipment", "Equipment"], ["traits", "Traits"]]:
+		var tb := UI.button(t[1], 16, Color("3a6fd8"))
+		tb.custom_minimum_size.x = 110
+		tb.pressed.connect(func(): fill.call(t[0]))
+		tab_buttons[t[0]] = tb
+		tabs.add_child(tb)
+	tabs.add_child(Control.new())
+	tabs.get_child(tabs.get_child_count() - 1).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var back := UI.button("Back" if from_pause else "Close (C)", 15, Color("3a6fd8"))
+	back.custom_minimum_size.x = 110
+	back.pressed.connect(show_pause if from_pause else _resume)
+	tabs.add_child(back)
+	rv.add_child(body)
+	fill.call(tab)
 	back.call_deferred("grab_focus")
 
 
-## The pause menu's "Weapon traits" block: per weapon you carry, every trait taken this run
-## (tier traits, then event traits). Scrolls when it gets long.
-func _weapon_traits_list(p) -> Control:
-	var box := UI.vbox(2)
-	box.custom_minimum_size.x = 620
-	box.add_child(UI.label(Loc.t("Weapon traits"), 15, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+var sheet_tab := "equipment"
+
+
+## Where the sheet's numbers come from, for the hover breakdown.
+func sheet_sources(p) -> Array:
+	var out: Array = []
+	var rank: float = (p.copies - 1) * GameData.HERO_RANK_BONUS
+	if rank > 0.0:
+		out.append({"name": "Hero rank", "mods": {"might_pct": rank, "max_hp_pct": rank}})
+	out.append({"name": "Hero perk", "mods": p.hero["perk"]})
+	out.append({"name": "Equipment", "mods": Meta.get_equipment_mods()})
+	if GameData.RELICS_ENABLED:
+		out.append({"name": "Toys", "mods": Meta.get_relic_mods()})
+	for wid in p.weapons:
+		out.append({"name": GameData.WEAPONS[wid]["name"], "mods": p.weapons[wid].trait_mods()})
+	out.append({"name": "Level-up cards", "mods": p.generic_mods})
+	var buff_mods := {}
+	for bid in p.buffs:
+		GameData.add_mods(buff_mods, GameData.POWERUPS[bid]["mods"])
+	out.append({"name": "Power-ups", "mods": buff_mods})
+	return out
+
+
+## Right-hand tab: the six equipment slots, each item with its name and affixes.
+func _equipment_tab(_p) -> Control:
+	var v := UI.vbox(8)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for slot in GameData.EQUIP_SLOTS:
+		var it := Meta.equipped_item(slot)
+		var noun: String = GameData.EQUIP_SLOT_NOUNS[slot]
+		if it.is_empty():
+			v.add_child(UI.label("%s:  %s" % [Loc.t(noun), Loc.t("empty")], 15, UI.MUTED))
+			continue
+		var col: Color = GameData.RARITY_COLORS[int(it["rarity"])]
+		v.add_child(UI.label(GameData.equipment_name(it), 17, col))
+		for aid in GameData.affixes_by_strength(it):
+			v.add_child(UI.label("   " + GameData.describe_affix(aid, float(it["affixes"][aid])), 14, Color("9fe8a0")))
+		if String(it.get("unique", "")) != "":
+			var u: Dictionary = GameData.EQUIPMENT_UNIQUES[it["unique"]]
+			var ul := UI.wrap_label("   " + String(u["desc"]), 13, Color("ffd9a0"))
+			ul.custom_minimum_size.x = 380
+			v.add_child(ul)
+	return v
+
+
+## Right-hand tab: hero traits, each weapon's traits (tier and event, with their text) and the
+## level-up cards taken.
+func _traits_tab(p) -> Control:
+	var v := UI.vbox(6)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var n_tier := 0
 	var n_event := 0
 	for wid in p.weapons:
 		n_tier += p.weapons[wid].traits.size()
 		n_event += p.weapons[wid].event_traits.size()
-	box.add_child(UI.label(Loc.t("Traits taken: %d  (event %d)") % [n_tier + n_event, n_event], 13, UI.GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UI.label(Loc.t("Traits taken: %d  (event %d)") % [n_tier + n_event, n_event], 14, UI.GOLD))
 	for wid in p.weapons:
 		var w = p.weapons[wid]
-		var names: PackedStringArray = []
+		var wc: Color = WeaponIcon.color_of(wid).lightened(0.35)
+		v.add_child(UI.label("%s   %s" % [GameData.WEAPONS[wid]["name"], Loc.t("level %d") % w.level], 17, wc))
 		for t in w.traits:
-			names.append(GameData.find_trait(wid, t)["name"])
+			var def: Dictionary = GameData.find_trait(wid, t)
+			v.add_child(_trait_line(def["name"], def["desc"], Color("e8eaf5")))
 		for t in w.event_traits:
-			names.append(GameData.find_event_trait(wid, t)["name"])
-		var line := Loc.t("%s (level %d):  %s") % [GameData.WEAPONS[wid]["name"], w.level, ", ".join(names) if not names.is_empty() else Loc.t("none yet")]
-		var l := UI.wrap_label(line, 13, WeaponIcon.color_of(wid).lightened(0.35), HORIZONTAL_ALIGNMENT_CENTER)
-		l.custom_minimum_size.x = 600
-		box.add_child(l)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size = Vector2(640, 120)
-	scroll.add_child(box)
-	return scroll
+			var def: Dictionary = GameData.find_event_trait(wid, t)
+			v.add_child(_trait_line(def["name"], def["desc"], Color("ffb066")))
+		var slots := Loc.t("Event traits: %d / %d") % [w.event_traits.size(), GameData.EVENT_TRAIT_SLOTS]
+		v.add_child(UI.label("   " + slots, 12, UI.MUTED))
+		if w.traits.is_empty() and w.event_traits.is_empty():
+			v.add_child(UI.label("   " + Loc.t("none yet"), 13, UI.MUTED))
+	if not p.hero_traits.is_empty():
+		v.add_child(UI.label(Loc.t("Hero traits"), 17, Color("b98cf0")))
+		for tid in p.hero_traits:
+			for t in GameData.HERO_TRAITS.get(p.hero_id, []):
+				if t["id"] == tid:
+					v.add_child(_trait_line(t["name"], t["desc"], Color("e8eaf5")))
+	if not p.generic_taken.is_empty():
+		v.add_child(UI.label(Loc.t("Level-up cards"), 17, UI.GOLD))
+		for gid in GameData.GENERIC_TRAITS:
+			if p.generic_taken.has(gid):
+				v.add_child(UI.label("   %s  x%d" % [GameData.GENERIC_TRAITS[gid]["name"], int(p.generic_taken[gid])], 14, Color("e8eaf5")))
+	return v
 
 
-## Current character stats (everything from rank, relics, equipment and traits combined).
-func _stats_grid(p) -> GridContainer:
-	var s: Dictionary = p.stats
-	var rows := [
-		["Max HP", "%d" % roundi(p.max_hp)],
-		["Damage", "%+d%%" % roundi((s["might"] - 1.0) * 100.0)],
-		["Damage per hit", "%+d" % roundi(s["flat_damage"])],
-		["Crit chance", "%d%%" % roundi(s["crit_chance"] * 100.0)],
-		["Crit damage", "x%.2f" % s["crit_damage"]],
-		["Attack Speed", "%+d%%" % roundi((1.0 / float(s["interval"]) - 1.0) * 100.0)],
-		["Area", "%d%%" % roundi(s["area"] * 100.0)],
-		["Projectile speed", "%d%%" % roundi(s["proj_speed"] * 100.0)],
-		["Move speed", "%d" % roundi(s["speed"])],
-		["Pickup radius", "%d" % roundi(s["magnet"])],
-		["Armor", "%.1f" % s["armor"]],
-		["Regen", "%.2f/s" % s["regen"]],
-		["Damage reduction", "%d%%" % roundi(s["damage_reduction"] * 100.0)],
-		["Dodge cooldown", "%.2fs" % s["dodge_cd"]],
-		["Dodge distance", "%d" % roundi(s["dodge_dist"])],
-		["Status duration", "%d%%" % roundi(s["status_dur"] * 100.0)],
-		["Power-up duration", "%d%%" % roundi(s["powerup"] * 100.0)],
-	]
-	if p.weapons.values().any(func(w): return w.is_projectile()):  # ring stats (projectile weapons)
-		rows.append(["Chain chance", "%d%%" % roundi(s["chain_chance"] * 100.0)])
-		rows.append(["Fork chance", "%d%%" % roundi(s["fork_chance"] * 100.0)])
-		rows.append(["Extra pierce", "+%d" % s["proj_pierce"]])
-		rows.append(["Extra projectiles", "+%d" % s["proj_amount"]])
-	# Chance bonus added to each trait's roll, and damage dealt, per kind (full phrases, so each
-	# translates as a whole)
-	var dot_names := {"burn": ["Burn chance", "Burn damage"], "poison": ["Poison chance", "Poison damage"], "bleed": ["Bleed chance", "Bleed damage"]}
-	for kind in GameData.DOT_KINDS:
-		rows.append([dot_names[kind][0], "%+d%%" % roundi(s[kind + "_chance"] * 100.0)])
-		rows.append([dot_names[kind][1], "%d%%" % roundi(s[kind + "_damage"] * 100.0)])
-	var grid := GridContainer.new()
-	grid.columns = 6  # three stat pairs per row
-	grid.add_theme_constant_override("h_separation", 16)
-	grid.add_theme_constant_override("v_separation", 2)
-	for r in rows:
-		grid.add_child(UI.label(r[0], 14, UI.MUTED))
-		grid.add_child(UI.label(r[1], 14, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT))
-	return grid
+func _trait_line(tname: String, desc: String, col: Color) -> Control:
+	var l := UI.wrap_label("%s:  %s" % [tname, desc], 13, col)
+	l.custom_minimum_size.x = 380
+	l.add_theme_constant_override("line_spacing", 0)
+	return l
 
 
 func _resume() -> void:
@@ -1329,6 +1453,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			show_pause()
 		elif mode == "trait":
 			trait_back.call()
+		get_viewport().set_input_as_handled()
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_C and not event.ctrl_pressed and not event.shift_pressed and (mode == "" or mode == "sheet"):
+		if mode == "sheet":
+			_resume()
+		elif world.player != null and not world.player.dead:
+			show_character()
 		get_viewport().set_input_as_handled()
 	elif (mode == "level" or mode == "trait" or mode == "reward") and event is InputEventKey and event.pressed and not event.echo:
 		var idx: int = event.keycode - KEY_1

@@ -213,7 +213,7 @@ func equip(uid: int) -> bool:
 	Meta.equip_item(uid)
 	Sfx.play("sparkle")
 	selected = str(uid)
-	message = Loc.t("Now wearing %s.") % GameData.equipment_name(it)
+	message = ""  # (feedback 96: no "now wearing" line)
 	refresh()
 	Tutorial.notify("item_equipped")
 	return true
@@ -227,7 +227,7 @@ func unequip(slot: String) -> bool:
 	Meta.unequip_slot(slot)
 	Sfx.play("click")
 	selected = str(it["uid"])
-	message = Loc.t("Took off %s.") % GameData.equipment_name(it)
+	message = ""
 	refresh()
 	return true
 

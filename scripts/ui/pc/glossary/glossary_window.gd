@@ -159,7 +159,7 @@ func _status_card(id: String, st: Dictionary) -> PanelContainer:
 
 func _starter_heroes(wid: String) -> Array:
 	var names: Array = []
-	for hid in GameData.HEROES:
+	for hid in GameData.hero_ids():
 		if GameData.HEROES[hid]["weapon"] == wid:
 			names.append(GameData.HEROES[hid]["name"])
 	return names
@@ -201,7 +201,7 @@ func _weapon_detail(id: String) -> void:
 
 	detail.add_child(HSeparator.new())
 	detail.add_child(UI.label("Upgrade path", 20, UI.GOLD))
-	detail.add_child(UI.wrap_label("Weapon levels come from rewards, not level-ups: Outposts give new weapons, and Camps, Strongholds and Event Chests level them up.", 13, UI.MUTED))
+	detail.add_child(UI.wrap_label("Weapon levels come from elites, not level-ups: an elite's chest offers a weapon level. Outposts can give a new weapon, and Garrisons give weapon traits.", 13, UI.MUTED))
 	for lv in range(2, max_lv + 1):
 		var row := UI.hbox(12)
 		var lvl := UI.label(Loc.t("Lv %d") % lv, 14, UI.MUTED)

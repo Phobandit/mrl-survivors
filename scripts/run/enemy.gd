@@ -78,7 +78,7 @@ var event_owner = null   # the event site that steers this enemy and filters its
 var event_steer := false  # EventSite.steer_enemy() decides how this enemy moves (marked, twins, event guards)
 var event_guard := 0      # Burn the Nests: Guarded: 1 a guard, 2 its Captain
 var buff_stacks := 0      # Champion Hunt: Retinue: how many fallen champions have empowered it
-var vault := false      # Vault Elite (GameData.VAULT_*): drops a Trait Chest, despawns when vault_t runs out
+var vault := false      # Vault Guardian (GameData.VAULT_*): drops a Trait Chest, despawns when vault_t runs out
 var vault_t := 0.0
 var camp = null         # the enemy camp this guard belongs to (Test Lab), see camps/camp.gd
 var home := Vector2.ZERO  # a guard's patrol spot, relative to its camp
@@ -137,7 +137,7 @@ func setup(w, id: String, hp_mult: float, is_elite: bool) -> void:
 	hp = max_hp
 
 
-## Turns this elite into a Vault Elite: tougher, a little bigger, gold, and marked on the edge and
+## Turns this elite into a Vault Guardian: tougher, a little bigger, gold, and marked on the edge and
 ## the minimap while it lives.
 func make_vault() -> void:
 	vault = true
@@ -748,16 +748,25 @@ func _bleed_cash_in() -> void:
 
 
 ## Chill meter needed to freeze this enemy: 100, +50% of that per recent freeze (up to 250),
-## doubled for elites and champions and tripled for bosses.
+## doubled for elites and champions and tripled for bosses. Weak enemies need less: an enemy under
+## CHILL_REF_HP max HP needs that share of it (never under CHILL_NEED_MIN).
 func freeze_need() -> float:
 	var n := GameData.CHILL_FREEZE_BASE * (1.0 + GameData.FREEZE_STEP * float(mini(freeze_count, GameData.FREEZE_STEPS_MAX)))
-	return n * _res("chill", "meter")
+	var weak := clampf(max_hp / GameData.CHILL_REF_HP, GameData.CHILL_NEED_MIN, 1.0)
+	return n * _res("chill", "meter") * weak
 
 
-func apply_chill(amount: float) -> void:
+## Adds Chill. `hit_damage` (the hit that carries it, 0 = not a hit) scales it by how much of the
+## enemy's max HP that hit is. `lethal`: the hit would kill, so it freezes the enemy outright
+## (the caller applies this before the damage; GameData.LETHAL_HIT_FREEZES).
+func apply_chill(amount: float, hit_damage: float = 0.0, lethal: bool = false) -> void:
 	if dead or is_prop or frozen_t > 0.0 or world.status_blocked:
 		return
+	if hit_damage > 0.0:
+		amount *= minf(GameData.CHILL_HIT_MAX, 1.0 + GameData.CHILL_HIT_K * hit_damage / maxf(max_hp, 1.0))
 	var need := freeze_need()
+	if lethal and GameData.LETHAL_HIT_FREEZES:
+		amount = need
 	var had := chill > 0.0
 	chill = minf(need, chill + amount)
 	_applied("chill")

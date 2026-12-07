@@ -101,6 +101,15 @@ func _ready() -> void:
 				await get_tree().process_frame
 				var di := args.find("details")
 				main.current.show_details(args[di + 1] if di + 1 < args.size() and GameData.HEROES.has(args[di + 1]) else "")
+			var tt := args.find("trait_tip")  # trait_tip <n>: the n-th hero trait's hover tooltip, drawn beside its card
+			if tt >= 0 and tt + 1 < args.size():
+				await get_tree().process_frame
+				await get_tree().process_frame
+				var tid: String = GameData.HERO_TRAITS[Meta.selected_hero][int(args[tt + 1])]["id"]
+				var card = main.current.find_child("Trait_" + tid, true, false)
+				var tip: Control = card._make_custom_tooltip("")
+				main.current.add_child(tip)
+				tip.position = card.global_position + Vector2(card.size.x + 8.0, 0.0)
 		"tutorial":  # tutorial <step id>: the new-player tutorial played up to that step (tutorial.gd STEPS)
 			var want: String = args[2] if args.size() > 2 else "parley_icon"
 			Meta.no_tutorial = false
@@ -807,6 +816,22 @@ func _ready() -> void:
 				await get_tree().physics_frame
 			w.hud.show_pause_stats()
 			await get_tree().process_frame
+		"character":  # Test Lab: the C screen (character sheet, equipment / traits tabs) with a few cards taken
+			main.game_mode = "test"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			w.player.weapons["pistol"].add_event_trait("ev_trick")
+			w.player.generic_taken["vigor"] = 2
+			w.player.generic_taken["remedy"] = 1
+			GameData.add_mods(w.player.generic_mods, {"regen": 0.45, "heal_pct": 0.05, "might_pct": 0.06})
+			w.player._recalc()
+			for i in 10:
+				await get_tree().physics_frame
+			w.hud.show_character()
+			w.hud.sheet_tab = "traits"
+			w.hud.show_character()
+			await get_tree().process_frame
 		"weapon_stars":  # Test Lab: the HUD weapon icons with the event-trait stars (pistol 2 of 3)
 			main.game_mode = "test"
 			main.start_run()
@@ -1011,13 +1036,15 @@ func _ready() -> void:
 				w.queue_weapon_reward("level", "Camp")
 			else:
 				w.queue_weapon_reward("level" if "level" in args else "new", "Camp" if "level" in args else "Outpost")
-		"debug_run":  # debug_run [tab name]: the debug panel over a run, on a tab (default Tuning)
+		"debug_run":  # debug_run [tab name] [lab]: the debug panel over a run (lab = Test Lab), on a tab (default Tuning)
+			if "lab" in args:
+				main.game_mode = "test"
 			main.start_run()
 			await get_tree().process_frame
 			main.open_debug_menu()
 			await get_tree().process_frame
 			for tc in main.debug_menu.find_children("*", "TabContainer", true, false):
-				var want_tab: String = args[2] if args.size() > 2 else "Tuning"
+				var want_tab: String = args[2] if args.size() > 2 and args[2] != "lab" else "Tuning"
 				for i in tc.get_tab_count():
 					if tc.get_tab_title(i) == want_tab:
 						tc.current_tab = i

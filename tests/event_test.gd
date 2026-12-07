@@ -503,7 +503,7 @@ func _flow() -> void:
 	_check(pok, "planned sites start dormant with a wake time in the plan range")
 	_check(papart, "planned sites are at least %d px apart" % int(GameData.EVENT_MIN_SEPARATION))
 	_check(wp.events.live_sites().is_empty() and wp.events.dormant_sites().size() == planned.size(), "nothing is awake early")
-	_check(planned[0].window_text().begins_with("around"), "a dormant site has a vague window (%s)" % planned[0].window_text())
+	_check(planned[0].window_text().contains(":") and not planned[0].window_text().begins_with("around"), "a dormant site has a vague window (%s)" % planned[0].window_text())
 	# Waking: capped at EVENT_MAX_LIVE; a freed slot lets the next one wake
 	for s in planned:
 		s.wake_t = 0.0

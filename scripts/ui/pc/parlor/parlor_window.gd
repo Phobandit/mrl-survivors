@@ -135,6 +135,8 @@ func _tab_enabled(id: String) -> bool:
 	var t := _tab(id)
 	if t.is_empty():
 		return false
+	if id == "consumables" and not Meta.consumables_open():
+		return false  # opens with the "Pick 100 level-up cards" challenge
 	return not t.has("pool") or t["pool"] in GameData.banner_categories()
 
 
@@ -155,6 +157,8 @@ func _build_nav() -> void:
 			lm.add_child(line)
 			nav.add_child(lm)
 		var id: String = t["id"]
+		if id == "consumables" and not Meta.consumables_open():
+			continue  # hidden, not just greyed
 		var on := id == tab
 		var enabled := _tab_enabled(id)
 		var b := Button.new()

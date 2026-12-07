@@ -583,15 +583,18 @@ func _check_equipment_menus() -> void:
 		bad.append("unequip")
 	var gear_left: int = Meta.gear.size()
 	arm.queue_free()
-	# Run setup's hero popup lists the equipment bonuses
+	# Run setup's hero popup (character sheet) lists the equipment bonuses
 	main.show_run_setup()
 	await get_tree().process_frame
 	main.current.show_details()
 	await get_tree().process_frame
 	var found := false
-	for ch in main.current.details_overlay.find_children("*", "Label", true, false):
-		if ch.text.begins_with("Equipment (1 / 6 slots"):
-			found = true
+	# (the character sheet's Max HP row lists the worn equipment among its sources)
+	for ch in main.current.details_overlay.find_children("*", "HBoxContainer", true, false):
+		if "label_text" in ch and ch.label_text == "Max HP":
+			for src in ch.sources:
+				if src["name"] == "Equipment" and not src["mods"].is_empty():
+					found = true
 	main.current.close_details()
 	if not found:
 		bad.append("hero popup line")
@@ -1093,6 +1096,12 @@ func _check_workshop() -> void:
 		if w._pick_type() == tune_id:
 			tune_picks += 1
 	tune_ok = tune_ok and tune_picks == 40
+	# Spawn rate multiplier (F12 > Tuning): scales the steady spawn rate (the pack mechanics are in camp_test _packs)
+	var rate1: float = w.spawn_rate()
+	w.debug_rate_mult = 2.0
+	var dens_ok: bool = is_equal_approx(w.spawn_rate(), rate1 * 2.0)
+	w.debug_rate_mult = 1.0
+	_report("DEBUG SPAWNING", dens_ok, "the rate multiplier doubles the spawn rate (%s)" % dens_ok)
 	w.debug_enemy_hp.clear()
 	w.debug_enemy_weight.clear()
 	main.close_debug_menu()
@@ -1397,7 +1406,7 @@ func _drive_menus() -> void:
 	await get_tree().process_frame
 	var rs = main.current
 	var owned_n := 0
-	for hid in GameData.HEROES:
+	for hid in GameData.hero_ids():
 		if Meta.heroes.has(hid):
 			owned_n += 1
 	var hero_before := Meta.selected_hero
@@ -1406,7 +1415,7 @@ func _drive_menus() -> void:
 	var cycled_ok: bool = owned_n < 2 or Meta.selected_hero != hero_before
 	rs.cycle_hero(-1)
 	await get_tree().process_frame
-	var back_ok: bool = Meta.selected_hero == hero_before and rs.roster_row.get_child_count() == GameData.HEROES.size()
+	var back_ok: bool = Meta.selected_hero == hero_before and rs.roster_row.get_child_count() == GameData.hero_ids().size()
 	rs.show_details()
 	await get_tree().process_frame
 	var det_ok: bool = rs.details_overlay != null

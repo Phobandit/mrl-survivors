@@ -1,4 +1,5 @@
 extends Node
+const QuestBook = preload("res://scripts/quests/quest_book.gd")
 ## Persistent meta-progression: crystals, gacha collection, pity and run history.
 ## Holds the logged-in PC user's progress, saved to their own file (save_path,
 ## user://save_slot_<n>.json); volume and language are shared settings (user://settings.json).
@@ -27,6 +28,12 @@ var gear: Array = []              # owned equipment items (records with rolled a
 var equipped: Dictionary = {}      # slot -> uid of the item worn there (any hero)
 var next_item_uid := 1
 var grants: Array = []             # one-time gifts already given to this save (e.g. "ingots")
+var quests: Dictionary = {}        # the Quests app's state (see QuestBook)
+var consumables_unlocked := false  # Reroll, Banish and Echo open with the "Pick 100 level-up cards" challenge; older saves have them
+var side_done: Array = []          # side tutorial parts finished or skipped: "quests", "cons"
+var tutorial_return := ""          # the waiting tutorial step a side part interrupted
+var quests_seen := false          # the Quests app was opened (before Daisy's Quests part, it starts right away)
+var play_seconds := 0.0            # time played while logged in (Daisy tells you about the Quests app after a while)
 # Tutorial progress (scripts/story/tutorial.gd): the checkpoint a new session resumes from, or
 # "done". A fresh save starts at the first step; saves from before the tutorial skip it.
 var tutorial := "done"
@@ -289,7 +296,7 @@ func reset() -> void:
 ## A fresh save in memory (nothing written).
 func _reset_state() -> void:
 	crystals = GameData.STARTING_CRYSTALS  # 0: a fresh save starts with no currency at all
-	heroes = {STARTER_HERO: 1}
+	heroes = {STARTER_HERO: 1, "rizzi": 1}  # a fresh save owns both active heroes; extra copies (ranks) still come from banner pulls
 	relics = {}
 	selected_hero = STARTER_HERO
 	tokens = {}
@@ -312,6 +319,13 @@ func _reset_state() -> void:
 	equipped = {}
 	next_item_uid = 1
 	grants = GameData.SAVE_GRANTS.keys()  # catch-up gifts for old saves: a new save never gets them
+	consumables_unlocked = false
+	play_seconds = 0.0
+	quests_seen = false
+	side_done = []
+	tutorial_return = ""
+	quests = QuestBook.clean({})
+	QuestBook.refresh()
 	pc = {"read": {}, "flags": {}, "posted": []}
 
 
@@ -327,6 +341,7 @@ func load_game() -> void:
 		_reset_state()
 		changed.emit()
 		return
+	_rename_hero(data, "nyx", "rizzi")  # Nyx was replaced by Rizzi: an owned Nyx carries over
 	profile_name = String(data.get("name", ""))
 	pc = _clean_pc(data.get("pc", {}))
 	crystals = int(data.get("crystals", 0))
@@ -422,13 +437,20 @@ func load_game() -> void:
 	tutorial = str(data.get("tutorial", "done"))  # saves from before the tutorial skip it
 	tutorials_off = bool(data.get("tutorials_off", false))  # (per user; settings.json held it before)
 	salvage_rarity = clampi(int(data.get("salvage_rarity", 0)), 0, 2)
+	consumables_unlocked = bool(data.get("consumables_unlocked", true))  # saves from before the lock have them
+	play_seconds = maxf(0.0, float(data.get("play_seconds", 0.0)))
+	quests_seen = bool(data.get("quests_seen", false))
+	side_done = Array(data.get("side_done", []))
+	tutorial_return = String(data.get("tutorial_return", ""))
+	quests = QuestBook.clean(data.get("quests", {}))
+	QuestBook.refresh()
 	selected_stage = str(data.get("selected_stage", "meadow"))
 	if not GameData.STAGES.has(selected_stage) or not is_stage_unlocked(selected_stage):
 		selected_stage = "meadow"
 	if heroes.is_empty():
 		heroes[STARTER_HERO] = 1
-	if not heroes.has(selected_hero):
-		selected_hero = heroes.keys()[0]
+	if not heroes.has(selected_hero) or bool(GameData.HEROES[selected_hero].get("disabled", false)):
+		selected_hero = STARTER_HERO if heroes.has(STARTER_HERO) else heroes.keys()[0]
 
 
 ## Simulations (tests/balance_sim) set this so they never write the save file, which also lets
@@ -469,6 +491,12 @@ func save_game() -> void:
 		"tutorial": tutorial,
 		"tutorials_off": tutorials_off,
 		"salvage_rarity": salvage_rarity,
+		"consumables_unlocked": consumables_unlocked,
+		"play_seconds": play_seconds,
+		"quests_seen": quests_seen,
+		"side_done": side_done,
+		"tutorial_return": tutorial_return,
+		"quests": quests,
 	}, "\t"))
 
 
@@ -476,6 +504,18 @@ func set_volume(v: float) -> void:
 	volume = clampf(v, 0.0, 1.0)
 	save_settings()
 	Sfx.apply_volume()
+
+
+## Moves a renamed hero's copies, records, trait unlocks and selection in loaded save data to the new id.
+func _rename_hero(data: Dictionary, old_id: String, new_id: String) -> void:
+	for key in ["heroes", "hero_stats", "hero_traits_unlocked"]:
+		var d = data.get(key, {})
+		if d is Dictionary and d.has(old_id):
+			if not d.has(new_id):
+				d[new_id] = d[old_id]
+			d.erase(old_id)
+	if str(data.get("selected_hero", "")) == old_id:
+		data["selected_hero"] = new_id
 
 
 func _clean_collection(raw, defs: Dictionary, max_copies: int) -> Dictionary:
@@ -520,8 +560,33 @@ func consumable_count(id: String) -> int:
 	return int(stock.get(id, 0))
 
 
+## Counts progress for the quests (see QuestBook): a stat that went up by `amount`.
+func quest_add(stat: String, amount: int = 1) -> void:
+	QuestBook.add(stat, amount)
+
+
+## True when Reroll, Banish and Echo are available: the "Pick 100 level-up cards" challenge was done (or
+## the save is older than the lock, tutorials are off, or this is a test or sim).
+func consumables_open() -> bool:
+	return consumables_unlocked or no_tutorial or tutorials_off
+
+
+## Opens consumables for good (the challenge was completed) and tells the tutorial.
+func unlock_consumables() -> void:
+	if consumables_unlocked:
+		return
+	consumables_unlocked = true
+	save_game()
+	var t := get_node_or_null("/root/Tutorial")
+	if t != null:
+		t.notify("consumables_unlocked")
+	changed.emit()
+
+
 ## How many of `id` a run brings in: your stock, up to GameData.CONSUMABLE_RUN_LIMIT.
 func consumable_brought(id: String) -> int:
+	if not consumables_open():
+		return 0
 	return mini(consumable_count(id), int(GameData.CONSUMABLE_RUN_LIMIT.get(id, 0)))
 
 
@@ -559,6 +624,7 @@ func use_consumable(id: String) -> bool:
 	stock[id] = consumable_count(id) - 1
 	if stock[id] <= 0:
 		stock.erase(id)
+	QuestBook.add("consumables", 1)
 	save_game()
 	return true
 
@@ -621,9 +687,13 @@ func pull(banner_id: String, count: int) -> Array:
 		var pool: Array = []
 		var defs: Dictionary = GameData.HEROES if b["pool"] == "hero" else GameData.RELICS
 		for id in defs:
-			if defs[id]["rarity"] == rarity:
+			if defs[id]["rarity"] == rarity and not bool(defs[id].get("disabled", false)):
 				pool.append(id)
+		if pool.is_empty():  # every hero of that rarity is disabled: any hero that is in the game
+			pool = GameData.hero_ids() if b["pool"] == "hero" else defs.keys()
 		results.append(_grant(pool.pick_random(), b["pool"], true))
+	if b["pool"] == "relic":
+		QuestBook.add("boxes", count)
 	save_game()
 	changed.emit()
 	return results
@@ -679,7 +749,7 @@ func starlight_pool(kind: String) -> Array:
 	var store: Dictionary = heroes if kind == "hero" else relics
 	var out: Array = []
 	for id in defs:
-		if defs[id]["rarity"] == 2 and int(store.get(id, 0)) < GameData.max_copies(kind):
+		if defs[id]["rarity"] == 2 and not bool(defs[id].get("disabled", false)) and int(store.get(id, 0)) < GameData.max_copies(kind):
 			out.append(id)
 	return out
 
@@ -732,13 +802,20 @@ func get_start_mods(hero_id: String) -> Dictionary:
 ## "equipment_unlocked" grant), or once the tutorial is done or skipped (saves from before it
 ## count as done).
 func equipment_unlocked() -> bool:
-	return no_tutorial or tutorial == "done" or "equipment_unlocked" in grants
+	return no_tutorial or _past_equipment_part() or "equipment_unlocked" in grants
 
 
 ## Equipment Banners can be summoned on once Daisy's equipment tutorial is finished or skipped
 ## (or tutorials are off: the tutorial counts as done). Tests and sims run with them open.
 func equipment_summons_open() -> bool:
-	return no_tutorial or tutorial == "done"
+	return no_tutorial or _past_equipment_part()
+
+
+## True once Daisy's equipment part is over (the Quests and consumables parts come after it).
+func _past_equipment_part() -> bool:
+	if tutorial_return in ["eq_wait"]:
+		return false  # a side part is playing while the equipment part still waits
+	return tutorial in ["q_wait", "q_daisy", "q_app", "c_wait", "c_daisy", "c_survivors", "done"]
 
 
 func unlock_equipment() -> void:
@@ -986,6 +1063,12 @@ func record_run(reward: int, s: Dictionary) -> void:
 	r["guards_killed"] += int(s.get("guards_killed", 0))
 	hero_stats[s["hero"]] = r
 	last_unlocks = _check_hero_unlocks(s["hero"])
+	QuestBook.add("runs", 1)
+	QuestBook.add("kills", int(s["kills"]))
+	QuestBook.add("events", int(s.get("events", 0)))
+	QuestBook.add("camps", int(s.get("camps", 0)))
+	QuestBook.add("boss", int(s["boss_kills"]))
+	QuestBook.best("level", int(s["level"]))
 	for w in s.get("weapons", []):
 		_record_weapon(w, s["victory"])
 	var earned: Dictionary = s.get("tokens", {})
@@ -1031,6 +1114,11 @@ func get_weapon_record(weapon_id: String) -> Dictionary:
 	var picks = stored.get("traits", {})
 	r["traits"] = picks.duplicate() if picks is Dictionary else {}
 	return r
+
+
+## Debug menu: runs start with no hero traits (the save's unlocks are untouched; not saved, so it
+## resets when the game closes). For testing a fresh character (feedback 95).
+var debug_no_hero_traits := false
 
 
 ## Is this hero trait active for the hero: no challenge, or its challenge has been completed?

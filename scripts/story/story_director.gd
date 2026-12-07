@@ -1,4 +1,5 @@
 extends RefCounted
+const QuestBook = preload("res://scripts/quests/quest_book.gd")
 ## Story events: storyline beats that play when something happens in the game. Events live in
 ## data/story/events.json; code only reports what happened:
 ##     StoryDirector.trigger("pc_settings_opened")
@@ -77,8 +78,8 @@ static func give_now(id: String) -> void:
 		if String(ev.get("id", "")) != id:
 			continue
 		for step in ev.get("steps", []):
-			if step.has("give"):
-				_run_step({"give": step["give"], "grant": step.get("grant", "")}, slot)
+			if step.has("give") or step.has("claim_challenge"):
+				_run_step({"give": step.get("give", {}), "grant": step.get("grant", ""), "claim_challenge": step.get("claim_challenge", "")}, slot)
 
 
 ## Cancels every event still running its steps (tests; a future "new game").
@@ -117,6 +118,8 @@ static func _run_step(step: Dictionary, slot: int) -> void:
 			if gid != "":
 				Meta.grants.append(gid)
 			Meta.save_game()
+	if String(step.get("claim_challenge", "")) != "":  # pays a finished challenge's items now (idempotent)
+		QuestBook.claim_challenge(String(step["claim_challenge"]))
 	if step.has("tutorial"):
 		var t := (Engine.get_main_loop() as SceneTree).root.get_node_or_null("Tutorial")
 		if t != null:

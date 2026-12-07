@@ -349,3 +349,85 @@ Notes written in-game with F5 (scripts/dev/feedback_notes.gd), newest session la
 - [14:10:05] Enemy health approaching 3x by the end of the run feels alright. Just need to smooth it. Elites/champions/bosses/ whatever modified enemies should have more of a health multiplier.
   Screen: Run - Test Lab, Moonlit Meadow, 09:57, level 40 - level-up menu open - language en
   Screenshot: shots/2026-12-04_141005.png
+
+## Session 2026-12-05 00:43:45
+
+- [23:43:36] The false load screen should have some sort of computer boot up sound effects.
+  Screen: PC - boot - language en
+  Screenshot: shots/2026-12-04_234336.png
+- [23:45:07] During a tutorial, I lose the ability to type into feedback notes but can at least open the feedback notes menu.
+  Screen: PC - desktop - language en
+  Screenshot: shots/2026-12-04_234507.png
+- [23:45:38] The skip all tutorials checkbox is too difficult to see that it's a checkbox if it's unchecked.
+  Screen: PC - desktop - language en
+  Screenshot: shots/2026-12-04_234538.png
+- [23:48:12] Insetad of saying around m:ss-m:ss for an event, it should have a small hourglass symbol instead of the word "around". Hourglass symbol m:ss-m:ss.
+  Screen: Run - Test Lab, Moonlit Meadow, 01:11, level 4 - map open - language en
+  Screenshot: shots/2026-12-04_234812.png
+- [00:18:45] I need a way to disable hero traits so that I can more easily test a fresh character run. At the moment, at the moment, it is too easy to unlock all of a hero's traits.
+  Screen: Run - Test Lab, Moonlit Meadow, 00:21, level 3 - language en
+  Screenshot: shots/2026-12-05_001845.png
+- [00:26:37] The equipment menu doesn't need to tell me the last thing that I equipped. Example, in pink is says now wearing Fleetstep Boots.
+  Screen: PC - desktop - window: Equipment - language en
+  Screenshot: shots/2026-12-05_002637.png
+- [00:32:45] It takes too long for the initial packs of enemies to spawn.
+  Screen: Run - Test Lab, Moonlit Meadow, 00:28, level 3 - language en
+  Screenshot: shots/2026-12-05_003245.png
+- [00:42:22] The base freeze duration is too short. Weaker enemies tend to die faster than cryo can build up, it may need some form of rework to take damage to enemy health ratio into consideration when applying cryo, where a hit that deals a considerable amount of the enemy's total health adds more cryo.
+  Screen: Run - Test Lab, Moonlit Meadow, 06:26, level 20 - event Burn the Nests: Guarded (idle) - at a Garrison (alert) - language en
+  Screenshot: shots/2026-12-05_004222.png
+
+## Session 2026-12-05 06:16:12
+
+- [06:12:53] The trait icons on the left side of the screen should have an arrow that collapses/opens the hud display for them.
+  Screen: Run - MRL-Survivors, Moonlit Meadow, 00:10, level 2 - tutorial step first_run - language en
+  Screenshot: shots/2026-12-05_061253.png
+- [06:16:07] I opened the quests app earlier than the timed daisy tutorial but it didn't trigger the quest tutorial.
+  Screen: PC - desktop - window: Quests - tutorial step eq_wait - language en
+  Screenshot: shots/2026-12-05_061607.png
+
+## Session 2026-12-05 06:36:21
+
+- [06:36:04] The tutorial gets stuck on open the quests app. After opening the app, the tutorial hangs.
+  Screen: PC - desktop - window: Quests - tutorial step q_app - language en
+  Screenshot: shots/2026-12-05_063604.png
+
+## Session 2026-12-07 01:52:29
+
+- [01:50:19] Light the Beacon: Two Beacons
+  The event is impossible to finish because the beacon drain happens even after a filled beacon is stepped away from. A filled beacon should be locked in for several seconds before draining again.
+  Screen: Run - Test Lab, Moonlit Meadow, 08:24, level 27 - event Light the Beacon: Two Beacons (active) - language en
+  Screenshot: shots/2026-12-07_015019.png
+
+## Session 2026-12-07 02:58:23  (recovered after the game closed unexpectedly)
+
+- [02:33:30] I cannot see the checkbox for skip all tutorials when it is unchecked. Show an empty box, similar to what is shown when there it is checked.
+  Screen: PC - desktop - tutorial step parley_icon - language en
+  Screenshot: shots/2026-12-07_023330.png
+
+## Session 2026-12-07 04:06:11
+
+- [02:33:30] I cannot see the checkbox for skip all tutorials when it is unchecked. Show an empty box, similar to what is shown when there it is checked.
+  Screen: PC - desktop - tutorial step parley_icon - language en
+  Screenshot: shots/2026-12-07_023330.png
+
+## Session 2026-12-07 04:32:20
+
+- [04:28:10] blood ritual: pulse needs a larger area and waves to spawn faster. also they should be stronger enemies.
+  Screen: Run - Test Lab, Moonlit Meadow, 06:51, level 28 - level-up menu open - event Blood Ritual: Pulse (active) - language en
+  Screenshot: shots/2026-12-07_042810.png
+
+## Session 2026-12-07 05:13:39
+
+- [05:03:47] The light the beacon: two beacons needs a better indicator that the beacon is filled. Perhaps an audio queue as well as the beacon visual itself glowing, or being dim initially and lighting up to full.
+  Screen: Run - Test Lab, Moonlit Meadow, 03:00, level 11 - event Light the Beacon: Two Beacons (active) - language en
+  Screenshot: shots/2026-12-07_050347.png
+- [05:12:56] Not getting a third weapon makes weapon chests post maxing out the first two weapons pointless.
+  Screen: Run - Test Lab, Moonlit Meadow, 09:43, level 31 - language en
+  Screenshot: shots/2026-12-07_051256.png
+
+## Session 2026-12-07 05:15:57
+
+- [05:15:54] Weapon traits is a top priority.
+  Screen: PC - disclaimer - language en
+  Screenshot: shots/2026-12-07_051554.png

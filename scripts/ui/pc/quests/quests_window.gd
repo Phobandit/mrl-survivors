@@ -1,23 +1,20 @@
 extends "res://scripts/ui/pc/pc_window.gd"
-## Quests (PC desktop app; feedback 2026-12-01): a gacha-style quest board with three tabs:
-## Daily, Weekly and Challenges. PLACEHOLDER: no quests exist yet, so each tab shows its
-## activity track (empty, with its reward chests) and a "Coming Soon!" card instead of a list.
-## When quests are designed, fill TABS' lists and replace _coming_soon() with the quest rows.
-## The Challenges tab already lists the hero challenges (GameData.HERO_CHALLENGES), each of which unlocks a hero trait.
+## Quests (PC desktop app; feedback 2026-12-01, 100): a gacha-style quest board with three tabs: Daily,
+## Weekly and Challenges. Daily and Weekly show three quests each (QuestBook rolls them from
+## GameData.QUESTS) and the one shared Activity track: claimed quests fill it and it ends in a chest.
+## Challenges list the one-time feats: the consumables unlock, then the hero challenges
+## (GameData.HERO_CHALLENGES), each of which unlocks a hero trait.
 
+const QuestBook = preload("res://scripts/quests/quest_book.gd")
 const PS = preload("res://scripts/ui/pc/parlor/parlor_style.gd")
 const SIZE := Vector2(940, 500)
 const GOLD := Color("ffd36b")
 
-# The tabs: name, page title, what it is, when it refreshes, how many reward chests its track
-# has, and the placeholder line shown until quests exist.
+# The tabs: name, page title, what it is and when it refreshes.
 const TABS := [
-	{"id": "daily", "name": "Daily", "title": "Daily Quests", "glyph": "D", "desc": "Quick goals for today's runs", "reset": "Refreshes every day", "chests": 5,
-		"soon": "Daily quests will appear here. Finish them in your runs to fill the Activity track and earn rewards."},
-	{"id": "weekly", "name": "Weekly", "title": "Weekly Quests", "glyph": "W", "desc": "Bigger goals for the whole week", "reset": "Refreshes every Monday", "chests": 4,
-		"soon": "Weekly quests will appear here. Finish them over the week to fill the Activity track and earn rewards."},
-	{"id": "challenges", "name": "Challenges", "title": "Challenges", "glyph": "C", "desc": "One-time feats that never reset", "reset": "Never refreshes", "chests": 3,
-		"soon": "Challenges will appear here. Each one is a feat you complete once, for a bigger reward."},
+	{"id": "daily", "name": "Daily", "title": "Daily Quests", "glyph": "D", "desc": "Quick goals for today's runs", "reset": "Refreshes every day"},
+	{"id": "weekly", "name": "Weekly", "title": "Weekly Quests", "glyph": "W", "desc": "Bigger goals for the whole week", "reset": "Refreshes every Monday"},
+	{"id": "challenges", "name": "Challenges", "title": "Challenges", "glyph": "C", "desc": "One-time feats that never reset", "reset": "Never refreshes"},
 ]
 
 var tab := "daily"
@@ -93,49 +90,123 @@ func show_tab(id: String) -> void:
 	for c in page.get_children():
 		c.queue_free()
 	var t: Dictionary = TABS.filter(func(x): return x["id"] == id)[0]
+	QuestBook.refresh()
 	page.add_child(PS.header(t["title"], t["desc"], false))
-	page.add_child(_track(t))
-	page.add_child(_challenge_list() if id == "challenges" else _coming_soon(t))
+	if id == "challenges":
+		page.add_child(_challenge_list())
+		return
+	page.add_child(_track())
+	page.add_child(_quest_list(id))
+	page.add_child(UI.label(_reset_text(id), 12, PS.FAINT))
 
 
-## The activity track: points from finished quests fill it and open its chests (all empty
-## for now, so it shows at 0 with every chest shut).
-func _track(t: Dictionary) -> PanelContainer:
+## "Refreshes in 5h 12m" / "in 3d 4h".
+func _reset_text(id: String) -> String:
+	var secs := int(QuestBook.seconds_to_next_day() if id == "daily" else QuestBook.seconds_to_next_week())
+	var d := secs / 86400
+	var h := (secs % 86400) / 3600
+	var m := (secs % 3600) / 60
+	var left := Loc.t("%dd %dh") % [d, h] if d > 0 else Loc.t("%dh %dm") % [h, m]
+	return Loc.t("Refreshes in %s") % left
+
+
+## The Activity track, shared by Daily and Weekly: this week's points toward the chest.
+func _track() -> PanelContainer:
 	var p := PS.panel(PS.CARD, PS.BORDER, 12, 14.0)
-	var v := UI.vbox(10)
+	Tutorial.tag(p, "quests_track")
+	var v := UI.vbox(8)
 	p.add_child(v)
 	var top := UI.hbox(8)
 	v.add_child(top)
-	var cap := UI.label("Activity", 14, PS.TEXT)
+	var pts := int(Meta.quests["points"])
+	var cap := UI.label(Loc.t("Activity   %d / %d") % [mini(pts, GameData.QUEST_ACTIVITY_MAX), GameData.QUEST_ACTIVITY_MAX], 14, PS.TEXT)
 	cap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(cap)
-	top.add_child(UI.label(t["reset"], 12, PS.FAINT))
+	top.add_child(UI.label(Loc.t("The chest resets every Monday"), 12, PS.FAINT))
+	var row := UI.hbox(12)
+	v.add_child(row)
 	var bar := ProgressBar.new()
-	bar.max_value = 100
-	bar.value = 0
+	bar.max_value = GameData.QUEST_ACTIVITY_MAX
+	bar.value = pts
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(0, 12)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.add_theme_stylebox_override("background", PS.box(Color("191433"), Color(0, 0, 0, 0), 6))
+	bar.add_theme_stylebox_override("fill", PS.box(GOLD, Color(0, 0, 0, 0), 6))
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(bar)
+	var chest := Chest.new()
+	chest.custom_minimum_size = Vector2(40, 32)
+	chest.state = 2 if Meta.quests["chest"] else (1 if QuestBook.chest_ready() else 0)
+	var items: PackedStringArray = []
+	for id in GameData.QUEST_CHEST:
+		items.append(GameData.currency_text(id, int(GameData.QUEST_CHEST[id])))
+	chest.tooltip_text = Loc.t("Activity chest: %s") % ", ".join(items)
+	row.add_child(chest)
+	var claim := UI.button(Loc.t("Opened") if Meta.quests["chest"] else Loc.t("Open chest"), 14, PS.ACCENT)
+	claim.custom_minimum_size = Vector2(110, 32)
+	claim.disabled = not QuestBook.chest_ready()
+	claim.pressed.connect(func():
+		if QuestBook.claim_chest():
+			Sfx.play("sparkle")
+		show_tab(tab))
+	row.add_child(claim)
+	return p
+
+
+## One tab's quests: title, progress, the reward and a Claim button.
+func _quest_list(id: String) -> Control:
+	var list := UI.vbox(8)
+	list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var quests: Array = Meta.quests[id]
+	for i in quests.size():
+		var e: Dictionary = quests[i]
+		var def: Dictionary = GameData.QUESTS[e["id"]]
+		var done := QuestBook.is_done(e)
+		var card := PS.panel(PS.CARD, GOLD if done and not e["claimed"] else PS.BORDER, 12, 12.0)
+		list.add_child(card)
+		var row := UI.hbox(14)
+		card.add_child(row)
+		var left := UI.vbox(3)
+		left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(left)
+		left.add_child(UI.label(QuestBook.title_of(e["id"]), 15, PS.TEXT))
+		left.add_child(UI.label(_reward_text(id, e), 12, PS.MUTED))
+		var mid := UI.vbox(4)
+		mid.custom_minimum_size.x = 200
+		mid.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_child(mid)
+		mid.add_child(_bar(int(e["progress"]), int(def["target"]), done))
+		mid.add_child(UI.label("%d / %d" % [e["progress"], def["target"]], 12, GOLD if done else PS.MUTED, HORIZONTAL_ALIGNMENT_RIGHT))
+		var claim := UI.button(Loc.t("Claimed") if e["claimed"] else Loc.t("Claim"), 14, Color("3fae5f") if done and not e["claimed"] else PS.ACCENT)
+		claim.custom_minimum_size = Vector2(96, 34)
+		claim.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		claim.disabled = e["claimed"] or not done
+		claim.pressed.connect(func():
+			if QuestBook.claim(id, i):
+				Sfx.play("sparkle")
+			show_tab(tab))
+		row.add_child(claim)
+	return list
+
+
+func _reward_text(cadence: String, e: Dictionary) -> String:
+	if cadence == "daily":
+		return Loc.t("Reward: %s, +%d activity") % [GameData.currency_text("crystals", GameData.QUEST_DAILY_CRYSTALS), GameData.QUEST_DAILY_POINTS]
+	return Loc.t("Reward: %s and %s, +%d activity") % [GameData.currency_text("crystals", GameData.QUEST_WEEKLY_CRYSTALS), GameData.currency_text(e["token"], int(e["amount"])), GameData.QUEST_WEEKLY_POINTS]
+
+
+func _bar(value: int, target: int, done: bool) -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.max_value = target
+	bar.value = value
 	bar.show_percentage = false
 	bar.custom_minimum_size.y = 10
 	bar.add_theme_stylebox_override("background", PS.box(Color("191433"), Color(0, 0, 0, 0), 5))
-	bar.add_theme_stylebox_override("fill", PS.box(GOLD, Color(0, 0, 0, 0), 5))
+	bar.add_theme_stylebox_override("fill", PS.box(GOLD if done else PS.ACCENT, Color(0, 0, 0, 0), 5))
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(bar)
-	var chests := HBoxContainer.new()
-	chests.alignment = BoxContainer.ALIGNMENT_END
-	chests.add_theme_constant_override("separation", 0)
-	v.add_child(chests)
-	var n: int = t["chests"]
-	for i in n:
-		var cell := UI.vbox(2)
-		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		chests.add_child(cell)
-		var chest := Chest.new()
-		chest.custom_minimum_size = Vector2(34, 28)
-		chest.size_flags_horizontal = Control.SIZE_SHRINK_END
-		chest.tooltip_text = Loc.t("Reward chest (coming soon)")
-		cell.add_child(chest)
-		var pts := UI.label(str(roundi(100.0 * (i + 1) / n)), 11, PS.FAINT, HORIZONTAL_ALIGNMENT_RIGHT)
-		cell.add_child(pts)
-	return p
+	return bar
 
 
 ## The Challenges tab: one row per hero challenge (GameData.HERO_CHALLENGES), each unlocking a hero
@@ -147,6 +218,8 @@ func _challenge_list() -> Control:
 	var list := UI.vbox(8)
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
+	for qid in Meta.quests["challenges"]:  # the quest-system challenges first (the consumables unlock)
+		list.add_child(_challenge_card(qid))
 	for cid in GameData.HERO_CHALLENGES:
 		var c: Dictionary = GameData.HERO_CHALLENGES[cid]
 		var trait_def: Dictionary = {}
@@ -185,34 +258,59 @@ func _challenge_list() -> Control:
 	return scroll
 
 
-func _coming_soon(t: Dictionary) -> PanelContainer:
-	var p := PS.panel(Color("1a1530"), PS.FEATURE_BORDER, 14, 26.0)
-	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var v := UI.vbox(10)
-	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	p.add_child(v)
-	var scroll := ScrollGlyph.new()
-	scroll.custom_minimum_size = Vector2(64, 64)
-	scroll.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	v.add_child(scroll)
-	v.add_child(UI.label("Coming Soon!", 30, GOLD, HORIZONTAL_ALIGNMENT_CENTER, 4))
-	var line := UI.wrap_label(t["soon"], 14, PS.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	line.custom_minimum_size.x = 520
-	v.add_child(line)
-	return p
+## A quest-system challenge: its title, progress, what it unlocks and gives, and a Claim button for its items.
+func _challenge_card(qid: String) -> Control:
+	var def: Dictionary = GameData.QUESTS[qid]
+	var e: Dictionary = Meta.quests["challenges"][qid]
+	var done := QuestBook.is_done(e)
+	var card := PS.panel(PS.CARD, GOLD if done and not e["claimed"] else PS.BORDER, 12, 12.0)
+	var row := UI.hbox(14)
+	card.add_child(row)
+	var left := UI.vbox(3)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(left)
+	left.add_child(UI.label(QuestBook.title_of(qid), 15, PS.TEXT))
+	if def.get("unlocks", "") == "consumables":
+		left.add_child(UI.label(Loc.t("Unlocks consumables: Reroll, Banish and Echo"), 12, GOLD if done else PS.MUTED))
+	var items: PackedStringArray = []
+	for cid in def.get("items", {}):
+		items.append("%s x%d" % [GameData.CONSUMABLES[cid]["short"], int(def["items"][cid])])
+	if not items.is_empty():
+		left.add_child(UI.label(Loc.t("Reward: %s") % ", ".join(items), 12, PS.FAINT))
+	var mid := UI.vbox(4)
+	mid.custom_minimum_size.x = 200
+	mid.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(mid)
+	mid.add_child(_bar(int(e["progress"]), int(def["target"]), done))
+	mid.add_child(UI.label("%d / %d" % [e["progress"], def["target"]], 12, GOLD if done else PS.MUTED, HORIZONTAL_ALIGNMENT_RIGHT))
+	if not items.is_empty():
+		var claim := UI.button(Loc.t("Claimed") if e["claimed"] else Loc.t("Claim"), 14, Color("3fae5f") if done and not e["claimed"] else PS.ACCENT)
+		claim.custom_minimum_size = Vector2(96, 34)
+		claim.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		claim.disabled = e["claimed"] or not done
+		claim.pressed.connect(func():
+			if QuestBook.claim_challenge(qid):
+				Sfx.play("sparkle")
+			show_tab(tab))
+		row.add_child(claim)
+	return card
 
 
 # --- Drawn bits ---------------------------------------------------------------------------------
 
-## A shut reward chest, greyed out until quests exist.
+## The Activity chest: shut and grey, shining gold when it can be opened, open once claimed.
 class Chest extends Control:
+	var state := 0  # 0 shut, 1 ready, 2 opened
+
 	func _draw() -> void:
 		var r := Rect2(Vector2(2, 8), size - Vector2(4, 9))
-		var wood := Color("6b5a7a")
+		var wood := Color("c9922e") if state == 1 else (Color("8a7a5a") if state == 2 else Color("6b5a7a"))
+		if state == 1:
+			draw_circle(size / 2.0, size.x * 0.62, Color(1.0, 0.82, 0.3, 0.18))
 		draw_rect(r, wood.darkened(0.2))
-		draw_rect(Rect2(r.position, Vector2(r.size.x, r.size.y * 0.42)), wood)
+		draw_rect(Rect2(r.position, Vector2(r.size.x, r.size.y * (0.2 if state == 2 else 0.42))), wood)
 		draw_rect(r, Color(0, 0, 0, 0.6), false, 1.5)
-		draw_rect(Rect2(r.get_center() - Vector2(3, 3), Vector2(6, 7)), Color("a99bb8"))
+		draw_rect(Rect2(r.get_center() - Vector2(3, 3), Vector2(6, 7)), Color("a99bb8") if state != 1 else Color("fff0b0"))
 
 
 ## The Quests mark: a rolled parchment with a check mark (also the desktop icon's glyph).

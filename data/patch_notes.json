@@ -2,6 +2,32 @@
 	"_help": "Patch notes, newest version first. Each build's version is project.godot's application/config/version; tools/export.ps1 refuses to export a version with no entry here, writes the entry as 'MRL-Survivors v<version> patch notes.txt' next to the exe, and names the exe 'MRL-Survivors v<version>.exe'. In the game, MRL Fanclub Bot posts every entry in Parley's MRL Fanclub > patch-notes channel (parley_store.gd). notes: short lines, {\"en\": [...], \"zh_CN\": [...]} (a missing language falls back to en).",
 	"versions": [
 		{
+			"version": "0.1.9",
+			"date": "2026-12-07",
+			"notes": {
+				"en": [
+					"New Quests app: daily and weekly quests, an Activity chest, and a one-time challenge that unlocks consumables (Daisy sends a starter pack).",
+					"New character sheet (press C in a run): Offence, Defence and Utility tabs, with hover details for every stat.",
+					"Rizzi, the Street Boss, replaces Nyx, with four hero traits built around a coin meter and armor. Only Rizzi and Vixen are playable for now; a new save starts with both.",
+					"Healing is reworked into flat regen, percent regen and Healing Power stats. Frozen enemies stay frozen longer, and weak enemies freeze more easily.",
+					"Enemy health now follows one smooth curve you can edit in the F12 Health tab, and elites, champions and bosses scale harder.",
+					"Camp rewards reworked: every camp leaves a Supply Cache, Outposts can give a new weapon, Garrisons give weapon traits, Strongholds give event traits. Weapons show stars for event traits.",
+					"Test Lab: events are planned at the start of a run with variants like Twin Champions and Two Beacons, and enemies arrive in packs.",
+					"A boot sound, a collapse arrow for the trait icons, and fixes for the Two Beacons event and for typing feedback notes during tutorials."
+				],
+				"zh_CN": [
+					"新增任务应用：每日和每周任务、活跃度宝箱，以及解锁消耗品的一次性挑战（黛西会送新手礼包）。",
+					"新的角色面板（局内按 C）：进攻、防御、功能三个页签，悬停可查看每项属性的来源。",
+					"街头老大 Rizzi 取代 Nyx，拥有围绕硬币计量条和护甲的四个英雄特性。目前只有 Rizzi 和 Vixen 可用，新存档两人都拥有。",
+					"治疗系统重做为固定回复、百分比回复和治疗强度属性。被冰冻的敌人冻结更久，弱小的敌人更容易被冻结。",
+					"敌人生命值改为一条平滑曲线，可在 F12 的生命值页签里编辑；精英、冠军和首领成长更快。",
+					"营地奖励重做：每个营地都会留下补给箱，前哨可能给新武器，驻地给武器特性，要塞给事件特性。武器图标上用星星显示事件特性。",
+					"测试实验室：事件在一局开始时就规划好，加入了双子冠军、双信标等变体，敌人成群出现。",
+					"新增开机音效、特性图标折叠箭头，并修复了双信标事件以及教程期间无法输入反馈备注的问题。"
+				]
+			}
+		},
+		{
 			"version": "0.1.8",
 			"date": "2026-12-04",
 			"notes": {

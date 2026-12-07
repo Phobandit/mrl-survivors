@@ -11,7 +11,7 @@
 	"vixen": {"avatar": "hero:vixen", "status": "online"},
 	"tock": {"avatar": "hero:tock", "status": "dnd"},
 	"lumi": {"avatar": "hero:lumi", "color": "#e3c6ff", "status": "online"},
-	"nyx": {"avatar": "hero:nyx", "status": "idle"},
+	"rizzi": {"avatar": "hero:rizzi", "status": "idle"},
 	"kairo": {"avatar": "hero:kairo", "color": "#ff6b5b", "status": "offline"},
 	"grimm": {"avatar": "hero:grimm", "status": "offline"},
 	"pip": {"avatar": "hero:pip", "status": "offline"},

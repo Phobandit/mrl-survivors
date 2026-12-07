@@ -193,13 +193,17 @@ func _on_kill(e, _amount) -> void:
 
 
 func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
+	var flat := (TRACER_CHILL if has("tracer") else 0.0) + (FROSTBITE_CHILL if has("frostbite") else 0.0)
+	var lethal: bool = flat > 0.0 and not e.is_prop and e.event_owner == null and not e.shielded and amount >= e.hp
+	if lethal:
+		e.apply_chill(flat, amount, true)  # a hit that would kill freezes it first (feedback 98)
 	e.take_damage(amount, kb)
 	if e.dead:
 		return
 	if has("tracer"):
-		e.apply_chill(TRACER_CHILL)  # Tracer Rounds: hits add Chill
+		e.apply_chill(TRACER_CHILL, amount)  # Tracer Rounds: hits add Chill (more for a big hit)
 	if has("frostbite"):
-		e.apply_chill(FROSTBITE_CHILL)  # Frostbite Rounds: every round builds Chill
+		e.apply_chill(FROSTBITE_CHILL, amount)  # Frostbite Rounds: every round builds Chill
 	if has("toxic") and not e.is_prop:  # Winter Rounds
 		e.apply_slow(0.5 if (e.chill > 0.0 or e.frozen_t > 0.0) else 0.3, 2.0)
 	if has("ev_viper") and not venom_busy:  # Viper Strike: every 6th hit on one enemy bursts
