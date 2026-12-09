@@ -24,6 +24,7 @@ extends CanvasLayer
 const UI = preload("res://scripts/ui/ui.gd")
 const StoryDirector = preload("res://scripts/story/story_director.gd")
 const SaveSlots = preload("res://scripts/ui/pc/save_slot_manager.gd")
+const PcSettingsScript = preload("res://scripts/ui/pc/pc_settings.gd")
 const PAD := 8.0           # space between the highlighted control and the cut-out's edge
 const DIM := Color(0.01, 0.01, 0.04, 0.72)
 const RING := Color("ffd36b")
@@ -715,6 +716,11 @@ func _build_ask() -> void:
 	_ask_all.text = "Turn off all tutorials"
 	_ask_all.add_theme_font_size_override("font_size", 16)
 	_ask_all.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	# Drawn boxes with a bright border, so an unchecked one still reads as a checkbox (as in Settings)
+	for nm in ["unchecked", "unchecked_disabled"]:
+		_ask_all.add_theme_icon_override(nm, PcSettingsScript._box_icon(false))
+	for nm in ["checked", "checked_disabled"]:
+		_ask_all.add_theme_icon_override(nm, PcSettingsScript._box_icon(true))
 	_ask_all.tooltip_text = "Skips the rest of the tutorial and every tutorial after it. You can turn them back on in Settings."
 	v.add_child(_ask_all)
 	var note := UI.label("You can turn them back on in Settings.", 13, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER)

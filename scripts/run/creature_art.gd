@@ -221,6 +221,38 @@ static func baked_shadow(ci: CanvasItem, c: Vector2, r: float) -> bool:
 	return true
 
 
+## The hand-made sprite for an enemy type, or null to keep its vector art. An enemy opts in with
+## "sprite_override": "res://assets/enemies/<id>.png" in GameData.ENEMIES. The sprite is fitted
+## into the same box the vector creature occupies (_extent), bottom-aligned, so hit radius,
+## scaling, flash and status tints all work unchanged. A missing file falls back to vector art.
+static func sprite_override(type_id: String) -> Texture2D:
+	var path: String = GameData.ENEMIES.get(type_id, {}).get("sprite_override", "")
+	if path == "" or not ResourceLoader.exists(path):
+		return null
+	return load(path) as Texture2D
+
+
+## Draws tex into the creature's extent box around the origin: as large as fits, aspect kept,
+## centred sideways and standing on the box's bottom edge. r is the (baked) radius.
+static func _draw_sprite_fit(ci: CanvasItem, tex: Texture2D, ext: Rect2, r: float) -> void:
+	var box := Rect2(ext.position * r, ext.size * r)
+	var s := minf(box.size.x / tex.get_width(), box.size.y / tex.get_height())
+	var size := Vector2(tex.get_width(), tex.get_height()) * s
+	ci.draw_texture_rect(tex, Rect2(Vector2(box.get_center().x - size.x / 2.0, box.end.y - size.y), size), false)
+
+
+static var _white_mat: ShaderMaterial = null
+
+## Paints a sprite solid white (keeping its alpha), for the hit-flash copy in the atlas.
+static func _white_material() -> ShaderMaterial:
+	if _white_mat == null:
+		var sh := Shader.new()
+		sh.code = "shader_type canvas_item;\nvoid fragment() { COLOR = vec4(1.0, 1.0, 1.0, texture(TEXTURE, UV).a * COLOR.a); }"
+		_white_mat = ShaderMaterial.new()
+		_white_mat.shader = sh
+	return _white_mat
+
+
 ## How far a creature's art reaches from its centre, in radii (wings, horns, crowns, cloaks).
 static func _extent(kind: String) -> Rect2:
 	match kind:
@@ -288,6 +320,14 @@ static func bake(host: Node) -> void:
 		if id == "gem":
 			var look: String = c[0]
 			node.draw.connect(func(): draw_gem(node, look, BAKE_SCALE))
+			vp.add_child(node)
+			continue
+		var tex := sprite_override(id)
+		if tex != null:  # hand-made art replaces the vector creature (see sprite_override)
+			node.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			if flash:
+				node.material = _white_material()
+			node.draw.connect(func(): _draw_sprite_fit(node, tex, _extent(GameData.ENEMIES[id].get("shape", "slime")), float(GameData.ENEMIES[id]["radius"]) * BAKE_SCALE))
 			vp.add_child(node)
 			continue
 		node.draw.connect(func():

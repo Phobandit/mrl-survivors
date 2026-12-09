@@ -236,9 +236,9 @@ func _ready() -> void:
 				lp.name_edit.caret_column = 3
 				lp._update_name_box()
 			for a in args:
-				if a in ["disclaimer", "boot", "login", "desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "parley_patch", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_consumables", "parlor_rates", "parlor_results", "parlor_star", "parlor_relic", "parlor_toy_results", "collection", "collection_dolls", "collection_figures", "collection_merch", "collection_detail", "glossary"]:
+				if a in ["disclaimer", "boot", "login", "desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "parley_patch", "parley_mrls", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_consumables", "parlor_rates", "parlor_results", "parlor_star", "parlor_relic", "parlor_toy_results", "collection", "collection_dolls", "collection_figures", "collection_merch", "collection_detail", "glossary"]:
 					page = a
-			if page in ["desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "parley_patch", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_consumables", "parlor_rates", "parlor_results", "parlor_star", "parlor_relic", "parlor_toy_results", "collection", "collection_dolls", "collection_figures", "collection_merch", "collection_detail", "glossary"]:
+			if page in ["desktop", "start", "settings", "parley", "parley_dm", "parley_empty", "parley_patch", "parley_mrls", "daisy", "daisy_chat", "parlor", "parlor_hero", "parlor_equipment", "parlor_shop", "parlor_consumables", "parlor_rates", "parlor_results", "parlor_star", "parlor_relic", "parlor_toy_results", "collection", "collection_dolls", "collection_figures", "collection_merch", "collection_detail", "glossary"]:
 				SaveSlots.active_slot = 0 if "named" in args else 1  # shown as logged in, keeping the loaded save
 				main.show_pc("desktop")
 			elif not "name_box" in args and not "delete_box" in args:
@@ -345,6 +345,8 @@ func _ready() -> void:
 					pw.show_dms()
 				elif page == "parley_empty":
 					pw.open_thread("mrl_fanclub/off_topic")
+				elif page == "parley_mrls":  # MRL Fanclub > #mrl-s (the newest messages)
+					pw.open_thread("mrl_fanclub/mrl_s")
 				elif page == "parley_patch":  # MRL Fanclub > #patch-notes (the bot's patch notes, the Mod group)
 					pw.open_thread("mrl_fanclub/patch_notes")
 		"debug":  # the debug panel over the PC desktop (Start > Debug), after pressing a few of its buttons
@@ -977,6 +979,36 @@ func _ready() -> void:
 			await get_tree().create_timer(0.2).timeout
 			if phase != "reward":
 				get_tree().paused = true
+		"sugah":  # sugah [lunge|volley|stakes]: Bounty Hunt: Most Wanted's unique (Sugah), mid-attack (Test Lab)
+			main.game_mode = "test"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			w.events.next_t = 1e9
+			w.player.xp_next = 1e9
+			w.time = 240.0
+			var s = w.events.spawn_event("champions", w.player.position + Vector2(40, -40), "unique")
+			await get_tree().create_timer(0.6).timeout
+			var sg = s.champs[0]
+			sg.position = w.player.position + Vector2(260, -30)
+			sg.attack_cd = 99.0
+			for e in w.enemies:
+				if e != sg:
+					e.visible = false
+			var atk := "lunge" if "lunge" in args else ("volley" if "volley" in args else "stakes")
+			sg.def = sg.def.duplicate()
+			sg.def["attacks"] = [atk]
+			sg.last_attack = ""
+			sg._start_attack(w.player.position - sg.position)
+			if atk == "lunge":
+				await get_tree().create_timer(0.4).timeout
+			elif atk == "volley":
+				await get_tree().create_timer(1.1).timeout
+			else:
+				await get_tree().create_timer(0.3).timeout
+			w.hud.banner_time = 0.0
+			w.hud.banner.modulate.a = 0.0
+			get_tree().paused = true
 		"traits":  # a run with a spread of generic traits taken at every rarity (left-edge icons)
 			main.start_run()
 			await get_tree().process_frame

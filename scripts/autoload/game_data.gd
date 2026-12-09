@@ -1192,7 +1192,7 @@ var EVENTS := {
 	"ritual": {"name": "Blood Ritual", "task": "Kill %d enemies inside the circle.", "start_hint": "Step into the circle to begin.",
 		"color": Color("ff4f6d"), "weight": 3, "radius": 230.0, "time": 60.0,
 		"kills": 25, "kills_per_min": 5, "spawn_rate": 1.5},
-	"champions": {"name": "Champion Hunt", "task": "Slay the %d champions guarding this place.", "start_hint": "Approach the altar to call them out.",
+	"champions": {"name": "Bounty Hunt", "task": "Slay the %d champions guarding this place.", "start_hint": "Approach the altar to call them out.",
 		"color": Color("ffb13d"), "weight": 3, "radius": 120.0, "time": 90.0,
 		"count": 3, "hp_mult": 7.0, "damage_mult": 1.5},
 	"beacon": {"name": "Light the Beacon", "task": "Stand in the light for %d seconds to kindle the beacon.", "start_hint": "Step into the light to begin.",
@@ -1210,16 +1210,16 @@ var EVENTS := {
 var EVENT_VARIANTS := {
 	"ritual": {
 		"pulse": {"name": "Blood Ritual: Pulse", "task": "Kill %d enemies inside the circle. Surges are summoned into it.",
-			"pulse_every": 9.0, "pulse_size": 5, "pulse_per_min": 1.0, "summon_time": 1.0},
+			"radius": 340.0, "pulse_every": 5.0, "pulse_size": 6, "pulse_per_min": 1.0, "summon_time": 1.0, "pulse_hp": 2.0},
 		"sacrifice": {"name": "Blood Ritual: Sacrifice", "task": "Slay the marked enemies to fill the blood meter. Other kills give nothing.",
 			"start_hint": "Step into the circle to begin.", "radius": 500.0, "time": 75.0,
 			"pulse_every": 6.0, "pulse_size": 8, "pulse_per_min": 1.0, "summon_time": 0.8,
 			"mark_chance": 0.25, "per_mark": 8.0, "drain": 1.0, "mark_hp": 2.0, "mark_speed": 0.45, "mark_wake": 650.0},
 	},
 	"champions": {
-		"twin": {"name": "Champion Hunt: Twins", "task": "Slay the twin champions. Only one can be hurt at a time; they swap as they weaken.",
-			"count": 2, "hp_mult": 5.0, "swaps": 2, "swap_beat": 0.5, "leash": 420.0, "time": 120.0},
-		"retinue": {"name": "Champion Hunt: Retinue", "task": "Slay the %d champions. Each brings a retinue, and the survivors grow stronger as one falls.",
+		"unique": {"name": "Bounty Hunt: Most Wanted", "task": "A dangerous outlaw is on the loose. Hunt the target down and slay it.",
+			"count": 1, "hp_mult": 14.0, "time": 120.0, "pool": ["sugah"]},  # the target is one of GameData.UNIQUES
+		"retinue": {"name": "Bounty Hunt: Retinue", "task": "Slay the %d champions. Each brings a retinue, and the survivors grow stronger as one falls.",
 			"retinue": 6, "buff_damage": 0.25, "buff_speed": 0.15, "time": 120.0},
 	},
 	"beacon": {
@@ -1516,6 +1516,7 @@ func roll_weighted(weights: Dictionary) -> String:
 # --- Enemies -------------------------------------------------------------------
 # "from"/"until": seconds into the run when this type is in the spawn pool. "shape" picks the
 # drawing; "glow" adds molten cracks. Which types appear is set per stage (STAGES below).
+# Optional per-enemy "sprite_override": "res://assets/enemies/<id>.png" swaps the vector art for a sprite (creature_art.gd)
 var ENEMIES := {
 	# Stage 1: Moonlit Meadow
 	"slime": {"hp": 9, "speed": 65.0, "damage": 6, "radius": 11.0, "xp": 1, "color": Color("6ccf5f"), "from": 0.0, "until": 300.0, "weight": 3.0, "shape": "slime", "ability": "split"},
@@ -1572,6 +1573,18 @@ var ENEMY_ABILITIES := {
 # --- Bosses (one per stage, spawns at RUN_LENGTH) --------------------------------------
 # "attacks" = the moves it cycles through (never the same twice in a row). "look" = drawing.
 const MAX_BOSS_RADIUS := 52.0  # hit queries are padded by this so big bodies are never missed
+# Unique enemies (enemy class "unique"): named, hand-built mini bosses that events and, later, camps and vaults place.
+# Health is `hp_mult` x a 30 HP base x the run's modified-enemy health curve (like a champion). unique.gd runs the attacks.
+var UNIQUES := {
+	"sugah": {
+		"name": "Sugah, the Impaler", "look": "impaler",
+		"speed": 78.0, "damage": 22, "bullet_damage": 12, "radius": 34.0, "color": Color("e8456f"), "xp": 60,
+		"enrage_at": 0.5,               # fraction of HP where phase 2 starts
+		"attack_interval": [2.6, 1.7],  # seconds between attacks: [phase 1, phase 2]
+		"attacks": ["lunge", "volley", "stakes"],
+	},
+}
+
 var BOSSES := {
 	"gloomwarden": {
 		"name": "The Gloomwarden", "look": "gloom",

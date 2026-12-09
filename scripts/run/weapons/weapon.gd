@@ -210,9 +210,9 @@ func run_record() -> Dictionary:
 		"boss_kills": run_boss_kills, "best_hit": run_best_hit, "level": level, "maxed": level >= max_level(), "traits": traits + event_traits}
 
 
-## Elites, champions and bosses: what priority traits aim at first.
+## Elites, champions, uniques and bosses: what priority traits aim at first.
 static func is_big(e) -> bool:
-	return not e.is_prop and (e.is_boss or e.elite or e.champion)
+	return not e.is_prop and (e.is_boss or e.elite or e.champion or e.unique)
 
 
 ## The best target within r of pos, or null (see enemies_near).

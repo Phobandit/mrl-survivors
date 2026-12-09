@@ -171,37 +171,34 @@ func _variants() -> void:
 	await _frames(3)
 	_check(site.state == "done" or site.progress >= 95.0, "a full meter ends the event")
 
-	# Champion Hunt: Twins
+	# Bounty Hunt: Most Wanted (a unique enemy; Sugah, the Impaler is the only one in the pool so far)
 	w = await _start("vixen")
 	w.time = 120.0
-	site = await _variant_site(w, "champions", "twin")
-	_check(site.champs.size() == 2, "twins: two champions")
-	if site.champs.size() == 2:
-		var a = site.champs[0]
-		var b = site.champs[1]
-		_check(not a.shielded and b.shielded, "twins: one starts shielded")
-		var hb: float = b.hp
-		b.take_damage(1e9)
-		_check(b.hp == hb and not b.dead, "twins: the shielded twin takes no damage")
-		var hp_floor: float = a.max_hp * (1.0 - 1.0 / 3.0)
-		a.take_damage(a.max_hp * 0.9, Vector2.ZERO, false)
-		_check(absf(a.hp - hp_floor) < 1.0, "twins: a big hit is clamped at the swap threshold (%.0f of %.0f)" % [a.hp, hp_floor])
-		_check(site.swap_t > 0.0 and a.shielded and b.shielded, "twins: both are untouchable during the swap beat")
-		await _sim(w, 0.8)
-		_check(a.shielded and not b.shielded, "twins: the shield moved to the twin that was hit")
-		# Walk through all phases
-		for round in 8:
-			var tw = b if is_instance_valid(b) and not b.shielded and not b.dead else a
-			if not is_instance_valid(tw) or tw.dead:
-				break
-			tw.take_damage(tw.max_hp * 2.0, Vector2.ZERO, false)
-			await _sim(w, 0.8)
-			if site.state != "active":
-				break
-		_check(site.state == "done", "twins: both can be slain (%s)" % site.state)
+	site = await _variant_site(w, "champions", "unique")
+	_check(site.champs.size() == 1 and site.members.size() == 1, "sugah: one unique target")
+	if site.champs.size() == 1:
+		var sg = site.champs[0]
+		_check(sg.unique and sg.unique_name == "Sugah, the Impaler" and not sg.is_boss, "sugah: a unique, not a stage boss")
+		_check(sg.max_hp > 30.0 * w._hp_mult() * 5.0, "sugah: tougher than a champion (%.0f HP)" % sg.max_hp)
+		# Each attack runs and ends
+		for atk in ["lunge", "volley", "stakes"]:
+			sg.state = "chase"
+			sg.last_attack = ""
+			sg.def = sg.def.duplicate()
+			sg.def["attacks"] = [atk]
+			sg.position = w.player.position + Vector2(300, 0)
+			sg.attack_cd = 0.0
+			await _sim(w, 0.2)
+			_check(int(sg.attack_log.get(atk, 0)) >= 1, "sugah: uses %s" % atk)
+			await _sim(w, 3.5)
+			_check(sg.state == "chase" or sg.state == "stagger", "sugah: %s ends (%s)" % [atk, sg.state])
+		w.player.hp = w.player.max_hp
+		sg.take_damage(1e12, Vector2.ZERO, false)
+		await _frames(3)
+		_check(site.state == "done", "sugah: slaying him completes the event (%s)" % site.state)
 	site.finish("expired")
 
-	# Champion Hunt: Retinue
+	# Bounty Hunt: Retinue
 	w = await _start("vixen")
 	w.time = 120.0
 	site = await _variant_site(w, "champions", "retinue")

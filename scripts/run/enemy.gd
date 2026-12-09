@@ -68,16 +68,18 @@ var ab_to := Vector2.ZERO
 var ab_vel := Vector2.ZERO  # movement while an ability is running (replaces walking)
 var ab_trail_t := 0.0
 var mini := false       # a small slime from a split: doesn't split again, drops no XP
-var champion := false   # Champion Hunt event: a much tougher, faster-acting version
+var champion := false   # Bounty Hunt event: a much tougher, faster-acting version
+var unique := false     # enemy class "unique": a named enemy (GameData.UNIQUES, unique.gd), e.g. Sugah, the Impaler
+var unique_name := ""
 var event_site = null   # the map event this enemy belongs to (champions, nests)
 var marked := false     # Blood Ritual: Sacrifice: only marked kills fill the blood meter
-var shielded := false   # Champion Hunt: Twins: the shielded twin can't be hurt (EventSite.filter_damage)
+var shielded := false   # can't be hurt, poisoned or burned (nothing sets it since Twins were replaced by Sugah)
 var summon_t := 0.0     # Blood Ritual: being summoned in: it can't move or hit until this runs out
 var summon_len := 1.0
 var event_owner = null   # the event site that steers this enemy and filters its damage (not for progress: that is event_site)
 var event_steer := false  # EventSite.steer_enemy() decides how this enemy moves (marked, twins, event guards)
 var event_guard := 0      # Burn the Nests: Guarded: 1 a guard, 2 its Captain
-var buff_stacks := 0      # Champion Hunt: Retinue: how many fallen champions have empowered it
+var buff_stacks := 0      # Bounty Hunt: Retinue: how many fallen champions have empowered it
 var vault := false      # Vault Guardian (GameData.VAULT_*): drops a Trait Chest, despawns when vault_t runs out
 var vault_t := 0.0
 var camp = null         # the enemy camp this guard belongs to (Test Lab), see camps/camp.gd
@@ -180,7 +182,7 @@ func take_damage(amount: float, kb: Vector2 = Vector2.ZERO, can_crit: bool = tru
 	if dead:
 		return
 	if shielded:
-		return  # a shielded twin champion can't be hurt (nor poisoned or burned)
+		return  # a shielded enemy can't be hurt (nor poisoned or burned)
 	var crit := false
 	var src0 = world.dmg_source
 	var crit_bonus := 0.0
@@ -204,10 +206,6 @@ func take_damage(amount: float, kb: Vector2 = Vector2.ZERO, can_crit: bool = tru
 			_emit("shatter", world.dmg_source, amount)
 			world.spawn_effect("ring", position, GameData.CHILL_COLOR, radius * 2.0, 0.25)
 			queue_redraw()
-	if event_owner != null:
-		amount = event_owner.filter_damage(self, amount)  # twin champions: cut off at each swap threshold
-		if amount <= 0.0:
-			return
 	var dealt := minf(amount, maxf(hp, 0.0))
 	world.damage_dealt += dealt
 	hp -= amount
@@ -1011,7 +1009,7 @@ func _draw() -> void:
 			draw_rect(Rect2(-1.5, cy + 4.5, 3.0, 4.0), CreatureArt.OUTLINE)
 
 
-## Event overlays: summoning glow, Sacrifice sigil, twin shield, retinue buff aura, event guard pennant.
+## Event overlays: summoning glow, Sacrifice sigil, shield, retinue buff aura, event guard pennant.
 func _draw_event_marks(r: float) -> void:
 	var tm := Time.get_ticks_msec() / 1000.0
 	if summon_t > 0.0:

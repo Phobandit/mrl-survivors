@@ -4,10 +4,11 @@ extends Node2D
 ## then "done", "failed" or "expired" while it fades away. The EventDirector creates sites,
 ## updates them each frame and forwards enemy kills to them.
 ## In the Test Lab (planned events) every site is one variant of its type (GameData.EVENT_VARIANTS):
-## Blood Ritual Pulse / Sacrifice, Champion Hunt Twins / Retinue, Beacon Drifting / Two Beacons,
+## Blood Ritual Pulse / Sacrifice, Bounty Hunt Most Wanted / Retinue, Beacon Drifting / Two Beacons,
 ## Nests Spread / Guarded. `def` is the type's row with the variant's keys merged over it.
 
 const NestScript = preload("res://scripts/run/nest.gd")
+const UniqueScript = preload("res://scripts/run/unique.gd")
 const SPREAD_NEST_ZONE := 130.0  # Spread Nests: you start the event this close to a nest (plus the usual pad)
 
 var world
@@ -33,14 +34,13 @@ var player_inside := false
 var wake_t := 0.0        # run time the director wakes this planned site (it may wait for a free slot)
 var variant := ""        # "" (plain, old scheduler) or the variant id inside GameData.EVENT_VARIANTS[type_id]
 var pulse_t := 1.5       # Blood Ritual: seconds to the next surge
-var champs: Array = []   # Champion Hunt: the champions still standing
-var twin_idx := {}       # Twins: how many swaps each twin has made
-var swap_t := 0.0        # Twins: the swap beat; both twins are untouchable while it runs
-var vuln = null          # Twins: the one that can be hurt
+var unique_id := ""       # Most Wanted: which unique (GameData.UNIQUES) is the target, picked when the site is planned
+var champs: Array = []   # Bounty Hunt: the champions (or Sugah) still standing
 var beacon_rel: Array = []   # Two Beacons: each beacon's offset from position
 var charges := [0.0, 0.0]    # Two Beacons: each beacon's charge, in seconds
 var lock_t := [0.0, 0.0]     # Two Beacons: seconds a full beacon stays locked before it may drain
 const BEACON_LOCK := 8.0
+var lit := [false, false]    # Two Beacons: each beacon is full (flares white, chimes once)
 var nest_rel: Array = []     # Spread Nests: each nest's offset from position
 var heading := 0.0       # Drifting Beacon: which way the light is moving
 var drift_phase := 0.0
@@ -61,6 +61,8 @@ func setup(w, d, id: String, pos: Vector2, var_id: String = "") -> void:
 	time_left = float(def["time"])
 	state = "dormant"
 	_set_goal()
+	if def.has("pool"):
+		unique_id = String(def["pool"][director.rng.randi() % def["pool"].size()])
 	_plan_geometry()
 	heading = director.rng.randf() * TAU
 	drift_phase = director.rng.randf() * TAU
@@ -182,6 +184,11 @@ func progress_text() -> String:
 				return Loc.t("Blood meter %d%%  -  only marked kills count") % int(progress)
 			return Loc.t("%d / %d kills in the circle") % [int(progress), goal]
 		"champions":
+			if variant == "unique":
+				var boss = champs[0] if not champs.is_empty() and is_instance_valid(champs[0]) else null
+				if boss != null:
+					return Loc.t("%s  -  %d%% health") % [boss.unique_name, ceili(100.0 * boss.hp / maxf(boss.max_hp, 1.0))]
+				return Loc.t("%s slain") % Loc.t(GameData.UNIQUES[unique_id]["name"])
 			return Loc.t("%d / %d champions slain") % [int(progress), goal]
 		"beacon":
 			if variant == "two":
@@ -245,9 +252,6 @@ func _tick_task(delta: float) -> void:
 				_pulse()
 			if variant == "sacrifice":  # the blood meter drains slowly and rests at zero
 				progress = maxf(0.0, progress - float(def["drain"]) * delta)
-		"champions":
-			if variant == "twin":
-				_tick_twins(delta)
 		"beacon":
 			if variant == "two":
 				_tick_two(delta)
@@ -281,6 +285,9 @@ func _pulse() -> void:
 		var e = world.spawn_enemy(world._pick_type(), pos, false)
 		e.summon_t = float(def["summon_time"])
 		e.summon_len = e.summon_t
+		if def.has("pulse_hp"):  # Pulse: the summoned surge is tougher than a normal wave
+			e.max_hp *= float(def["pulse_hp"])
+			e.hp = e.max_hp
 		e.modulate = Color(1, 1, 1, 0.45)
 		world.spawn_effect("ring", pos, color, e.radius * 2.2, e.summon_t)
 		if sacrifice and (randf() < float(def["mark_chance"]) or (i == n - 1 and marked_n == 0)):
@@ -291,15 +298,6 @@ func _pulse() -> void:
 			e.event_steer = true
 			e.event_owner = self
 			e.queue_redraw()
-
-
-## Twin Champions: a swap beat after each threshold; the shielded twin backs off from the hero.
-func _tick_twins(delta: float) -> void:
-	if swap_t <= 0.0:
-		return
-	swap_t -= delta
-	if swap_t <= 0.0:
-		_finish_swap()
 
 
 ## Drifting Beacon: the light curves along a path, slower the further you are, steering round camps and other sites.
@@ -342,12 +340,18 @@ func _tick_two(delta: float) -> void:
 		if world.player.position.distance_to(c) < radius:
 			player_inside = true
 			charges[i] = minf(cap, charges[i] + delta)
+			if charges[i] >= cap and not lit[i]:
+				lit[i] = true  # just filled: a chime, and the beacon flares
+				Sfx.play("powerup")
+				world.spawn_effect("ring", c, Color.WHITE, radius, 0.6)
 			lock_t[i] = BEACON_LOCK  # a full beacon stays lit for a while after you step away
 			chest_pos = c
 		elif charges[i] >= cap and lock_t[i] > 0.0:
 			lock_t[i] -= delta
 		else:
 			charges[i] = maxf(0.0, charges[i] - float(def["drain"]) * delta)
+			if charges[i] < cap:
+				lit[i] = false
 	progress = charges[0] + charges[1]
 
 
@@ -371,6 +375,9 @@ func _start() -> void:
 
 
 func _spawn_champions() -> void:
+	if variant == "unique":
+		_spawn_unique(unique_id)
+		return
 	var types: Array = [world._pick_type(true)]
 	while types.size() < goal:
 		types.append(world._pick_type())
@@ -382,19 +389,27 @@ func _spawn_champions() -> void:
 		members.append(e)
 		champs.append(e)
 		world.spawn_effect("ring", pos, color, 60.0, 0.4)
-		if variant == "twin":
-			e.event_owner = self
-			e.event_steer = true
-			twin_idx[e] = 0
-		elif variant == "retinue":  # a ring of ordinary enemies round each champion
+		if variant == "retinue":  # a ring of ordinary enemies round each champion
 			var rn: int = int(def["retinue"])
 			for k in rn:
 				var rp: Vector2 = pos + Vector2.from_angle(TAU * k / rn) * (e.radius + 46.0)
 				var f = world.spawn_enemy(world._pick_type(), rp, false)
 				members.append(f)
-	if variant == "twin" and champs.size() == 2:
-		vuln = champs[0]
-		champs[1].shielded = true
+
+
+## Bounty Hunt: Most Wanted: a named unique enemy (GameData.UNIQUES, one of the variant's pool) steps out of the dark to hold the circle.
+func _spawn_unique(id: String) -> void:
+	var u = UniqueScript.new()
+	u.setup_unique(world, id, float(def["hp_mult"]))
+	u.position = position + Vector2.from_angle(randf() * TAU) * (radius + 90.0)
+	u.event_site = self
+	world.enemy_layer.add_child(u)
+	world.enemies.append(u)
+	world.enemies_dirty = true
+	members.append(u)
+	champs.append(u)
+	world.spawn_effect("ring", u.position, color, 90.0, 0.5)
+	world.hud.show_banner(Loc.t("%s has come for you!") % u.unique_name, "enemy_charge")
 
 
 func _spawn_nests() -> void:
@@ -434,76 +449,12 @@ func hatch_scale(nest_pos: Vector2) -> float:
 	return 1.0
 
 
-## Twin Champions: nothing is hurt during the swap beat or while shielded, and a hit that would cross the
-## twin's next swap threshold is cut off there (the extra damage is lost) and starts the swap.
-func filter_damage(e, amount: float) -> float:
-	if variant != "twin" or not is_live():
-		return amount
-	if swap_t > 0.0 or e.shielded:
-		return 0.0
-	var n: int = int(def["swaps"])
-	var done: int = int(twin_idx.get(e, n))
-	var other = _partner(e)
-	if done >= n or other == null:
-		return amount
-	var floor_hp: float = e.max_hp * (1.0 - float(done + 1) / float(n + 1))
-	if e.hp - amount > floor_hp:
-		return amount
-	twin_idx[e] = done + 1
-	_begin_swap(e, other)
-	return maxf(e.hp - floor_hp, 0.0)
-
-
-func _partner(e):
-	for c in champs:
-		if c != e and is_instance_valid(c) and not c.dead:
-			return c
-	return null
-
-
-func _begin_swap(e, other) -> void:
-	swap_t = float(def["swap_beat"])
-	e.flash = swap_t
-	other.flash = swap_t
-	world.spawn_effect("ring", e.position, color, e.radius * 3.0, swap_t)
-	world.spawn_effect("ring", other.position, color, other.radius * 3.0, swap_t)
-	e.set_process(true)
-	other.set_process(true)
-	vuln = other  # (applied when the beat ends)
-	e.shielded = true
-	other.shielded = true  # both untouchable during the beat
-
-
-func _finish_swap() -> void:
-	for c in champs:
-		if is_instance_valid(c) and not c.dead:
-			c.shielded = c != vuln
-			c.queue_redraw()
-
-
-## How an event-owned enemy moves: marked enemies (Sacrifice) loiter and approach slowly, the shielded twin backs
-## off from you, guards (Guarded Nests) sleep and then hold the nearest nest. `vel` is its normal chase velocity.
+## How an event-owned enemy moves: marked enemies (Sacrifice) loiter and approach slowly, guards (Guarded Nests) sleep and then hold the nearest nest. `vel` is its normal chase velocity.
 func steer_enemy(e, vel: Vector2, to_p: Vector2, d: float) -> Vector2:
 	if e.marked:
 		if d > float(def["mark_wake"]):
 			return Vector2.ZERO
 		return vel * float(def["mark_speed"])
-	if variant == "twin":
-		if swap_t > 0.0:
-			return Vector2.ZERO
-		if e.shielded:
-			var other = _partner(e)
-			if other == null:
-				return vel
-			var away: Vector2 = (other.position - world.player.position).normalized()
-			var target: Vector2 = other.position + away * 220.0
-			if e.position.distance_to(other.position) > float(def["leash"]):
-				target = other.position
-			var to: Vector2 = target - e.position
-			if to.length() < 24.0:
-				return Vector2.ZERO
-			return to.normalized() * float(e.speed) * minf(1.0, to.length() / 80.0)
-		return vel
 	if e.event_guard > 0:
 		if state != "active":
 			return Vector2.ZERO  # asleep until you step into the nest area
@@ -544,32 +495,27 @@ func on_enemy_killed(e) -> void:
 		_complete()
 
 
-## A champion died: its twin loses the shield, or (Retinue) the survivors grow stronger.
+## A champion died: (Retinue) the survivors grow stronger.
 func _champion_fell(e) -> void:
 	champs.erase(e)
+	if variant != "retinue":
+		return
 	for c in champs:
 		if not is_instance_valid(c) or c.dead:
 			continue
-		if variant == "twin":
-			c.shielded = false
-			vuln = c
-			swap_t = 0.0
-			c.queue_redraw()
-		elif variant == "retinue":
-			c.damage *= 1.0 + float(def["buff_damage"])
-			c.speed *= 1.0 + float(def["buff_speed"])
-			c.buff_stacks += 1
-			c.queue_redraw()
-			world.spawn_effect("ring", c.position, Color("ff5a3a"), c.radius * 3.0, 0.4)
+		c.damage *= 1.0 + float(def["buff_damage"])
+		c.speed *= 1.0 + float(def["buff_speed"])
+		c.buff_stacks += 1
+		c.queue_redraw()
+		world.spawn_effect("ring", c.position, Color("ff5a3a"), c.radius * 3.0, 0.4)
 
 
-## The event is over: its marked enemies, twins and guards go back to being ordinary enemies.
+## The event is over: its marked enemies and guards go back to being ordinary enemies.
 func _release_enemies() -> void:
 	for e in world.enemies:
 		if e.event_owner == self:
 			e.event_owner = null
 			e.event_steer = false
-			e.shielded = false
 			e.marked = false
 			e.event_guard = 0
 			e.queue_redraw()
@@ -718,6 +664,13 @@ func _draw_spot(rad: float, k: float, a: float, active: bool) -> void:
 			draw_rect(Rect2(-26, 10, 52, 8), Color(0.38, 0.4, 0.44, a))
 			draw_circle(Vector2(0, -12), 9.0 + 9.0 * k + sin(t * 8.0) * 1.5, Color(col.lightened(0.3), (0.5 + 0.5 * k) * a))
 			draw_circle(Vector2(0, -12), 4.0 + 4.0 * k, Color(1, 1, 1, 0.8 * a))
+			if variant == "two" and k >= 1.0:  # filled: a white flare, a bright full ring and a "LIT" tag
+				var pulse := 0.5 + 0.5 * sin(t * 5.0)
+				draw_circle(Vector2(0, -12), 34.0 + 8.0 * pulse, Color(1, 1, 0.85, 0.3 * a))
+				draw_circle(Vector2(0, -12), 18.0, Color(1, 1, 1, 0.9 * a))
+				draw_circle(Vector2.ZERO, rad, Color(1, 1, 0.8, (0.08 + 0.06 * pulse) * a))
+				draw_arc(Vector2.ZERO, rad, 0.0, TAU, 64, Color(1, 1, 0.85, 0.9 * a), 5.0)
+				_label(Loc.t("LIT"), Vector2(0, 40.0), 20, Color.WHITE, a)
 
 
 func _label(text: String, pos: Vector2, fsize: int, col: Color, a: float) -> void:
