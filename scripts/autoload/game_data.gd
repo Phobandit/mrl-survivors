@@ -31,6 +31,9 @@ const SPAWN_RAMP_TIME := 480.0  # 8 minutes
 const SPAWN_GROWTH_TIME := 24.0
 # Global multiplier on the steady spawn rate and swarm sizes (0.5 = half as many enemies).
 const SPAWN_COUNT_SCALE := 0.5
+# Baseline difficulty dials, both modes (Test Lab playtest, 7 Dec 2026: +30% spawns and +30% enemy health felt right).
+const SPAWN_RATE_SCALE := 1.3          # multiplies the steady spawn rate
+const HP_BASELINE_SCALE := 1.3         # multiplies every normal enemy's health (not the stage boss)
 # Pack spawns (GAME_MODES "pack_spawns", Test Lab): the steady spawn rate above counts PACKS per second
 # there, divided by PACK_RATE_DIVISOR (about an average pack's size, so the flow starts near the old
 # enemies-per-second). Each pack is one enemy type, ENEMY_PACKS[type] = [min, max] rolled, times the
@@ -1436,8 +1439,7 @@ var GAME_MODES := {
 	"standard": {"name": "MRL-Survivors", "title": "PREPARE FOR THE RUN", "color": Color("ffd36b"), "camps": true, "minimap": true},
 	"test": {"name": "Test Lab", "title": "TEST LAB", "color": Color("5fe08a"),
 		"desc": "Testing: events are planned at the start of a run (3-4 sites on the map, each waking in a time window), and enemies arrive in packs.",
-		"camps": true, "minimap": true, "planned_events": true, "pack_spawns": true, "rizzi_payday": true,
-		"spawn_rate_scale": 1.3, "hp_scale": 1.3},  # 30% more spawns and 30% more enemy health than the standard numbers
+		"camps": true, "minimap": true, "planned_events": true, "pack_spawns": true, "rizzi_payday": true},
 }
 
 # --- Enemy camps (GAME_MODES "camps": both modes) --------------------------------------------

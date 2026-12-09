@@ -297,7 +297,7 @@ func _packs() -> void:
 	var std = await _start("standard", 42)
 	_check(not std.pack_mode(), "MRL-Survivors does not spawn in packs")
 	std.time = 300.0
-	_check(is_equal_approx(std.spawn_rate(), (1.0 + 300.0 / GameData.SPAWN_GROWTH_TIME) * float(std.stage["spawn_mult"]) * std._spawn_ramp() * GameData.SPAWN_COUNT_SCALE), "...and its rate still counts single enemies")
+	_check(is_equal_approx(std.spawn_rate(), (1.0 + 300.0 / GameData.SPAWN_GROWTH_TIME) * float(std.stage["spawn_mult"]) * std._spawn_ramp() * GameData.SPAWN_COUNT_SCALE * GameData.SPAWN_RATE_SCALE), "...and its rate still counts single enemies")
 	std.running = false
 
 

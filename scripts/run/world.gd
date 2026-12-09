@@ -366,7 +366,7 @@ func _pick_type(strongest: bool = false, at_time: float = -1.0) -> String:
 ## (scripts/run/hp_curve.gd, edited in F12 > Health; it already includes the old 0.7 base scale).
 func _hp_mult(at_time: float = -1.0) -> float:
 	var t := time if at_time < 0.0 else at_time
-	return float(stage["hp_mult"]) * float(mode.get("hp_scale", 1.0)) * HpCurve.normal_at(t)
+	return float(stage["hp_mult"]) * GameData.HP_BASELINE_SCALE * HpCurve.normal_at(t)
 
 
 ## The extra health multiplier for modified enemies (elites, champions, Vault Guardians, Warchiefs; not
@@ -400,7 +400,7 @@ func spawn_rate() -> float:
 		rate = (1.0 + GameData.RUN_LENGTH / GameData.SPAWN_GROWTH_TIME) * float(stage["spawn_mult"]) * float(boss_def["spawn_rate_mult"]) * GameData.SPAWN_COUNT_SCALE
 	if pack_mode():
 		rate = maxf(rate / GameData.PACK_RATE_DIVISOR, GameData.PACK_MIN_RATE)  # early on, don't wait ~30 s for a pack
-	return rate * float(mode.get("spawn_rate_scale", 1.0)) * debug_rate_mult
+	return rate * GameData.SPAWN_RATE_SCALE * debug_rate_mult
 
 
 ## The map's density: scales every pack's size (1.0 = normal; a hard mode or map modifier raises it).
