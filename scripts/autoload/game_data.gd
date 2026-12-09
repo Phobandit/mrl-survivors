@@ -1436,7 +1436,8 @@ var GAME_MODES := {
 	# Enemy camps and the Tab map / corner minimap were tried in the Test Lab first and are in the
 	# main game since 1 Dec 2026 (feedback): both modes have them. Weapon rewards (WEAPON_LEVELS, now
 	# the only rules) and the frost and shock status effects followed on 3 Dec 2026.
-	"standard": {"name": "MRL-Survivors", "title": "PREPARE FOR THE RUN", "color": Color("ffd36b"), "camps": true, "minimap": true},
+	"standard": {"name": "MRL-Survivors", "title": "PREPARE FOR THE RUN", "color": Color("ffd36b"), "camps": true, "minimap": true,
+		"planned_events": true, "pack_spawns": true, "rizzi_payday": true},  # merged from the Test Lab on 9 Dec 2026
 	"test": {"name": "Test Lab", "title": "TEST LAB", "color": Color("5fe08a"),
 		"desc": "Testing: events are planned at the start of a run (3-4 sites on the map, each waking in a time window), and enemies arrive in packs.",
 		"camps": true, "minimap": true, "planned_events": true, "pack_spawns": true, "rizzi_payday": true},

@@ -474,7 +474,7 @@ func steer_enemy(e, vel: Vector2, to_p: Vector2, d: float) -> Vector2:
 
 ## Called by the director for every enemy killed (while this site is live).
 func on_enemy_killed(e) -> void:
-	if not is_live():
+	if not is_live() or not is_instance_valid(e):
 		return
 	match type_id:
 		"ritual":

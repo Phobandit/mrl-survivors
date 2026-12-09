@@ -435,5 +435,6 @@ func _payday() -> void:
 	p3.payday_coins = 0
 	var w2 = await _start("standard", "rizzi")
 	var sg2 = w2.player.weapons.values()[0]
-	sg2._on_kill(foe, 1.0)
-	_check(w2.player.payday_coins == 0, "Payday does nothing in MRL-Survivors mode")
+	var foe2 = w2.spawn_enemy(w2.stage["enemies"][0], w2.player.position + Vector2(0, 600), false)
+	sg2._on_kill(foe2, 1.0)
+	_check(w2.player.payday_coins >= 1, "Payday also works in MRL-Survivors mode (merged 9 Dec 2026)")

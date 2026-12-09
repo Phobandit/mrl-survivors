@@ -5,6 +5,7 @@ The game appends raw notes to `inbox.md` when it closes, with the screen each wa
 Claude reads the inbox, turns each note into an item here and marks it done once it is built.
 
 Inbox processed up to: session 2026-12-07 01:52:29.
+Merged 2026-12-09: the Test Lab flags `planned_events`, `pack_spawns` and `rizzi_payday` are now on in MRL-Survivors too (`GameData.GAME_MODES`), so the two modes play the same; the old event scheduler (first at 0:45, 1/2/3 live, rounds) is dead code, not removed yet. Old notes below that say "Test Lab only" describe where things were first built.
 Playtest 2026-12-09: Moving Beacon, Two Beacons, Sugah / Most Wanted, Rizzi's traits and the 1.3x baseline are good (numbers still to balance in alpha/beta); Spread and Guarded Nests work but do not feel great and Blood Ritual: Pulse does not feel good, so the event variants get a one-by-one feel pass later (item 58f).
 Numbers are stable ids: an item keeps its number when it moves to Done.
 

@@ -255,7 +255,7 @@ func _packs() -> void:
 	w.debug_rate_mult = 2.0
 	_check(is_equal_approx(w.spawn_rate() * GameData.PACK_RATE_DIVISOR, enemies_per_s * 2.0), "the debug rate multiplier doubles it")
 	w.debug_rate_mult = 1.0
-	_check(is_equal_approx(w._hp_mult(), float(w.stage["hp_mult"]) * 1.3 * load("res://scripts/run/hp_curve.gd").normal_at(w.time)), "the Test Lab's enemies have 30%% more health (x%.3f)" % w._hp_mult())
+	_check(is_equal_approx(w._hp_mult(), float(w.stage["hp_mult"]) * 1.3 * load("res://scripts/run/hp_curve.gd").normal_at(w.time)), "enemies have 30%% more health (x%.3f)" % w._hp_mult())
 	# Sizes: each type's own range; weak types in bigger packs than strong ones
 	var in_range := true
 	for id in w.stage["enemies"]:
@@ -293,11 +293,11 @@ func _packs() -> void:
 	var wave0: int = w.wave_count()
 	w._update_spawning(1.05 / w.spawn_rate())  # one pack's worth of time
 	_check(w.wave_count() - wave0 == 5, "one pack event spawns the whole pack (%d)" % (w.wave_count() - wave0))
-	# MRL-Survivors: single spawns, no packs
+	# MRL-Survivors spawns in packs too (merged from the Test Lab, 9 Dec 2026)
 	var std = await _start("standard", 42)
-	_check(not std.pack_mode(), "MRL-Survivors does not spawn in packs")
+	_check(std.pack_mode(), "MRL-Survivors spawns in packs")
 	std.time = 300.0
-	_check(is_equal_approx(std.spawn_rate(), (1.0 + 300.0 / GameData.SPAWN_GROWTH_TIME) * float(std.stage["spawn_mult"]) * std._spawn_ramp() * GameData.SPAWN_COUNT_SCALE * GameData.SPAWN_RATE_SCALE), "...and its rate still counts single enemies")
+	_check(is_equal_approx(std.spawn_rate(), maxf((1.0 + 300.0 / GameData.SPAWN_GROWTH_TIME) * float(std.stage["spawn_mult"]) * std._spawn_ramp() * GameData.SPAWN_COUNT_SCALE / GameData.PACK_RATE_DIVISOR, GameData.PACK_MIN_RATE) * GameData.SPAWN_RATE_SCALE), "...and its rate counts packs")
 	std.running = false
 
 
