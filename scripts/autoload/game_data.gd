@@ -1168,7 +1168,7 @@ const QUESTS_TUTORIAL_SECONDS := 1200.0
 # its task; stepping into its area starts it, with a time limit. Clearing it drops an Event Chest
 # holding an event trait for one of the guns you have (EVENT_TRAITS below). At most EVENT_MAX_LIVE
 # are awake at once.
-# Test Lab only ("planned_events" mode flag); other modes keep the old scheduler below (EVENT_FIRST..EVENT_SPAWN_DIST).
+# (The Test Lab's planned events became the only scheduler on 9 Dec 2026; the old one is gone.)
 const EVENTS_PER_RUN := [3, 4]        # how many events a run plans (never more than there are types)
 const EVENT_PLAN_FROM := 75.0         # earliest a site may wake (run seconds)
 const EVENT_PLAN_TO := 480.0          # latest a site may wake; wake times are spread between these
@@ -1177,14 +1177,6 @@ const EVENT_MAX_LIVE := 2             # events awake at once (a third waits for 
 const EVENT_MIN_SEPARATION := 2000.0  # sites are at least this far apart
 const EVENT_LAST_CALL := 60.0     # no events wake in the last minute before the boss
 const EVENT_SITE_DIST := [1800.0, 4500.0]  # how far from the start a site is placed
-# The old scheduler (modes without "planned_events"): the first event at EVENT_FIRST, then another every
-# EVENT_SPAWN_GAP (or EVENT_GAP after one ends) while fewer than 1 / 2 / 3 are up; types go in rounds.
-const EVENT_FIRST := 45.0         # seconds into a run before the first event appears
-const EVENT_GAP := 15.0           # seconds after one event ends before the next appears
-const EVENT_SPAWN_GAP := 30.0     # seconds after one spawns before another may (while there is room)
-const EVENT_SECOND_AT := 120.0    # from this run time two events may be on the map at once
-const EVENT_THIRD_AT := 300.0     # ...and from this time three
-const EVENT_SPAWN_DIST := [2850.0, 4050.0]  # how far from you a new event appears
 const EVENT_NOTICE_DIST := 430.0  # the task panel (right edge) appears when you get this close
 const EVENT_PANEL_DIST := 1100.0  # ...and hides while you're further than this from the event's edge
 const EVENT_START_PAD := 40.0     # the event starts when you're this close to its area
@@ -1206,10 +1198,10 @@ var EVENTS := {
 		"count": 3, "nest_hp": 120.0, "spawn_every": 2.2},
 }
 
-# Event variants (Test Lab, "planned_events"): every planned event is one of these forms, picked at random
+# Event variants: every planned event is one of these forms, picked at random
 # within its type and never the same twice running. A variant's keys are merged over its type's row in
-# EVENTS, so "name", "task", "start_hint", "radius", "time" and any tuning number can differ. The old
-# scheduler (MRL-Survivors) keeps the plain rows above. See event_site.gd for what each variant does.
+# EVENTS, so "name", "task", "start_hint", "radius", "time" and any tuning number can differ. The
+# plain rows above are the base each variant builds on. See event_site.gd for what each variant does.
 var EVENT_VARIANTS := {
 	"ritual": {
 		"pulse": {"name": "Blood Ritual: Pulse", "task": "Kill %d enemies inside the circle. Surges are summoned into it.",
@@ -1437,10 +1429,10 @@ var GAME_MODES := {
 	# main game since 1 Dec 2026 (feedback): both modes have them. Weapon rewards (WEAPON_LEVELS, now
 	# the only rules) and the frost and shock status effects followed on 3 Dec 2026.
 	"standard": {"name": "MRL-Survivors", "title": "PREPARE FOR THE RUN", "color": Color("ffd36b"), "camps": true, "minimap": true,
-		"planned_events": true, "pack_spawns": true, "rizzi_payday": true},  # merged from the Test Lab on 9 Dec 2026
+		"pack_spawns": true, "rizzi_payday": true},  # merged from the Test Lab on 9 Dec 2026
 	"test": {"name": "Test Lab", "title": "TEST LAB", "color": Color("5fe08a"),
 		"desc": "Testing: events are planned at the start of a run (3-4 sites on the map, each waking in a time window), and enemies arrive in packs.",
-		"camps": true, "minimap": true, "planned_events": true, "pack_spawns": true, "rizzi_payday": true},
+		"camps": true, "minimap": true, "pack_spawns": true, "rizzi_payday": true},
 }
 
 # --- Enemy camps (GAME_MODES "camps": both modes) --------------------------------------------
