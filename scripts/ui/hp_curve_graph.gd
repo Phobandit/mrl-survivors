@@ -17,6 +17,7 @@ signal edited
 
 var _drag_series := ""   # "normal" or "modified" while dragging
 var _drag_index := -1
+var _drag_ymax := 0.0   # the axis height held fixed while a point is dragged (see _y_max)
 var _hover_series := ""
 var _hover_index := -1
 
@@ -27,6 +28,8 @@ func _init() -> void:
 
 
 func _y_max() -> float:
+	if _drag_ymax > 0.0:  # the axis rescales to the curve, so while dragging it stays put: otherwise a point held near the top lifts the axis, which lifts the point, up to the 12x cap
+		return _drag_ymax
 	var hi := 0.0
 	for v in HpCurve.normal + HpCurve.modified:
 		hi = maxf(hi, float(v))
@@ -101,11 +104,13 @@ func _gui_input(event: InputEvent) -> void:
 			_drag_series = hit[0]
 			_drag_index = hit[1]
 			if _drag_index >= 0:
+				_drag_ymax = _y_max()
 				_set_point(event.position.y)
 		else:
 			if _drag_index >= 0:
 				_drag_series = ""
 				_drag_index = -1
+				_drag_ymax = 0.0
 				HpCurve.save()
 				edited.emit()
 				queue_redraw()
