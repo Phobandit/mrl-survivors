@@ -108,6 +108,7 @@ var obstacles = null               # its solid walls / buildings (camps/obstacle
 var wall_hits := 0                 # shots (yours and enemies') stopped by camp walls (tests)
 var pending_rewards: Array = []    # Event / Camp Chest picks waiting to be shown: {"kind", "options": [{"weapon", "trait", "kind"}], plus "weapon" / "trait" of the first option}
 var reward_open := false
+const Chests = preload("res://scripts/run/chests.gd")
 var event_traits_taken: Array = []  # event trait ids claimed this run
 var consumables_used := {}       # id -> times used this run
 var consumables_brought := {}    # id -> how many this run carries (filled on first look)
@@ -129,6 +130,13 @@ var weapon_rewards_taken := 0
 var outposts_rewarded := 0       # Outposts that offered a new weapon
 var trait_queue: Array = []      # Weapon Trait picks waiting among the level-ups: "chest" (a Trait Chest)
 var trait_chests_opened := 0
+# Tiered chests (GAME_MODES "tier_chests", scripts/run/chests.gd): chests waiting to open (by
+# source), and the chest window on screen.
+var tier_chests := false
+var chest_queue: Array = []
+var chest_open := false
+var chest_view: Dictionary = {}  # {"stage": "cards" / "currency" / "result", "tier", "source", "rows"}
+var trait_pity := false          # the last Garrison chest had no weapon trait card
 
 
 func _exit_tree() -> void:
@@ -140,6 +148,7 @@ func _ready() -> void:
 	if not GameData.GAME_MODES.has(game_mode):
 		game_mode = "standard"
 	mode = GameData.GAME_MODES[game_mode]
+	tier_chests = bool(mode.get("tier_chests", false))
 	GameData.paths_on = bool(mode.get("weapon_paths", false))  # cleared again in _exit_tree
 	GameData.paths_owner = get_instance_id()
 	stage_id =Meta.selected_stage if Meta.is_stage_unlocked(Meta.selected_stage) else "meadow"
@@ -1348,13 +1357,24 @@ func _collect(p) -> void:
 			Sfx.play("chest")
 			crystals_found += GameData.ELITE_CHEST_CRYSTALS
 			spawn_effect("text", player.position + Vector2(0, -30), Color("ffd36b"), 0.0, 1.0, Loc.t("Treasure! +%d crystals") % GameData.ELITE_CHEST_CRYSTALS, 16)
-			queue_weapon_reward("level", "Elite")  # elites are where weapon levels come from (feedback 75)
+			if tier_chests:
+				open_tier_chest("elite")
+			else:
+				queue_weapon_reward("level", "Elite")  # elites are where weapon levels come from (feedback 75)
 		"event_chest":
-			open_event_chest()
+			if tier_chests:
+				open_tier_chest("event")
+			else:
+				open_event_chest()
 		"camp_chest":  # a Stronghold's Warchief: a pick of event traits
-			open_event_chest("STRONGHOLD")
+			if tier_chests:
+				open_tier_chest("stronghold")
+			else:
+				open_event_chest("STRONGHOLD")
 		"trait_chest":
-			if p.pid == "vault":  # a Vault Guardian: a pick of three event traits
+			if tier_chests:
+				open_tier_chest("vault" if p.pid == "vault" else "garrison")
+			elif p.pid == "vault":  # a Vault Guardian: a pick of three event traits
 				open_event_chest("VAULT GUARDIAN")
 			else:
 				open_trait_chest()
@@ -1369,7 +1389,10 @@ func _collect(p) -> void:
 			spawn_effect("ring", player.position, ccol, 70.0, 0.4)
 			spawn_effect("text", player.position + Vector2(0, -32), ccol, 0.0, 1.2, Loc.t("Supply Cache: +%d crystals") % n, 16)
 			if p.pid == "" or p.pid == "small":
-				_outpost_reward()
+				if tier_chests:
+					open_tier_chest("outpost")
+				else:
+					_outpost_reward()
 
 
 # --- Event Chests ------------------------------------------------------------------------
@@ -1402,7 +1425,7 @@ func open_event_chest(title: String = "") -> void:
 	if title != "":
 		entry["title"] = title  # shown on the chest window instead of EVENT CHEST
 	pending_rewards.append(entry)
-	if pending_levelups == 0 and not reward_open and not weapon_reward_open:
+	if pending_levelups == 0 and not reward_open and not weapon_reward_open and not chest_open:
 		_show_reward()
 
 
@@ -1505,6 +1528,8 @@ func _next_modal() -> void:
 		_show_weapon_reward()
 	elif pending_levelups > 0:
 		_show_level_up()
+	elif not chest_queue.is_empty():
+		_show_chest()
 	elif running:
 		get_tree().paused = false
 
@@ -1561,7 +1586,7 @@ func request_level_up() -> void:
 	if boss_defeated:
 		return  # don't interrupt the victory moment
 	pending_levelups += 1
-	if pending_levelups == 1 and not reward_open and not weapon_reward_open:
+	if pending_levelups == 1 and not reward_open and not weapon_reward_open and not chest_open:
 		_show_level_up()
 
 
@@ -1597,7 +1622,7 @@ func is_trait_offer() -> bool:
 # to offer, the reward becomes one bonus level-up of Rare or better traits (weapon_reward_is_bonus).
 
 func _modal_open() -> bool:
-	return pending_levelups > 0 or reward_open or weapon_reward_open or not pending_rewards.is_empty()
+	return pending_levelups > 0 or reward_open or weapon_reward_open or chest_open or not pending_rewards.is_empty()
 
 
 ## Queues a weapon reward pick (kind "new" or "level") from `source` (a camp size or "Event").
@@ -1617,16 +1642,23 @@ func _weapon_reward_kind() -> String:
 func _show_weapon_reward() -> void:
 	get_tree().paused = true
 	var kind := _weapon_reward_kind()
-	offer = player.weapon_reward_options(kind, GameData.WEAPON_REWARD_CARDS)
+	offer = [] if kind == "package" else player.weapon_reward_options(kind, GameData.WEAPON_REWARD_CARDS)
 	weapon_reward_queue[0]["bonus"] = offer.is_empty()
-	if offer.is_empty():  # nothing to take: a bonus level-up of Rare or better traits
-		offer = player.bonus_options(GameData.WEAPON_REWARD_CARDS, [], GameData.REWARD_BONUS_MIN_TIER)
+	if offer.is_empty():  # nothing to take (or a chest's hero package): a bonus level-up of Rare or better traits
+		offer = player.bonus_options(GameData.WEAPON_REWARD_CARDS, [], _bonus_floor())
 		if offer.is_empty():  # every generic stat banished: nothing at all
 			weapon_reward_queue.pop_front()
 			_next_modal()
 			return
 	weapon_reward_open = true
 	hud.show_level_up(offer, false, "weapon")
+
+
+## The rarity floor of the bonus / package cards on screen.
+func _bonus_floor() -> int:
+	if weapon_reward_queue.is_empty():
+		return GameData.REWARD_BONUS_MIN_TIER
+	return int(weapon_reward_queue[0].get("min_tier", GameData.REWARD_BONUS_MIN_TIER))
 
 
 ## True while the reward on screen is the fallback: no weapon card could be offered, so it is a
@@ -1647,6 +1679,8 @@ func grant_level_up_chests(n: int) -> void:
 func weapon_reward_text() -> Array:
 	var r: Dictionary = weapon_reward_queue[0] if not weapon_reward_queue.is_empty() else {"kind": "level", "source": ""}
 	var src := Loc.t(String(r["source"]))
+	if r["kind"] == "package":
+		return ["HERO PACKAGE!", "%s chest: a free upgrade, %s or better." % [src, GameData.GENERIC_TIER_NAMES[_bonus_floor()]]]
 	if r.get("bonus", false):
 		return [Loc.t("BONUS LEVEL-UP!"), Loc.t("%s reward: no weapon to offer, so every trait is Rare or better.") % src]
 	if r["kind"] == "new":
@@ -1677,9 +1711,10 @@ func choose_upgrade(o: Dictionary, echo: bool = false) -> void:
 	if weapon_reward_open:  # a weapon reward pick: no level-up is spent, Echo doesn't apply
 		player.apply_upgrade(o)
 		Sfx.play("trait")
+		if _weapon_reward_kind() != "package":
+			weapon_rewards_taken += 1
 		weapon_reward_queue.pop_front()
 		weapon_reward_open = false
-		weapon_rewards_taken += 1
 		offer = []
 		_next_modal()
 		return
@@ -1692,6 +1727,71 @@ func choose_upgrade(o: Dictionary, echo: bool = false) -> void:
 		trait_queue.pop_front()
 	pending_levelups -= 1
 	offer = []
+	_next_modal()
+
+
+# --- Tiered chests (scripts/run/chests.gd) ------------------------------------------------
+
+func open_tier_chest(source: String) -> void:
+	if boss_defeated:
+		return
+	Sfx.play("chest")
+	spawn_effect("ring", player.position, Chests.TIER_COLORS[Chests.SOURCES[source]["tier"]], 90.0, 0.45)
+	chest_queue.append(source)
+	if not _modal_open():
+		_show_chest()
+
+
+func _show_chest() -> void:
+	var source: String = chest_queue.pop_front()
+	chest_open = true
+	get_tree().paused = true
+	chest_view = {"stage": "cards", "source": source, "tier": Chests.SOURCES[source]["tier"],
+		"rows": Chests.roll(self, source)}  # rolled now, so it matches what you hold now
+	hud.show_chest(chest_view)
+
+
+## The player took row `index` of the chest window.
+func pick_chest(index: int) -> void:
+	if not chest_open:
+		return
+	var rows: Array = chest_view["rows"]
+	var row: Dictionary = rows[clampi(index, 0, rows.size() - 1)]
+	var source: String = chest_view["source"]
+	var tier: String = chest_view["tier"]
+	match String(chest_view["stage"]):
+		"currency":
+			Chests.pay(self, row["currency"], row["amount"])
+		"cards":
+			if row["random"]:
+				var got := Chests.resolve_random(self, tier, row)
+				if not got.is_empty():
+					chest_view = {"stage": "result", "source": source, "tier": tier, "rows": got}
+					hud.show_chest(chest_view)
+					return
+			elif row["cat"] == "currency":
+				chest_view = {"stage": "currency", "source": source, "tier": tier, "rows": Chests.currency_choices(tier)}
+				hud.show_chest(chest_view)
+				return
+			else:  # the pick opens one of the usual menus (chest_open is still set, so it only queues)
+				var src_name: String = Chests.SOURCES[source]["name"]
+				match String(row["cat"]):
+					"weapon":
+						queue_weapon_reward("level", src_name)
+					"new_weapon":
+						queue_weapon_reward("new", src_name)
+					"trait":
+						queue_trait_pick("chest")
+						request_level_up()
+					"relic":
+						pending_rewards.append(_roll_reward("event"))
+						pending_rewards.back()["title"] = "RELIC"
+					"hero":
+						for i in int(row["count"]):
+							weapon_reward_queue.append({"kind": "package", "source": src_name, "min_tier": int(row["floor"])})
+	chest_open = false
+	chest_view = {}
+	hud.close_chest()
 	_next_modal()
 
 
@@ -1755,7 +1855,7 @@ func reroll_offer() -> bool:
 ## n new cards for the menu on screen (a weapon reward's, or a level-up's), none of `exclude` (option keys).
 func _refill_cards(n: int, exclude: Array) -> Array:
 	if weapon_reward_is_bonus():
-		return player.bonus_options(n, exclude, GameData.REWARD_BONUS_MIN_TIER)
+		return player.bonus_options(n, exclude, _bonus_floor())
 	if weapon_reward_open:
 		return player.weapon_reward_options(_weapon_reward_kind(), n, exclude)
 	return player.get_upgrade_options(n, exclude)

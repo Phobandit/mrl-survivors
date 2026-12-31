@@ -65,7 +65,7 @@ var health_globe: Control        # bottom-left
 var health_label: Label
 var shield_label: Label
 var modal: Control
-var mode := ""  # "", "level", "pause", "end"
+var mode := ""  # "", "level", "reward", "chest", "pause", "end"
 var minimap = null  # the Tab map (minimap.gd) in modes with "minimap", else null
 var minimap_corner = null  # ...and the small corner map shown while it's closed
 var option_actions: Array = []
@@ -737,7 +737,7 @@ func show_vault_alert() -> void:
 		var v := UI.vbox(2)
 		vault_alert.add_child(v)
 		v.add_child(UI.label("VAULT GUARDIAN", 26, col, HORIZONTAL_ALIGNMENT_CENTER, 5))
-		var sub := UI.wrap_label(Loc.t("A gold chest on your map marks it. Kill it before it slips away for a pick of three event traits."), 14, Color(0.9, 0.86, 0.72), HORIZONTAL_ALIGNMENT_CENTER)
+		var sub := UI.wrap_label(Loc.t("A gold chest on your map marks it. Kill it before it slips away for a Grand Chest.") if world.tier_chests else Loc.t("A gold chest on your map marks it. Kill it before it slips away for a pick of three event traits."), 14, Color(0.9, 0.86, 0.72), HORIZONTAL_ALIGNMENT_CENTER)
 		sub.custom_minimum_size.x = 420
 		v.add_child(sub)
 		root.add_child(vault_alert)
@@ -761,7 +761,7 @@ func _input(event: InputEvent) -> void:
 		return
 	# Space never picks a card (feedback item 49): it's the dodge key, so a dodge pressed around
 	# a level-up could choose an upgrade. Click a card, or use 1-9 / Enter / the controller's A.
-	if modal != null and (mode == "level" or mode == "trait" or mode == "reward") \
+	if modal != null and (mode == "level" or mode == "trait" or mode == "reward" or mode == "chest") \
 			and event is InputEventKey and (event.keycode == KEY_SPACE or event.physical_keycode == KEY_SPACE):
 		get_viewport().set_input_as_handled()
 		return
@@ -1116,6 +1116,72 @@ func show_trait_choice(o: Dictionary, all_options: Array) -> void:
 	back.pressed.connect(trait_back)
 	v.add_child(back)
 	first.call_deferred("grab_focus")
+
+
+## A tiered chest (World.chest_view): category cards, the currency choice, or what a random card
+## paid. Click or keys 1-3 pick; the result screen only has Continue.
+func show_chest(view: Dictionary) -> void:
+	var v := _open_modal(0.6)
+	mode = "chest"
+	var tier: String = view["tier"]
+	var col: Color = world.Chests.TIER_COLORS[tier]
+	var stage: String = view["stage"]
+	var rows: Array = view["rows"]
+	v.add_child(UI.label(world.Chests.TIER_NAMES[tier], 40, col, HORIZONTAL_ALIGNMENT_CENTER, 4))
+	var from: String = world.Chests.SOURCES[view["source"]]["name"]
+	var sub_text: String = {"cards": "%s reward: take one  (keys 1-%d)" % [from, rows.size()],
+		"currency": "Choose a currency  (keys 1-%d)" % rows.size(), "result": "You got:"}[stage]
+	v.add_child(UI.label(sub_text, 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	var first: Button = null
+	for i in rows.size():
+		var row: Dictionary = rows[i]
+		var b := UI.button("", 18, col.darkened(0.45))
+		b.custom_minimum_size = Vector2(540, 76)
+		var inner := UI.vbox(2)
+		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		inner.offset_left = 14
+		inner.offset_right = -14
+		inner.offset_top = 8
+		inner.offset_bottom = -8
+		inner.alignment = BoxContainer.ALIGNMENT_CENTER
+		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(inner)
+		var head := UI.hbox()
+		head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inner.add_child(head)
+		var title := UI.label(row["title"] if stage == "result" else "%d.  %s" % [i + 1, row["title"]], 21, col.lightened(0.3))
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(title)
+		if stage == "cards":
+			head.add_child(UI.label("RANDOM" if row["random"] else "CHOOSE", 15, UI.GOLD if row["random"] else UI.MUTED))
+		var desc := UI.wrap_label(row["desc"], 15, Color(0.88, 0.9, 0.97))
+		desc.custom_minimum_size.x = 500
+		inner.add_child(desc)
+		_fit_height(b, inner, 16.0)
+		v.add_child(b)
+		if stage != "result":
+			var action := func():
+				if mode == "chest":
+					world.pick_chest(i)
+			b.pressed.connect(action)
+			option_actions.append(action)
+			if first == null:
+				first = b
+	if stage == "result":
+		var cont := UI.button("Continue", 20, Color("3a6fd8"))
+		cont.custom_minimum_size.x = 320
+		var go := func():
+			if mode == "chest":
+				world.pick_chest(0)
+		cont.pressed.connect(go)
+		option_actions.append(go)
+		v.add_child(cont)
+		first = cont
+	first.grab_focus.call_deferred()
+
+
+func close_chest() -> void:
+	_close_modal()
 
 
 ## Event Chest: shows up to GameData.CHEST_CHOICES traits (each for one of your guns); the
@@ -1490,9 +1556,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif world.player != null and not world.player.dead:
 			show_character()
 		get_viewport().set_input_as_handled()
-	elif (mode == "level" or mode == "trait" or mode == "reward") and event is InputEventKey and event.pressed and not event.echo:
+	elif (mode == "level" or mode == "trait" or mode == "reward" or mode == "chest") and event is InputEventKey and event.pressed and not event.echo:
 		var idx: int = event.keycode - KEY_1
-		var consumables_ok: bool = mode != "trait"
+		var consumables_ok: bool = mode != "trait" and mode != "chest"
 		if consumables_ok and event.keycode == KEY_R and not event.shift_pressed and not event.ctrl_pressed:
 			if reroll_action != null:
 				reroll_action.call()
