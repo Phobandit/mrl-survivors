@@ -7,6 +7,7 @@ extends Node2D
 const Layout = preload("res://scripts/run/camps/camp_layout.gd")
 const MiniBoss = preload("res://scripts/run/camps/mini_boss.gd")
 const CreatureArt = preload("res://scripts/run/creature_art.gd")
+const CampArt = preload("res://scripts/run/camps/camp_art.gd")
 const OUTLINE := Color("1d1326")
 
 # Wood, canvas, roof, dirt and stone per stage look (STAGES "decor").
@@ -35,6 +36,7 @@ var return_t := 0.0
 var alerts := 0           # times this camp was alerted (tests)
 var packs := 0            # times its guards were packed away (tests)
 var frozen := false       # screenshots: the camp stays exactly as it is (no guards come out)
+var squat := false        # Test Lab's park: drawn as a squatter camp (camp_art.gd)
 
 
 func setup(w, d, sid: String, pos: Vector2) -> void:
@@ -46,9 +48,12 @@ func setup(w, d, sid: String, pos: Vector2) -> void:
 	position = pos
 	layout = Layout.build(sid, def["entrances"])
 	look = LOOKS.get(world.stage.get("decor", "meadow"), LOOKS["meadow"])
+	squat = CreatureArt.skin_c and world.stage.get("decor", "meadow") == "meadow"
 
 
 func _ready() -> void:
+	if squat:
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	live = Node2D.new()
 	live.draw.connect(_draw_live)
 	add_child(live)
@@ -396,7 +401,7 @@ func _draw() -> void:
 	var inner: Rect2 = layout["inner"]
 	# Trampled dirt inside the palisade, with darker patches and paths from the gates.
 	var dirt: Color = look["dirt"]
-	draw_rect(inner.grow(6.0), Color(dirt, 0.9))
+	draw_rect(inner.grow(6.0), Color(dirt, 1.0 if squat else 0.9))  # the park's walk must not show through
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(position)
 	for i in mini(int(inner.get_area() / 30000.0), 70):
@@ -429,6 +434,8 @@ func _draw() -> void:
 	items.append([layout["banner"].y + 4.0, "banner", layout["banner"]])
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	for it in items:
+		if squat and CampArt.item(self, it, cleared):
+			continue
 		match it[1]:
 			"wall":
 				_draw_wall(it[2], dim)
@@ -668,6 +675,8 @@ func _scaled_at(p: Vector2, ci: CanvasItem = null) -> void:
 func _draw_live() -> void:
 	var cleared := is_cleared()
 	var f: Vector2 = layout["fire"]
+	if squat:
+		f.y -= CampArt.FLAME_RISE
 	_scaled_at(f, live)
 	if cleared:
 		for i in 3:

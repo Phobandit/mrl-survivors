@@ -69,6 +69,11 @@ The old imp and brute sprites are kept in `sources/`. Hero art (Vixen): `vixen_w
 Variants: ember_slime/frost_slime (slime), imp/snow_wisp (bat), ash_knight/rime_archer (skeleton), magma_brute/yeti (brute), flame_wraith/ice_wraith (wraith). Re-run `python recolour.py` after changing a base sprite.
 `sprite_scale` matches the base: bat 1.4, skeleton 1.8, brute 1.15, wraith 1.6, slime default. Weaker ones: snow_wisp and yeti read pale and lose face detail; ash_knight is dark.
 
+## Contrast pass (lifted shadows, temporary)
+`ash_knight`, `skeleton`, `rime_archer`, `bat`, `imp`, `brute` have brightened shadows (HSV value v + 0.30*(1-v)^2 above v 0.14, eyes untouched).
+Originals: `sources/before_contrast/` (copy back over `assets/enemies/` to undo, then reimport).
+Re-running `recolour.py` overwrites `ash_knight`, `rime_archer`, `imp` from the lifted bases (and would change `magma_brute`, `yeti` too).
+
 ## Rime Sovereign (done) -> assets/bosses/rime_sovereign.png, 115x147. First art on the new recipe (Vixen's setup)
 - Models: IVFurryF NoobAI + xlyphon pixel LoRA, no character LoRAs; 30 steps, CFG 5, euler_ancestral, 832x1216, grey background. Script: `vixen_workflow/scripts/furry.py`.
 - furry.NEG minus "human, human skin, human ears", "background", "big head"; plus no-furry, no-childlike and no-cartoon terms (thick lips, lipstick, wide grin, toon, comic book).
@@ -77,3 +82,7 @@ Variants: ember_slime/frost_slime (slime), imp/snow_wisp (bat), ash_knight/rime_
   then a face redraw (crop 320 px at 250,170, upscale to 1024, masked, denoise 0.55). Picked #13 of that round.
 - 4) `cutout.py` at 147 px (2.9 x radius 50). Source: `sources/rime_sovereign_prep.png`.
 - 5) Eyes brightened by hand on the finished sprite (cyan irises with a white glint around (50,29) and (57,29)); re-cutting loses this.
+
+## Moonlit Meadow (Test Lab only)
+Ground option 2 (greener short grass), decor B with a few of C, then the park pass: winding path, lamps, flat litter.
+Art: `assets/stages/meadow/`, built by `python tools/stage_art/meadow.py` and `python tools/stage_art/park.py` from `tools/stage_art/sources/`. Drawn by `scripts/run/background.gd` `_draw_meadow_chunk`. Nothing on it has collision.

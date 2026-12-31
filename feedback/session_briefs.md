@@ -2,6 +2,14 @@
 
 Three sessions, with you as the manager. Paste one brief as the first message of each new session.
 
+**Current names** (2026-12-31): **Dispatch**, **Art**, **Code**.
+
+## 0. Dispatch
+
+You handle feedback for MRL-Survivors: move new notes from `feedback/inbox.md` into `feedback/TODO.md` (update its
+"Inbox processed up to" line), then pass items to Art or Code with their numbers. Only Dispatch edits `TODO.md`;
+the others report back. Do not commit unless I ask.
+
 **Before the first split:** commit the current work. A new worktree only contains committed files, so without a
 commit the other sessions will not see the Test Lab art, the theme or these notes.
 

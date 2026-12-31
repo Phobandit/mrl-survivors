@@ -452,3 +452,48 @@ Notes written in-game with F5 (scripts/dev/feedback_notes.gd), newest session la
 - [20:13:39] The overlay map legend should be off to the side, where the minimap usually is when the overlay isn't on, and condensed into a box.
   Screen: Run - Test Lab, Moonlit Meadow, 06:49, level 25 - map open - event Light the Beacon: Drifting (idle) - language en
   Screenshot: shots/2026-12-30_201339.png
+
+## Session 2026-12-31 04:40:39
+
+- [04:04:34] the new objects that fill up the first level should have collision.
+  Screen: Run - Test Lab, Moonlit Meadow, 00:12, level 2 - language en
+  Screenshot: shots/2026-12-31_040434.png
+- [04:05:21] the playground equipment that animates should be extremely slow animations with less movement. there is no one using the equipment so it should just be something like the wind that is making them sway a bit.
+  Screen: Run - Test Lab, Moonlit Meadow, 00:19, level 2 - language en
+  Screenshot: shots/2026-12-31_040521.png
+- [04:05:46] the slide on the playground looks super weird and needs more iteration.
+  Screen: Run - Test Lab, Moonlit Meadow, 00:26, level 2 - language en
+  Screenshot: shots/2026-12-31_040546.png
+- [04:06:38] the manhole covers or whatever these area on the sidewalk area should be changed. they don't look like manhole's or they maybe need a lid because they look like they are open. the manhole's should also not spawn near each other and should be centered on the walkways.
+  Screen: Run - Test Lab, Moonlit Meadow, 00:29, level 2 - language en
+  Screenshot: shots/2026-12-31_040638.png
+- [04:07:36] the enemy camps need to be an artstyle pass to make them fit in better.
+  Screen: Run - Test Lab, Moonlit Meadow, 00:51, level 5 - at a Outpost (cleared) - language en
+  Screenshot: shots/2026-12-31_040736.png
+- [04:08:32] there are too many playgrounds and potentially restrooms. they should be less common landmarkers.
+  Screen: Run - Test Lab, Moonlit Meadow, 01:08, level 6 - map open - language en
+  Screenshot: shots/2026-12-31_040832.png
+- [04:09:16] the weapon choice from a chest should just say Weapon rather than new weapon and we need a better term than hero package to go here.
+  Screen: Run - Test Lab, Moonlit Meadow, 01:17, level 6 - chest open - at a Outpost (cleared) - language en
+  Screenshot: shots/2026-12-31_040916.png
+- [04:13:25] you should be able to use reroll tokens at the weapon selection. it should also be more than one choice, but this gives me an idea to add challege quests to guarantee a second choice. there should be a chance of an extra choice from better chests. we should also design quests that eventually lead to unlocking all weapons into the drop pool and then only having a small amount of weapons available as drops at the start. we should plan that out.
+  Screen: Run - Test Lab, Moonlit Meadow, 01:17, level 6 - chest open - at a Outpost (cleared) - language en
+  Screenshot: shots/2026-12-31_041325.png
+- [04:14:00] the enemy camps should not overlap these sorts of landmark areas in the park. the water fountain is colliding with the camp.
+  Screen: Run - Test Lab, Moonlit Meadow, 01:22, level 6 - at a Outpost (cleared) - language en
+  Screenshot: shots/2026-12-31_041400.png
+- [04:16:11] the health bar on the minibosses needs to be adjusted so that it's not overlapping the sprite.
+  Screen: Run - Test Lab, Moonlit Meadow, 02:11, level 9 - event Blood Ritual: Pulse (idle) - at a Garrison (alert) - language en
+  Screenshot: shots/2026-12-31_041611.png
+- [04:18:01] vault guardians shouldn't spawn so close to the base that spawns them.
+  Screen: Run - Test Lab, Moonlit Meadow, 03:06, level 13 - event Blood Ritual: Pulse (idle) - at a Stronghold (cleared) - language en
+  Screenshot: shots/2026-12-31_041801.png
+- [04:18:42] the random traits acquired from the new chests are missing the description of what they are providing the player.
+  Screen: Run - Test Lab, Moonlit Meadow, 03:08, level 13 - chest open - event Blood Ritual: Pulse (idle) - language en
+  Screenshot: shots/2026-12-31_041842.png
+- [04:24:42] tab shouldn't change the selection highlight in the level up screen.
+  Screen: Run - Test Lab, Moonlit Meadow, 06:29, level 28 - level-up menu open - at a Garrison (cleared) - language en
+  Screenshot: shots/2026-12-31_042442.png
+- [04:34:21] there's a weird bug where standing where I am at (an enemy camp entrance), the enemies all path away from me and seem to clump up in the corner that they're standing at.
+  Screen: Run - Test Lab, Moonlit Meadow, 02:34, level 8 - event Bounty Hunt: Most Wanted (idle) - at a Outpost (cleared) - tutorial step eq_wait - language en
+  Screenshot: shots/2026-12-31_043421.png

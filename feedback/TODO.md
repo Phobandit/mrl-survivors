@@ -4,12 +4,16 @@ Changes requested through in-game feedback notes (F5 in a debug build: `scripts/
 The game appends raw notes to `inbox.md` when it closes, with the screen each was written on and a screenshot in `shots/`.
 Claude reads the inbox, turns each note into an item here and marks it done once it is built.
 
-Inbox processed up to: session 2026-12-07 01:52:29.
+Inbox processed up to: session 2026-12-31 04:40:39.
 Merged 2026-12-09: the Test Lab flags `planned_events`, `pack_spawns` and `rizzi_payday` are now on in MRL-Survivors too (`GameData.GAME_MODES`), so the two modes play the same; the old event scheduler (first at 0:45, 1/2/3 live, rounds) was removed the same day (`EVENT_FIRST`, `EVENT_GAP`, `EVENT_SPAWN_GAP`, `EVENT_SECOND_AT`, `EVENT_THIRD_AT`, `EVENT_SPAWN_DIST`, the `planned_events` flag, and its `event_test` blocks). Old notes below that say "Test Lab only" describe where things were first built.
 Playtest 2026-12-09: Moving Beacon, Two Beacons, Sugah / Most Wanted, Rizzi's traits and the 1.3x baseline are good (numbers still to balance in alpha/beta); Spread and Guarded Nests work but do not feel great and Blood Ritual: Pulse does not feel good, so the event variants get a one-by-one feel pass later (item 58f).
 Numbers are stable ids: an item keeps its number when it moves to Done.
 
 ## Open
+
+122. **In-run level art** (2026-12-30, Art session; you asked). Upcoming, not started: nothing is generated until you pick. Covers each stage's ground and decor, then camps and walls, props, shrines, chests and event sites (all drawn in code today). Test Lab only. Suggested first: the Moonlit Meadow ground and decor.
+
+123. **Weapon effects art** (2026-12-30, Art session; you asked). Upcoming, not started: nothing is generated until you pick. Covers each weapon's shots, muzzle flashes, melee swings, explosions, zones and hit effects (all drawn in code today). Test Lab only. Suggested after the level art.
 
 58. **Decouple weapon traits from weapon level cards; rework events** (2026-12-03 04:52). Open: split into steps, worked through one at a time with you (design first, then build). Related earlier note (2026-12-02 07:52): weapon traits on level-up should go away and be rewarded only for completing content.
    - **58a. Where traits come from.** Decided 2026-12-04: no trait is a level-up option. Sources are camps (Trait Chest), events (event traits) and a new rare elite (58h). Regular elites keep today's chest (5 crystals + a free level-up).
@@ -81,7 +85,7 @@ Numbers are stable ids: an item keeps its number when it moves to Done.
    Base freeze duration is too short; weak enemies die before cryo builds up. Decided with you: (1) the freeze lasts 2.5 s (was 1.5; `FREEZE_TIME`); (2) weak enemies need a smaller meter: max HP / 60 of the full meter, never under a quarter (a 12 HP slime freezes at 25 Chill, 30 HP at 50; `CHILL_REF_HP`, `CHILL_NEED_MIN`, `Enemy.freeze_need`); (3) a Chill hit adds `1 + 4 x hit damage / enemy max HP` times its Chill, up to x3 (`CHILL_HIT_K`, `CHILL_HIT_MAX`; `Enemy.apply_chill(amount, hit_damage)`); (4) a Chill hit that would kill freezes the enemy first, so a future "frozen enemy dies" trigger can fire (`LETHAL_HIT_FREEZES`, `smg.gd` `deal`; the Freeze trigger fires too, so Deep Freeze bursts on those kills). Only the SMG's Tracer and Frostbite rounds apply Chill from a hit today. `status_test` updated and passes (new checks for 2-4); `camp_test`, `lab_test` and the smoke test pass.
 99. **Enemy classification: normal, champion, elite, unique** (2026-12-05, said in chat). Open: design talk, nothing built. Replaces 75's "more regular elites" question.
    Decided: enemies are classed like an ARPG: **normal**, **champion**, **elite**, **unique**. Champions are pack-based (several at once, a tier below elite). Champions and elites carry modifiers (affixes, such as fast, shielded or explosive on death). Champion Hunt is renamed **Bounty Hunt** (done 2026-12-07, item 114) and hunts named unique enemies; its variants need redesigning around objectives that work with that. Starting mapping (mine, not discussed): normal = the horde and its packs; champion = a new pack spawn, maybe camp Captains; elite = the elite-timer enemy with its chest (5 crystals and a weapon level); unique = Vault Guardians, Warchiefs, the stage boss, Bounty targets (the goblin thief and Warchief's class undecided). The orange health curve (87) could become one multiplier per class.
-   - **99a. Drops redesign.** Open. You have an idea for redesigning drops so they are easy to assign to enemies; to be told and discussed. It decides what champion packs, elites, uniques and Bounty targets give, so it comes first. Today: elite chest = 5 crystals + weapon level pick; Vault Guardian chest = pick of 3 event traits; Warchief chest = pick of 3 event traits (STRONGHOLD); event chests = pick of 3 event traits; camp caches = crystals, XP, healing orb; normal enemies = XP gems and rare crystals.
+   - **99a. Drops redesign.** Open. You have an idea for redesigning drops so they are easy to assign to enemies; to be told and discussed. It decides what champion packs, elites, uniques and Bounty targets give, so it comes first. Today: elite chest = 5 crystals + weapon level pick; Vault Guardian chest = pick of 3 event traits; Warchief chest = pick of 3 event traits (STRONGHOLD); event chests = pick of 3 event traits; camp caches = crystals, XP, healing orb; normal enemies = XP gems and rare crystals. 2026-12-31: tiered chests with category cards agreed in chat and built in Test Lab (mode flag `tier_chests`), not played; design and numbers in `feedback/chest_tiers_plan.md`. Still open: which enemies drop what, and real relics.
    - **99b. Affixes.** Open. The list of modifiers (fast, shielded, explosive on death, ...), how many each class carries, which classes get them (champions and elites decided), and how they read on screen.
    - **99c. Bounty Hunt.** Open. Renamed from Champion Hunt; hunts named unique enemies. Needs new objectives and variants (Twins and Retinue were built around champions, and their code still exists in Test Lab as Champion Hunt). Also the event's name, map marker and Chinese text.
    - **99d. Class of existing enemies.** Open. Where camp Captains, the Warchief (and its Stronghold guards), the goblin thief and the stage boss sit among normal / champion / elite / unique; whether the orange health curve (87, now flat) becomes one multiplier per class.
@@ -123,6 +127,67 @@ Numbers are stable ids: an item keeps its number when it moves to Done.
 116. **Toys become real MRL products** (2026-12-30, said in chat). Open: design talk, for later; nothing built.
    Replace the placeholder toys with actual MRL products. Example: owning a Vixen doll boosts Vixen's stats and could also give a global buff. Open: the product list and which tier each is (Merch / Figure / Doll), bonus sizes (own-hero and global), what copies add, what happens to toys already owned in saves (internally "relics"), how each toy is drawn (today `toy_art.gd` draws them from colours and features), products for heroes not in the game yet, and the store age rating for showing real adult products.
    Said 2026-12-30: adult rating; never published, shared as a fan project with MRL's 18+ community, so store rules don't apply. Tiers: top = full dolls; middle = the smaller adult toys of characters (torsos, hips, onaholes, "ona"); small = keychains and acrylic standees, as the generic stat toys. Shops to take the lineup from: mrlsexdoll.com (dolls, torsos, onaholes) and mrlling.com (keychains, standees, figures, plushes). Watch for: many items are collabs with outside artists and VTubers, and mrlling also sells fan-made goods of other franchises; adult-presenting characters only; in-game art shows packaging or portraits, nothing explicit. Decided 2026-12-30: MRL originals only for now; collab items only after asking the artist's permission. Concept art for them is fine, kept out of any build that gets shared.
+
+124. **Weapon trait pass** (2026-12-31, said in chat; top priority per the 2026-12-07 05:15 note). Built 2026-12-31 for all nine weapons, Test Lab only (mode flag `weapon_paths`), not played; no Chinese text for the new traits. Plan and trait tables: `feedback/weapon_traits_plan.md`. Still open: replace per-weapon event traits with relics that reach several weapons or change how elements and statuses work (design later). Related note (2026-12-07 05:12): weapon chests are pointless once two weapons are maxed, since no third weapon turns up; not discussed yet.
+
+125. **Park objects need collision** (2026-12-31 04:04, `shots/2026-12-31_040434.png`). Owner: Code. Sent to Code 2026-12-31 after the park files were committed (429fdba).
+   The new objects that fill the first level should block movement.
+
+126. **Playground sway: much slower, smaller** (2026-12-31 04:05, `shots/2026-12-31_040521.png`). Owner: Art.
+   Built 2026-12-31 (Art; commit 429fdba), not played.
+   Nobody is using the equipment, so it should only sway a little, as if in the wind.
+
+127. **Slide needs another pass** (2026-12-31 04:05, `shots/2026-12-31_040546.png`). Owner: Art.
+   Built 2026-12-31 (Art; commit 429fdba), not played.
+   It looks very odd.
+
+128. **Manholes on the walkways** (2026-12-31 04:06, `shots/2026-12-31_040638.png`). Owner: Art.
+   Built 2026-12-31 (Art; commit 429fdba), not played.
+   They look like open holes: give them a lid or change the drawing. Keep them apart from each other and centred on the walkways.
+
+129. **Camp art pass** (2026-12-31 04:07, `shots/2026-12-31_040736.png`). Owner: Art. Part of item 122.
+   2026-12-31: Art drew three rough sketches, waiting for your pick: 1 squatter camp, 2 park works depot, 3 night fair takeover.
+   Enemy camps should fit the park's art style.
+
+130. **Fewer playgrounds and restrooms** (2026-12-31 04:08, `shots/2026-12-31_040832.png`). Owner: Art.
+   Built 2026-12-31 (Art; commit 429fdba), not played.
+   They should be rarer landmarks.
+
+131. **Camps overlap park landmarks** (2026-12-31 04:14, `shots/2026-12-31_041400.png`). Owner: Art.
+   Built 2026-12-31 (Art; commit 429fdba), not played.
+   Camps must not overlap landmark areas; the fountain collides with a camp.
+
+132. **Chest weapon card wording** (2026-12-31 04:09, `shots/2026-12-31_040916.png`). Owner: Code.
+   Label the card "Weapon", not "New weapon", and find a better term than "hero package" (offer options).
+
+133. **Weapon choice from chests: reroll and more choices** (2026-12-31 04:13, `shots/2026-12-31_041325.png`). Owner: Code.
+   Reroll tokens should work on the weapon selection. It should offer more than one choice, with a chance of an extra choice from better chests.
+
+134. **Quests that unlock weapons** (2026-12-31 04:13). Owner: design talk with you; nothing built.
+   Start with only a few weapons in the drop pool and unlock the rest through quests; challenge quests can also guarantee a second weapon choice (see 133). Plan it first.
+
+135. **Miniboss health bar overlaps the sprite** (2026-12-31 04:16, `shots/2026-12-31_041611.png`). Owner: Code.
+
+136. **Vault Guardians spawn too close to the camp** (2026-12-31 04:18, `shots/2026-12-31_041801.png`). Owner: Code.
+   They should not appear right by the base that spawns them.
+
+137. **Random chest traits have no description** (2026-12-31 04:18, `shots/2026-12-31_041842.png`). Owner: Code. Bug.
+   The traits from the new chests do not say what they give.
+
+138. **Tab moves the level-up highlight** (2026-12-31 04:24, `shots/2026-12-31_042442.png`). Owner: Code. Bug.
+
+139. **Enemies path away at a camp entrance** (2026-12-31 04:34, `shots/2026-12-31_043421.png`). Owner: Code. Bug.
+   Standing at the entrance, enemies all walk away from the player and clump in a corner.
+
+140. **Metal camp fencing all round** (2026-12-31, said in chat). Owner: Art. Follows 129.
+   Replace the wooden pallet fencing at the front with metal fencing, or a mix of metal fencing and sheet metal, and carry it round the whole perimeter.
+   Built 2026-12-31 (Art): chain-link and sheet metal all round, with pieces for slanted outlines and gated dividers. Uncommitted until you have looked; not played.
+
+141. **Camp shapes that aren't plain rectangles** (2026-12-31, said in chat). Owner: Code (layout), Art (fence pieces to suit). Waits on 140's art being committed.
+   More varied camp designs.
+
+142. **Gated sections in larger camps** (2026-12-31, said in chat). Owner: Code. Test Lab only; plan first.
+   Split the larger camps into sections closed off by gates, opened by a trigger to go deeper, such as killing that section's guards.
 
 ## Done
 

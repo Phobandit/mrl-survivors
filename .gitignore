@@ -7,3 +7,9 @@
 
 # F5 feedback screenshots (local dev material; inbox.md and TODO.md are kept)
 /feedback/shots/
+
+# Local art work: review renders, Blender files (rebuilt by the scripts) and Python caches
+/shots/
+*.blend
+*.blend1
+__pycache__/
