@@ -103,6 +103,8 @@ func _step(motion: Vector2) -> void:
 	knock *= 0.85
 	if world.obstacles != null:
 		position = world.obstacles.resolve(position, radius)
+	if world.park != null:
+		position = world.park.resolve(position, radius)
 
 
 func _start_attack(to_p: Vector2) -> void:
@@ -182,7 +184,7 @@ func _draw() -> void:
 		CreatureArt.shape(self, PackedVector2Array([Vector2(-r * 0.08, top - r * 0.25), Vector2(0, top - r * 0.75), Vector2(r * 0.08, top - r * 0.25)]), trim, CreatureArt.OUTLINE, 1.5)
 	# Name plate and HP bar
 	var w := r * 3.4
-	var by := -r * 2.35 - 6.0
+	var by := minf(-r * 2.35 - 6.0, art_top - 12.0)
 	draw_rect(Rect2(-w / 2.0 - 2.0, by - 2.0, w + 4.0, 10.0), CreatureArt.OUTLINE)
 	draw_rect(Rect2(-w / 2.0, by, w * clampf(hp / max_hp, 0.0, 1.0), 6.0), trim if not enraged else Color("ff5a4a"))
 	var font := ThemeDB.fallback_font

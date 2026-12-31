@@ -970,6 +970,9 @@ func _draw_goblin() -> void:
 	_draw_status(r)
 
 
+var art_top := 0.0  # top of the hand-made sprite as last drawn (0 for vector art): bars go above it
+
+
 func _draw() -> void:
 	if is_goblin:
 		_draw_goblin()
@@ -1002,11 +1005,14 @@ func _draw() -> void:
 	# The creature itself, in the heroes' outlined, cel-shaded style (creature_art.gd): one baked
 	# picture when the atlas is ready (status effects tint it), else drawn shape by shape
 	var art: Array = CreatureArt.baked(type_id, flash > 0.0)
+	art_top = 0.0
 	if not art.is_empty():
 		CreatureArt.baked_shadow(self, Vector2(0, r * 0.9), r)
 		var k := r / (float(GameData.ENEMIES[type_id]["radius"]) * CreatureArt.BAKE_SCALE)
 		var region: Rect2 = art[1]
 		var centre: Vector2 = art[2]
+		if CreatureArt.sprite_override(type_id) != null:
+			art_top = -centre.y * k
 		var mirror: bool = (face_dir > 0.0) != (GameData.ENEMIES[type_id].get("sprite_faces", "right") == "right") and CreatureArt.sprite_override(type_id) != null
 		if mirror:  # flipped about the hitbox centre
 			draw_texture_rect_region(art[0], Rect2(Vector2((centre.x - region.size.x) * k, -centre.y * k), Vector2(-region.size.x * k, region.size.y * k)), region, status_tint(Color.WHITE))
@@ -1022,9 +1028,9 @@ func _draw() -> void:
 	if elite or champion:
 		var bc: Color = GameData.EVENTS["champions"]["color"] if champion else (GameData.VAULT_COLOR if vault else Color("ffd36b"))
 		var w := r * 2.2
-		var by := -r * 1.75 - 8.0
+		var by := minf(-r * 1.75 - 8.0, art_top - 10.0)
 		if champion:
-			var top := -r * 1.6
+			var top := minf(-r * 1.6, art_top - 2.0)
 			CreatureArt.shape(self, PackedVector2Array([Vector2(-r * 0.5, top), Vector2(-r * 0.55, top - r * 0.45), Vector2(-r * 0.25, top - r * 0.2),
 				Vector2(0, top - r * 0.6), Vector2(r * 0.25, top - r * 0.2), Vector2(r * 0.55, top - r * 0.45), Vector2(r * 0.5, top)]), bc, CreatureArt.OUTLINE, 1.5)
 			by = top - r * 0.6 - 10.0

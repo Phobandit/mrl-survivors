@@ -17,7 +17,7 @@ A category with nothing to give (weapons maxed, slots full, paths finished) neve
 |---|---|---|
 | Weapon trait | One tier, from the three paths | (never random) |
 | Weapon level | One level for the weapon you pick | Two levels for a random weapon |
-| New weapon | Pick one | A random one, at level 2 |
+| Weapon (a new one) | Pick from 2; a third card 35% (Greater) or 70% (Grand) of the time; rerollable | (never random) |
 | Relic | One of up to three | One random relic plus crystals |
 | Hero package | Free picks, Rare or better | More upgrades at once, or better rarity |
 | Currency | Crystals or a Silver Sigil / Key / Ingot | A random currency, a larger amount |

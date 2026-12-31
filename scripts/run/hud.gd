@@ -762,7 +762,7 @@ func _input(event: InputEvent) -> void:
 	# Space never picks a card (feedback item 49): it's the dodge key, so a dodge pressed around
 	# a level-up could choose an upgrade. Click a card, or use 1-9 / Enter / the controller's A.
 	if modal != null and (mode == "level" or mode == "trait" or mode == "reward" or mode == "chest") \
-			and event is InputEventKey and (event.keycode == KEY_SPACE or event.physical_keycode == KEY_SPACE):
+			and event is InputEventKey and (event.keycode in [KEY_SPACE, KEY_TAB] or event.physical_keycode in [KEY_SPACE, KEY_TAB]):
 		get_viewport().set_input_as_handled()
 		return
 	if modal == null or Time.get_ticks_msec() - modal_opened_ms > CONFIRM_GRACE_MS:

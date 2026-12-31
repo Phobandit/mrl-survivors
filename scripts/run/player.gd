@@ -107,8 +107,10 @@ func _recalc(initial: bool = false) -> void:
 		hp += max_hp - old_max
 
 
-## Walks (or dashes) by motion; camp walls and buildings block it (Test Lab), dodges included.
+## Walks (or dashes) by motion; park props and camp walls block it (Test Lab), dodges included.
 func _move(motion: Vector2) -> void:
+	if world.park != null:
+		motion = world.park.move(position, motion, radius) - position
 	if world.obstacles != null:
 		position = world.obstacles.move(position, motion, radius)
 	else:

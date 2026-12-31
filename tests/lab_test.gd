@@ -59,6 +59,7 @@ func _run() -> void:
 	await _debug()
 	await _payday()
 	await _chests()
+	await _park()
 	print("LAB TEST RESULT: ", "PASS" if failures.is_empty() else "FAIL (%d)" % failures.size())
 	for f in failures:
 		print("  - ", f)
@@ -464,6 +465,21 @@ func _chests() -> void:
 	var w = await _start("test", "vixen", 12)
 	var C = w.Chests
 	_check(w.tier_chests, "Test Lab deals tiered chests")
+	var seen := {}
+	for i in 200:
+		for row in C.roll(w, "stronghold"):
+			if row["cat"] == "new_weapon":
+				seen[row["count"]] = not row["random"]
+	_check(seen.keys().all(func(n): return n in [2, 3]) and seen.has(2) and seen.has(3) and not false in seen.values(), "a chest's weapon card is a choice of 2 or 3 (%s)" % str(seen.keys()))
+	w.chest_open = true
+	w.chest_view = {"stage": "cards", "source": "stronghold", "tier": "grand",
+		"rows": [{"cat": "new_weapon", "random": false, "count": 2}]}
+	w.pick_chest(0)
+	await _frames(2)
+	_check(w.weapon_reward_open and w.offer.size() == 2 and bool(w.reroll_check()[0]) == (w.consumable_left("reroll") > 0), "two weapons offered, and a Reroll Token can be used on them")
+	w.hud._close_modal()
+	w.choose_upgrade(w.offer[0])
+	await _frames(2)
 	for source in C.SOURCES:
 		var want: int = C.TIERS[C.SOURCES[source]["tier"]]["cards"]
 		for i in 40:
@@ -514,3 +530,38 @@ func _chests() -> void:
 				_check(false, "%s: the chest resolves and play resumes (mode %s)" % [source, w.hud.mode])
 				return
 	_check(w.weapon_reward_queue.is_empty() and w.chest_queue.is_empty(), "nothing is left waiting after the chests")
+
+
+## TODO 125: park props block walking, and chasers go round them.
+func _park() -> void:
+	var w = await _start("test", "vixen", 4)
+	await _frames(5)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(w.park.rects.size() > 5, "the park's standing things are solid (%d)" % w.park.rects.size())
+	var r: Rect2 = w.park.rects[0]
+	var mid := r.get_center()
+	w.player.position = mid + Vector2(0, 120)
+	for i in 60:
+		w.player._move(Vector2(0, -4))
+	_check(w.player.position.y > r.end.y, "the hero stops at a prop's foot")
+	var stuck := []
+	var tried := 0
+	for i in w.park.rects.size():
+		var b: Rect2 = w.park.rects[i]
+		for side in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+			var half: Vector2 = b.size / 2.0
+			var reach: float = absf(side.x) * half.x + absf(side.y) * half.y + 40.0
+			var target: Vector2 = b.get_center() + side * reach
+			var at: Vector2 = b.get_center() - side * reach
+			if w.park.blocked(target, 16.0) or w.park.blocked(at, 14.0):
+				continue  # another prop is there
+			tried += 1
+			for step in 300:
+				var goal: Vector2 = w.park.around(at, target, 14.0)
+				at = w.park.move(at, at.direction_to(goal) * 6.0, 14.0)
+				if at.distance_to(target) < 24.0:
+					break
+			if at.distance_to(target) >= 24.0:
+				stuck.append([b.size, side])
+	_check(tried > 10 and stuck.is_empty(), "chasers get round every prop (%d tries, %d stuck: %s)" % [tried, stuck.size(), str(stuck.slice(0, 3))])

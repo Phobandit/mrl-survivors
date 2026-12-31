@@ -15,9 +15,10 @@ const MEADOW_ART := "res://assets/stages/meadow/"  # Test Lab only, built by too
 const MEADOW_PLANTS := 8
 const MEADOW_EXTRAS := 6  # rocks and mushrooms
 # The park: winding paved walks running left to right every PATH_GAP px, furnished areas that repeat
-# (park_layout.gd) and trees between them. Looks only: nothing blocks movement or shots.
+# (park_layout.gd) and trees between them. What stands up blocks walking (park_solids.gd), not shots.
 # Art and layout are built by tools/stage_art/park_export.py.
 const Park = preload("res://scripts/run/park_layout.gd")
+const Solids = preload("res://scripts/run/park_solids.gd")
 const PATH_GAP := 1400.0
 const LAMP_GAP := 520.0
 const TREE_CELL := 256.0
@@ -38,6 +39,8 @@ var floor_layer: Node2D  # paved areas, over every ground tile
 var prop_layer: Node2D   # everything that stands up, sorted by its feet
 var chunk_props := {}    # Vector2i -> Array of Sprite2D
 var areas := {}          # Vector3i(area, block x, block y) -> {"floor": Sprite2D, "props": Array}
+var solids = Solids.new()  # the footprints of the props standing now
+var solids_stale := false
 static var _art := {}  # file name -> Texture2D, loaded on first use
 
 
@@ -68,6 +71,8 @@ func _process(delta: float) -> void:
 	if _pixel_meadow():
 		_update_areas()
 		_update_props()
+		if solids_stale:
+			_refill_solids()
 	if stage.get("decor", "meadow") != "meadow":
 		live_layer.queue_redraw()
 
@@ -108,6 +113,7 @@ func _update_chunks() -> void:
 			chunks.erase(key)
 			for prop in chunk_props.get(key, []):
 				prop.queue_free()
+				solids_stale = true
 			chunk_props.erase(key)
 
 
@@ -233,8 +239,19 @@ func _prop(file: String, feet: Vector2, frames := 1) -> Sprite2D:
 	s.position = feet
 	if frames > 1:
 		s.set_meta("anim", [file, frames])
+	if Solids.FOOT.has(file):
+		s.set_meta("solid", Solids.footprint(file, feet, tex.get_width()))
+		solids_stale = true
 	prop_layer.add_child(s)
 	return s
+
+
+func _refill_solids() -> void:
+	solids_stale = false
+	solids.clear()
+	for p in prop_layer.get_children():
+		if p.has_meta("solid") and not p.is_queued_for_deletion():
+			solids.add(p.get_meta("solid"))
 
 
 ## This tile's lamps beside the walk and its trees, bushes and rocks. The lamps' light goes on the tile.
@@ -310,6 +327,7 @@ func _update_areas() -> void:
 			areas[key]["floor"].queue_free()
 			for p in areas[key]["props"]:
 				p.queue_free()
+				solids_stale = true
 			areas.erase(key)
 
 

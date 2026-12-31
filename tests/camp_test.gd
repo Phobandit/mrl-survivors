@@ -80,6 +80,7 @@ func _run() -> void:
 	await _hud_layout()
 	await _trait_milestones()
 	await _vault()
+	await _gateway()
 	print("CAMP TEST RESULT: %s" % ("PASS" if failures.is_empty() else "FAIL (%d)" % failures.size()))
 	for f in failures:
 		print("  - " + f)
@@ -900,3 +901,25 @@ func _standard() -> void:
 	_check("Camps cleared" in text, "MRL-Survivors results have the camps line")
 	get_tree().paused = false
 	w.running = false
+
+
+## TODO 139: standing in a gateway, chasers come to you instead of running to a corner.
+func _gateway() -> void:
+	var w = await _start("standard", 31)
+	var c = w.camps.camps[0]
+	var bad := []
+	for g in c.layout["gates"]:
+		var n: Vector2 = g["normal"]
+		var target: Vector2 = c.position + g["center"]
+		for k in 24:  # chasers on a ring outside the walls
+			var e: Vector2 = c.position + Vector2.from_angle(TAU * k / 24.0) * (c.radius() + 60.0)
+			var at := e
+			for step in 700:  # (the long way round a Stronghold is ~3400 px)
+				var goal: Vector2 = c.steer(at, target)
+				at += at.direction_to(goal) * 8.0
+				at = w.obstacles.resolve(at, 14.0)
+				if at.distance_to(target) < 30.0:
+					break
+			if at.distance_to(target) >= 30.0:
+				bad.append([g["normal"], k, at - target])
+	_check(bad.is_empty(), "chasers reach a player standing in a gateway (%d stuck: %s)" % [bad.size(), str(bad.slice(0, 3))])

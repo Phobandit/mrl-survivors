@@ -73,6 +73,7 @@ var burned_count := 0       # enemies set ablaze this run (hero challenges, Meta
 var guards_killed := 0      # camp guards defeated this run
 var goblin_cd := 0.0        # seconds until another Hoarder Goblin may spawn
 var goblin_check_t := 0.0
+var vault_from: Array = []            # where each waiting one's camp stands
 var vault_pending := 0                 # Vault Guardians earned (camps cleared) and waiting to spawn
 var vault_earned := {}                 # camp size id -> true once its Vault Guardian was earned
 var vault_elite = null                  # the live Vault Guardian, if any
@@ -105,6 +106,7 @@ var victory_timer := 0.0
 var events                         # EventDirector: map events (see event_site.gd)
 var camps = null                   # CampDirector in modes with "camps", else null
 var obstacles = null               # its solid walls / buildings (camps/obstacles.gd), else null
+var park = null                    # the park props' footprints (park_solids.gd): walking only
 var wall_hits := 0                 # shots (yours and enemies') stopped by camp walls (tests)
 var pending_rewards: Array = []    # Event / Camp Chest picks waiting to be shown: {"kind", "options": [{"weapon", "trait", "kind"}], plus "weapon" / "trait" of the first option}
 var reward_open := false
@@ -156,6 +158,7 @@ func _ready() -> void:
 	boss_def = GameData.BOSSES[stage["boss"]]
 	next_elite = float(stage["elite_interval"])
 	var bg = BackgroundScript.new()
+	park = bg.solids
 	bg.stage = stage
 	add_child(bg)
 	pickup_layer = _layer(0)
@@ -487,16 +490,30 @@ func _update_vault(delta: float) -> void:
 	if vault_pending <= 0:
 		return
 	vault_pending -= 1
-	spawn_vault_elite(_spawn_pos())
+	spawn_vault_elite(_vault_pos(Vector2.INF if vault_from.is_empty() else vault_from.pop_front()))
 
 
 ## The camp of size sid that carries the Vault Guardian was just cleared: one is earned, once per
 ## size (it spawns as soon as none is alive).
-func earn_vault_elite(sid: String) -> void:
+func earn_vault_elite(sid: String, from: Vector2 = Vector2.INF) -> void:
 	if vault_earned.has(sid):
 		return
 	vault_earned[sid] = true
 	vault_pending += 1
+	vault_from.append(from)
+
+
+## A spawn spot on the far side of the player from the camp at `from`, outside every camp.
+func _vault_pos(from: Vector2) -> Vector2:
+	if from == Vector2.INF:
+		return _spawn_pos()
+	var away := from.direction_to(player.position)
+	var best: Vector2 = player.position + away * _spawn_radius()
+	for i in 12:
+		var p: Vector2 = player.position + away.rotated(randf_range(-0.7, 0.7)) * _spawn_radius()
+		if camps == null or not camps.blocked(p, 120.0):
+			return p
+	return best
 
 
 func spawn_vault_elite(pos: Vector2):
@@ -834,12 +851,13 @@ func _update_enemies(delta: float) -> void:
 			vel = e.ab_vel        # winding up, dashing, leaping or blinking
 			epos = e.position     # a leap or blink may have moved it
 		elif d > 0.001:
+			var goal: Vector2 = ppos
 			if camps != null:  # past camp walls via their gates (camp.gd steer)
-				var goal: Vector2 = camps.steer(epos, ppos)
-				var to_g := goal - epos
-				vel = to_g.normalized() * float(e.speed) * e.move_mult() if to_g.length_squared() > 1.0 else Vector2.ZERO
-			else:
-				vel = to_p / d * float(e.speed) * e.move_mult()
+				goal = camps.steer(epos, goal)
+			if park != null:   # round park props (park_solids.gd)
+				goal = park.around(epos, goal, e.radius)
+			var to_g := goal - epos
+			vel = to_g.normalized() * float(e.speed) * e.move_mult() if to_g.length_squared() > 1.0 else Vector2.ZERO
 		if e.event_steer and e.event_owner != null:  # marked, twin and guard enemies: their event steers them
 			vel = e.event_owner.steer_enemy(e, vel, to_p, d)
 		# Soft separation against enemies sharing this grid cell.
@@ -859,6 +877,8 @@ func _update_enemies(delta: float) -> void:
 		e.position = epos + vel * delta + push * 0.3 + e.knock * delta
 		if obstacles != null:
 			e.position = obstacles.resolve(e.position, e.radius)
+		if park != null:
+			e.position = park.resolve(e.position, e.radius)
 		e.knock *= decay
 		e.face_toward(vel.x)
 		e.animate(delta)
@@ -937,6 +957,8 @@ func _update_goblin(e, delta: float, to_p: Vector2, d: float, despawn_r: float) 
 	e.position += dir * spd * delta + e.knock * delta
 	if obstacles != null:
 		e.position = obstacles.resolve(e.position, e.radius)
+	if park != null:
+		e.position = park.resolve(e.position, e.radius)
 	e.knock *= maxf(0.0, 1.0 - 8.0 * delta)
 	if dir != Vector2.ZERO and before.distance_to(e.position) < spd * delta * 0.3:
 		e.goblin_side = -e.goblin_side  # blocked: try the other way round
@@ -1642,7 +1664,7 @@ func _weapon_reward_kind() -> String:
 func _show_weapon_reward() -> void:
 	get_tree().paused = true
 	var kind := _weapon_reward_kind()
-	offer = [] if kind == "package" else player.weapon_reward_options(kind, GameData.WEAPON_REWARD_CARDS)
+	offer = [] if kind == "package" else player.weapon_reward_options(kind, int(weapon_reward_queue[0].get("cards", GameData.WEAPON_REWARD_CARDS)))
 	weapon_reward_queue[0]["bonus"] = offer.is_empty()
 	if offer.is_empty():  # nothing to take (or a chest's hero package): a bonus level-up of Rare or better traits
 		offer = player.bonus_options(GameData.WEAPON_REWARD_CARDS, [], _bonus_floor())
@@ -1779,7 +1801,7 @@ func pick_chest(index: int) -> void:
 					"weapon":
 						queue_weapon_reward("level", src_name)
 					"new_weapon":
-						queue_weapon_reward("new", src_name)
+						weapon_reward_queue.append({"kind": "new", "source": src_name, "cards": int(row["count"])})
 					"trait":
 						queue_trait_pick("chest")
 						request_level_up()

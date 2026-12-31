@@ -17,14 +17,14 @@ const SOURCES := {
 }
 
 # Per tier: cards dealt; hero package (picks and rarity floor when chosen, the two possible random
-# rolls as [upgrades, floor]); currency (chosen / random amounts); crystals beside a random relic.
+# rolls as [upgrades, floor]); new weapons to choose from ("weapons", plus one with "extra" chance); currency (chosen / random amounts); crystals beside a random relic.
 # Rarity floors: 1 Rare, 2 Epic.
 const TIERS := {
-	"lesser": {"cards": 2, "picks": 1, "floor": 1, "random": [[2, 1]],
+	"lesser": {"cards": 2, "weapons": 2, "extra": 0.0, "picks": 1, "floor": 1, "random": [[2, 1]],
 		"crystals": 12, "tokens": 1, "random_crystals": 30, "random_tokens": 2, "relic_bonus": 10},
-	"greater": {"cards": 3, "picks": 2, "floor": 1, "random": [[3, 1], [2, 2]],
+	"greater": {"cards": 3, "weapons": 2, "extra": 0.35, "picks": 2, "floor": 1, "random": [[3, 1], [2, 2]],
 		"crystals": 20, "tokens": 1, "random_crystals": 50, "random_tokens": 2, "relic_bonus": 20},
-	"grand": {"cards": 3, "picks": 2, "floor": 2, "random": [[3, 2]],
+	"grand": {"cards": 3, "weapons": 2, "extra": 0.7, "picks": 2, "floor": 2, "random": [[3, 2]],
 		"crystals": 40, "tokens": 2, "random_crystals": 100, "random_tokens": 3, "relic_bonus": 40},
 }
 
@@ -56,7 +56,7 @@ static func roll(world, source: String) -> Array:
 	if source == "outpost":  # Outposts are still where new weapons come from
 		var empty: int = clampi(p.MAX_WEAPONS - p.weapons.size(), 0, 2)
 		if has_new and cards.size() < int(t["cards"]) and randf() < float(GameData.OUTPOST_NEW_WEAPON_CHANCE[empty]):
-			cards.append(_new_weapon_card(randf() < RANDOM_CHANCE))
+			cards.append(_new_weapon_card(t))
 	elif has_new:
 		fillers.append("new_weapon")
 	fillers.shuffle()
@@ -70,7 +70,7 @@ static func roll(world, source: String) -> Array:
 					cards.append({"cat": "weapon", "random": random, "title": "Weapon level",
 						"desc": "Two levels for a random weapon of yours." if random else "One level for the weapon you choose."})
 			"new_weapon":
-				cards.append(_new_weapon_card(random))
+				cards.append(_new_weapon_card(t))
 			"hero":
 				if p.has_any_option():
 					cards.append(_hero_card(t, random))
@@ -80,9 +80,11 @@ static func roll(world, source: String) -> Array:
 	return cards
 
 
-static func _new_weapon_card(random: bool) -> Dictionary:
-	return {"cat": "new_weapon", "random": random, "title": "New weapon",
-		"desc": "A random new weapon, already at level 2." if random else "Choose a new weapon."}
+## Never random: a new weapon is always a choice.
+static func _new_weapon_card(t: Dictionary) -> Dictionary:
+	var n := int(t["weapons"]) + (1 if randf() < float(t["extra"]) else 0)
+	return {"cat": "new_weapon", "random": false, "title": "Weapon", "count": n,
+		"desc": "Choose a new weapon from %d." % n}
 
 
 static func _relic_card(t: Dictionary, random: bool) -> Dictionary:
@@ -142,13 +144,6 @@ static func resolve_random(world, tier: String, card: Dictionary) -> Array:
 					if w.level < w.max_level():
 						p.apply_upgrade({"kind": "weapon", "id": id})
 				lines.append({"title": GameData.WEAPONS[id]["name"], "desc": "Level %d to %d." % [before, w.level]})
-		"new_weapon":
-			var opts: Array = p.weapon_reward_options("new", 99)
-			if not opts.is_empty():
-				var id: String = opts.pick_random()["id"]
-				p.apply_upgrade({"kind": "weapon", "id": id})
-				p.apply_upgrade({"kind": "weapon", "id": id})
-				lines.append({"title": GameData.WEAPONS[id]["name"], "desc": "A new weapon, at level 2."})
 		"relic":
 			var pool: Array = world.event_trait_pool()
 			if not pool.is_empty():
@@ -161,7 +156,8 @@ static func resolve_random(world, tier: String, card: Dictionary) -> Array:
 		"hero":
 			for c in p.bonus_options(int(card["count"]), [], int(card["floor"])):
 				p.apply_upgrade(c)
-				lines.append({"title": GameData.GENERIC_TRAITS[c["id"]]["name"], "desc": "%s upgrade." % GameData.GENERIC_TIER_NAMES[c["tier"]]})
+				var g: Dictionary = GameData.GENERIC_TRAITS[c["id"]]
+				lines.append({"title": g["name"], "desc": "%s: %s" % [GameData.GENERIC_TIER_NAMES[c["tier"]], GameData.describe_mods(g["tiers"][c["tier"]])]})
 		"currency":
 			var id: String = "crystals" if randf() < 0.5 else GameData.ELITE_TOKENS.pick_random()
 			var amount := int(t["random_crystals"] if id == "crystals" else t["random_tokens"])

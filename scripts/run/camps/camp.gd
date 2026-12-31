@@ -310,6 +310,22 @@ func steer(e: Vector2, p: Vector2) -> Vector2:
 	var inner: Rect2 = layout["inner"]
 	var ein := inner.has_point(le)
 	var pin := inner.has_point(lp)
+	# The target stands in a gateway (within the wall footprint, not yet inside): use that gate.
+	# Treated as plain "outside", every line to it crossed the footprint and chasers ran to a corner.
+	if not pin:
+		for g in layout["gates"]:
+			var gn: Vector2 = g["normal"]
+			var half: float = g["width"] * 0.5
+			var at: Vector2 = lp - g["center"]
+			if absf(at.dot(gn.orthogonal())) > half or absf(at.dot(gn)) > Layout.TILE:
+				continue
+			var from: Vector2 = le - g["center"]
+			if absf(from.dot(gn.orthogonal())) < half and (absf(from.dot(gn)) < Layout.TILE or (from.dot(gn) < 0.0) == ein):
+				return p  # lined up with the gap: walk straight in
+			var mouth: Vector2 = g["inside"] if ein else g["outside"]
+			if le.distance_to(mouth) < 26.0:
+				return p
+			return position + (mouth if ein else _around(le, mouth))
 	if ein and pin:
 		return p
 	if not ein and not pin:
@@ -344,14 +360,26 @@ func _around(le: Vector2, lp: Vector2) -> Vector2:
 	if not _segment_hits(le, lp, box):
 		return lp
 	var g: Rect2 = layout["outer"].grow(46.0)
+	var corners := [g.position, Vector2(g.end.x, g.position.y), g.end, Vector2(g.position.x, g.end.y)]
+	# What is left to walk from each corner: straight if clear, else by way of another corner.
+	# (Counting a straight line through the camp sent chasers to the far corner, to stall there.)
+	var rest: Array = []
+	for c in corners:
+		var left := INF
+		if not _segment_hits(c, lp, box):
+			left = c.distance_to(lp)
+		rest.append(left)
+	for turn in 2:
+		for i in 4:
+			for j in [(i + 1) % 4, (i + 3) % 4]:
+				rest[i] = minf(rest[i], corners[i].distance_to(corners[j]) + rest[j])
 	var best := lp
 	var best_cost := INF
-	for c in [g.position, Vector2(g.end.x, g.position.y), g.end, Vector2(g.position.x, g.end.y)]:
-		if le.distance_to(c) < 20.0:
+	for i in 4:
+		var c: Vector2 = corners[i]
+		if le.distance_to(c) < 20.0 or _segment_hits(le, c, box):
 			continue
-		if _segment_hits(le, c, box):
-			continue
-		var cost: float = le.distance_to(c) + c.distance_to(lp)
+		var cost: float = le.distance_to(c) + rest[i]
 		if cost < best_cost:
 			best_cost = cost
 			best = c

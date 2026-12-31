@@ -111,7 +111,7 @@ func update(delta: float) -> void:
 ## A camp's last guard fell (rewards are paid by the camp itself).
 func on_camp_cleared(c) -> void:
 	if c.vault_camp:
-		world.earn_vault_elite(c.size_id)
+		world.earn_vault_elite(c.size_id, c.position)
 
 
 func _near(p: Vector2) -> Array:
