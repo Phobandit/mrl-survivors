@@ -28,7 +28,7 @@ Use the `enemy-art` skill (`.claude/skills/enemy-art/SKILL.md`) for the workflow
 
 ## Status
 All regular enemies and their variants have sprites; Gloomwarden has boss art (`assets/bosses/gloomwarden.png`,
-prep image `sources/gloomwarden_prep.png`). Ember Tyrant and Rime Sovereign are still vector art.
+prep image `sources/gloomwarden_prep.png`). Rime Sovereign has boss art (below); Ember Tyrant is still vector art.
 The old imp and brute sprites are kept in `sources/`. Hero art (Vixen): `vixen_workflow/VIXEN.md`.
 
 ## Lessons
@@ -68,3 +68,12 @@ The old imp and brute sprites are kept in `sources/`. Hero art (Vixen): `vixen_w
 `tools/enemy_art/recolour.py` recolours a finished sprite (hue target, keep fraction of the original hue spread, saturation/value multipliers, tint for grey/white pixels) and keeps the red eyes. (The 1 px magenta rim was removed from all sprites: it looked like a leftover pink matte. Originals with the rim are in sources/with_rim/.)
 Variants: ember_slime/frost_slime (slime), imp/snow_wisp (bat), ash_knight/rime_archer (skeleton), magma_brute/yeti (brute), flame_wraith/ice_wraith (wraith). Re-run `python recolour.py` after changing a base sprite.
 `sprite_scale` matches the base: bat 1.4, skeleton 1.8, brute 1.15, wraith 1.6, slime default. Weaker ones: snow_wisp and yeti read pale and lose face detail; ash_knight is dark.
+
+## Rime Sovereign (done) -> assets/bosses/rime_sovereign.png, 115x147. First art on the new recipe (Vixen's setup)
+- Models: IVFurryF NoobAI + xlyphon pixel LoRA, no character LoRAs; 30 steps, CFG 5, euler_ancestral, 832x1216, grey background. Script: `vixen_workflow/scripts/furry.py`.
+- furry.NEG minus "human, human skin, human ears", "background", "big head"; plus no-furry, no-childlike and no-cartoon terms (thick lips, lipstick, wide grin, toon, comic book).
+- 1) txt2img (tall proportions, picked #11 of 48, "ice burst" prompt, seed 41015). 2) `reshape(im,355,180,505,335,525, head_k=1.55, torso_k=0.85, leg_k=0.62)`.
+- 3) img2img with anime prompt ("anime style, japanese anime, anime face, detailed anime eyes, small nose, small mouth"), pixel LoRA 0.5, denoise 0.68, seed 62004,
+  then a face redraw (crop 320 px at 250,170, upscale to 1024, masked, denoise 0.55). Picked #13 of that round.
+- 4) `cutout.py` at 147 px (2.9 x radius 50). Source: `sources/rime_sovereign_prep.png`.
+- 5) Eyes brightened by hand on the finished sprite (cyan irises with a white glint around (50,29) and (57,29)); re-cutting loses this.

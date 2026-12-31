@@ -1603,6 +1603,7 @@ var BOSSES := {
 	},
 	"rime_sovereign": {
 		"name": "The Rime Sovereign", "look": "rime",
+		"sprite": "res://assets/bosses/rime_sovereign.png", "sprite_h": 2.9,  # hand-made art (Test Lab skin only)
 		"hp": 21000.0, "speed": 70.0, "damage": 32, "bullet_damage": 17, "radius": 50.0, "color": Color("4f93bd"),
 		"enrage_at": 0.5,
 		"attack_interval": [2.9, 1.9],
