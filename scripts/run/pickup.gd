@@ -5,6 +5,20 @@ extends Node2D
 const CurrencyIcon = preload("res://scripts/ui/currency_icon.gd")
 const CreatureArt = preload("res://scripts/run/creature_art.gd")
 
+# Test Lab: gems and crystals are spinning pixel sprites (tools/stage_art/blender_items.py). Each file
+# is a strip of GEM_FRAMES; the shader steps through it, so a gem never has to redraw to turn.
+const GEM_FRAMES := 8
+const SPIN_SHADER := "shader_type canvas_item;
+varying flat float frame;
+void vertex() {
+	frame = floor(mod(TIME * 9.0 + abs(MODEL_MATRIX[3].x) * 0.07, %d.0));
+}
+void fragment() {
+	COLOR = texture(TEXTURE, UV + vec2(frame / %d.0, 0.0));
+}"
+static var _spin: ShaderMaterial
+static var _strips := {}  # look -> Texture2D
+
 var kind := "xp"  # "xp", "crystal", "heal", "chest", "token", "event_chest", "camp_chest", "trait_chest", "cache"
 var value := 1
 var pid := ""  # banner currency id ("token")
@@ -21,6 +35,8 @@ func setup(k: String, v: int) -> void:
 func _ready() -> void:
 	set_process(kind in ["token", "event_chest", "camp_chest", "trait_chest", "cache"])  # these animate (bob + pulse)
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS  # baked gems are drawn at half their baked size
+	if CreatureArt.skin_c and kind in ["xp", "crystal"]:
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 
 func _process(delta: float) -> void:
@@ -53,6 +69,9 @@ func add_value(v: int) -> void:
 ## An XP gem or crystal (CreatureArt.GEM_LOOKS): one region of the shared baked texture once it
 ## is ready (thousands of gems then cost almost nothing to draw), else drawn shape by shape.
 func _draw_gem_look(look: String) -> void:
+	if CreatureArt.skin_c:
+		_draw_gem_sprite(look)
+		return
 	var art: Array = CreatureArt.baked(look, false)
 	if art.is_empty():
 		CreatureArt.draw_gem(self, look, 1.0)
@@ -62,6 +81,20 @@ func _draw_gem_look(look: String) -> void:
 	var region: Rect2 = art[1]
 	var k := 1.0 / CreatureArt.BAKE_SCALE
 	draw_texture_rect_region(art[0], Rect2(-art[2] * k, region.size * k), region)
+
+
+func _draw_gem_sprite(look: String) -> void:
+	if not _strips.has(look):
+		_strips[look] = load("res://assets/pickups/%s.png" % look)
+	if _spin == null:
+		var shader := Shader.new()
+		shader.code = SPIN_SHADER % [GEM_FRAMES, GEM_FRAMES]
+		_spin = ShaderMaterial.new()
+		_spin.shader = shader
+	material = _spin
+	var tex: Texture2D = _strips[look]
+	var size := Vector2(tex.get_width() / float(GEM_FRAMES), tex.get_height())
+	draw_texture_rect_region(tex, Rect2(-(size / 2.0).floor(), size), Rect2(Vector2.ZERO, size))
 
 
 func _diamond(w: float, h: float) -> PackedVector2Array:

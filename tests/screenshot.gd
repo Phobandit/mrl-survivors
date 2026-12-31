@@ -469,6 +469,43 @@ func _ready() -> void:
 				x += 250.0
 			await get_tree().create_timer(0.5).timeout
 			get_tree().paused = true
+		"park":  # park <out> [x y] [zoom]: Test Lab's park with the hero standing at x y, no HUD or weapons
+			Meta.selected_stage = "meadow"
+			main.game_mode = "test"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			w.player.xp_next = 999999.0
+			for wp in w.player.weapons.values():
+				wp.process_mode = Node.PROCESS_MODE_DISABLED
+			if args.size() > 3 and args[2].is_valid_float():
+				w.player.position = Vector2(float(args[2]), float(args[3]))
+			var zoom := float(args[4]) if args.size() > 4 and args[4].is_valid_float() else 1.0
+			w.camera.zoom = Vector2(zoom, zoom)
+			w.camera.position_smoothing_enabled = false
+			w.hud.visible = false
+			if "items" in args:  # every gem size, crystals and one shrine of each power-up around the hero
+				var at: Vector2 = w.player.position
+				var kinds := [["xp", 1], ["xp", 5], ["xp", 12], ["crystal", 1]]
+				for k in kinds.size():
+					for i in 6:
+						w.spawn_pickup(kinds[k][0], at + Vector2(-260 + i * 26, 90 + k * 40), kinds[k][1])
+				var ids: Array = GameData.POWERUPS.keys()
+				for i in ids.size():
+					w.spawn_shrine(at + Vector2(-250 + i * 100, -90), ids[i])
+			if "props" in args:  # each breakable three times: whole, damaged and hit-flashing
+				for i in 3:
+					var ids: Array = ["crate", "urn", "cluster"]
+					for j in 3:
+						w.spawn_prop(ids[i], w.player.position + Vector2(-220 + i * 200 + j * 58, 90))
+						var p = w.enemies.back()
+						if j > 0:
+							p.hp = p.max_hp * 0.5
+						if j == 2:
+							p.flash = 5.0
+						p.queue_redraw()
+			await get_tree().create_timer(0.6).timeout
+			get_tree().paused = true
 		"bestiary":  # bestiary [zoom]: every enemy type in a row, one elite, frozen, camera zoomed in
 			Meta.selected_stage = "meadow"
 			if "skin" in args:  # skin = Test Lab's terminal look (hand-made hero and enemy sprites)

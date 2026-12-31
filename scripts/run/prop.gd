@@ -3,6 +3,23 @@ extends "res://scripts/run/enemy.gd"
 ## every weapon can hit it, but it never moves, never hurts the player and weapons don't
 ## aim at it. When broken, World rolls its loot from GameData.PROPS.
 
+# Test Lab's park: a picnic basket, a lost backpack and a duffel of coins stand in for the crate, urn
+# and crystal cluster (tools/stage_art/blender_props.py). Other stages can get their own later.
+const ART := "res://assets/props/%s.png"
+static var _sprites := {}  # id -> [texture, white silhouette for the hit flash]
+
+
+static func _sprite(id: String) -> Array:
+	if not _sprites.has(id):
+		var tex: Texture2D = load(ART % id)
+		var img := tex.get_image()
+		for y in img.get_height():
+			for x in img.get_width():
+				img.set_pixel(x, y, Color(1, 1, 1, img.get_pixel(x, y).a))
+		_sprites[id] = [tex, ImageTexture.create_from_image(img)]
+	return _sprites[id]
+
+
 func setup_prop(w, id: String, hp_mult: float) -> void:
 	world = w
 	type_id = id
@@ -24,6 +41,15 @@ func _draw() -> void:
 	draw_set_transform(Vector2(0, r * 0.8), 0.0, Vector2(1.0, 0.35))
 	draw_circle(Vector2.ZERO, r * 1.05, Color(0, 0, 0, 0.3))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var bar := -r - 12.0
+	if CreatureArt.skin_c:
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		var tex: Texture2D = _sprite(type_id)[1 if white else 0]
+		var at := Vector2(-floorf(tex.get_width() / 2.0), roundf(r * 0.8) + 4.0 - tex.get_height())
+		draw_texture(tex, at)
+		bar = at.y - 6.0
+		_draw_bar(bar)
+		return
 	match type_id:
 		"crate":
 			var wood := Color.WHITE if white else Color("9a6a3a")
@@ -49,7 +75,11 @@ func _draw() -> void:
 				draw_colored_polygon(pts, shard)
 				draw_polyline(pts + PackedVector2Array([pts[0]]), shard.lightened(0.5), 1.5)
 			draw_rect(Rect2(-r, r * 0.4, r * 2.0, r * 0.35), Color("4a4458"))
+	_draw_bar(bar)
+
+
+func _draw_bar(y: float) -> void:
 	if hp < max_hp:
-		var w := r * 2.0
-		draw_rect(Rect2(-w / 2.0, -r - 12.0, w, 4.0), Color(0, 0, 0, 0.6))
-		draw_rect(Rect2(-w / 2.0, -r - 12.0, w * clampf(hp / max_hp, 0.0, 1.0), 4.0), Color("e8c07a"))
+		var w := radius * 2.0
+		draw_rect(Rect2(-w / 2.0, y, w, 4.0), Color(0, 0, 0, 0.6))
+		draw_rect(Rect2(-w / 2.0, y, w * clampf(hp / max_hp, 0.0, 1.0), 4.0), Color("e8c07a"))

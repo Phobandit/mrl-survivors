@@ -3,6 +3,11 @@ extends Node2D
 ## until the hero touches it; then it goes dark, lingers a moment and crumbles away.
 ## World keeps a few around the hero (see World._update_shrines) and points arrows at them.
 
+const CreatureArt = preload("res://scripts/run/creature_art.gd")
+const ART := "res://assets/shrine/"  # Test Lab only: tools/stage_art/blender_items.py
+const ORB_FRAMES := 8
+static var _art := {}
+
 var pid := ""        # power-up id this shrine grants
 var used := false
 var gone := false    # faded out: World removes it
@@ -12,6 +17,8 @@ var used_t := 0.0    # seconds since it was used
 
 func _ready() -> void:
 	t = randf() * 10.0  # shrines don't pulse in step
+	if CreatureArt.skin_c:
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 
 func update(delta: float) -> void:
@@ -51,6 +58,9 @@ func _draw() -> void:
 		draw_circle(Vector2.ZERO, GameData.SHRINE_RADIUS + 6.0 * pulse, Color(col, 0.10 + 0.08 * pulse))
 		draw_arc(Vector2.ZERO, GameData.SHRINE_RADIUS + 6.0 * pulse, 0.0, TAU, 40, Color(col, 0.55), 2.0)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if CreatureArt.skin_c:
+		_draw_sprites(col, pulse)
+		return
 	# Stone base: two steps and a pillar.
 	draw_rect(Rect2(-24, 6, 48, 10), dark)
 	draw_rect(Rect2(-24, 6, 48, 3), stone)
@@ -78,6 +88,34 @@ func _draw() -> void:
 		var rise := fmod(t * 0.7 + i * 0.25, 1.0)
 		draw_circle(c + Vector2(cos(a) * 14.0, 10.0 - rise * 34.0), 2.0 * (1.0 - rise), Color(col.lightened(0.4), 1.0 - rise))
 	draw_powerup_icon(self, pid, c, col)
+
+
+static func _tex(file: String) -> Texture2D:
+	if not _art.has(file):
+		_art[file] = load(ART + file + ".png")
+	return _art[file]
+
+
+## The pixel-art shrine: grey stone, its rune and floating orb tinted with the power-up's color.
+func _draw_sprites(col: Color, pulse: float) -> void:
+	var stone := _tex("stone")
+	var at := Vector2(-floorf(stone.get_width() / 2.0), 20.0 - stone.get_height())
+	draw_texture(stone, at)
+	draw_texture(_tex("rune"), at, Color("2a2838") if used else col.lightened(0.15 + 0.35 * pulse))
+	if used:
+		return
+	var orb := _tex("orb")
+	var size := Vector2(orb.get_width() / float(ORB_FRAMES), orb.get_height())
+	var c := Vector2(0, roundf(at.y - 18.0 - 4.0 * sin(t * 2.2)))
+	draw_circle(c, 24.0 + 5.0 * pulse, Color(col, 0.10 + 0.08 * pulse))
+	draw_texture_rect_region(orb, Rect2(c - (size / 2.0).floor(), size), Rect2(Vector2(size.x * (int(t * 8.0) % ORB_FRAMES), 0), size), col.lightened(0.35))
+	for i in 4:  # motes rising off the orb
+		var a := t * 1.3 + TAU * i / 4.0
+		var rise := fmod(t * 0.7 + i * 0.25, 1.0)
+		var mote := (c + Vector2(cos(a) * 20.0, 12.0 - rise * 34.0)).round()
+		draw_rect(Rect2(mote, Vector2(2, 2)), Color(col.lightened(0.4), 1.0 - rise))
+	var icon := _tex("icon_" + pid)
+	draw_texture(icon, c - (icon.get_size() / 2.0).floor())
 
 
 ## The round power-up badge: a colored orb with the power-up's white sign.
