@@ -131,10 +131,17 @@ var trait_queue: Array = []      # Weapon Trait picks waiting among the level-up
 var trait_chests_opened := 0
 
 
+func _exit_tree() -> void:
+	if GameData.paths_owner == get_instance_id():
+		GameData.paths_on = false
+
+
 func _ready() -> void:
 	if not GameData.GAME_MODES.has(game_mode):
 		game_mode = "standard"
 	mode = GameData.GAME_MODES[game_mode]
+	GameData.paths_on = bool(mode.get("weapon_paths", false))  # cleared again in _exit_tree
+	GameData.paths_owner = get_instance_id()
 	stage_id =Meta.selected_stage if Meta.is_stage_unlocked(Meta.selected_stage) else "meadow"
 	stage = GameData.STAGES[stage_id]
 	boss_def = GameData.BOSSES[stage["boss"]]
@@ -1437,6 +1444,8 @@ func _trait_pool(kind: String) -> Array:
 		if kind == "event" and w.event_traits.size() >= GameData.EVENT_TRAIT_SLOTS:
 			continue  # its event slots are full
 		for t in table.get(wid, []):
+			if GameData.paths_on and t["id"] in GameData.PathTraits.REPLACED_EVENTS.get(wid, []):
+				continue  # a weapon-path trait does this now
 			if not w.has(t["id"]) and not t["id"] in queued and not player.banished.has(kind + ":" + t["id"]):
 				pool.append({"weapon": wid, "trait": t, "kind": kind})
 	return pool

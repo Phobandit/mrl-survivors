@@ -85,6 +85,8 @@ func _personal_space() -> void:
 
 
 func on_projectile_hit(p, e) -> void:
+	if p.tags.has("turret") and not e.dead and not e.is_prop and randf() < 0.3:
+		e.apply_shock(3.0)  # Arc Turret
 	# Splitter Rounds: the first hit splits the round into two at half damage
 	if has("ev_split") and not p.tags.has("split"):
 		p.tags["split"] = true
@@ -108,12 +110,16 @@ func _tick(delta: float) -> void:
 		while round_t <= 0.0 and queue_left > 0:
 			round_t += ROUND_GAP
 			_fire_round()
-	if has("sentry"):
+	var arc_turret := has("p_sentry") or has("p_twinsentry") or has("p_tesla")  # any turret trait drops turrets
+	if has("sentry") or arc_turret:
 		sentry_t -= delta
 		if sentry_t <= 0.0 and world.nearest_enemy(player.position, SENTRY_RANGE, false) != null:
 			sentry_t = 10.0
 			world.spawn_effect("ring", player.position, SENTRY_COLOR, 30.0, 0.3)
-			sentries.append({"pos": player.position, "t": 6.0, "shot": 0.0, "aim": player.facing})
+			var life := 8.0 if has("p_twinsentry") else 6.0
+			sentries.append({"pos": player.position, "t": life, "shot": 0.0, "aim": player.facing, "zap": 0.0})
+			if has("p_twinsentry"):
+				sentries.append({"pos": player.position + Vector2(60, 0), "t": life, "shot": 0.06, "aim": player.facing, "zap": 0.5})
 		for i in range(sentries.size() - 1, -1, -1):
 			var s: Dictionary = sentries[i]
 			s["t"] -= delta
@@ -121,6 +127,11 @@ func _tick(delta: float) -> void:
 			if s["t"] <= 0.0:
 				sentries.remove_at(i)
 				continue
+			if has("p_tesla"):
+				s["zap"] = float(s.get("zap", 0.0)) - delta
+				if s["zap"] <= 0.0:
+					s["zap"] = 1.0
+					path_burst(s["pos"], 80.0, dmg(), {"shock": 1.0}, "p_tesla")
 			if s["shot"] <= 0.0:
 				s["shot"] = 0.125
 				var t = target_near(s["pos"], SENTRY_RANGE)
@@ -130,6 +141,8 @@ func _tick(delta: float) -> void:
 					Sfx.play("smg", -6.0, 1.3)
 					var p = spawn_projectile(s["pos"] + d * 10.0, d * SPEED, dmg(), int(stats["pierce"]), 0.7, 3.0 * area(), SENTRY_COLOR, 5)
 					p.knockback = 25.0
+					if arc_turret:
+						p.tags["turret"] = true
 		queue_redraw()
 	if has("storm"):
 		storm_t -= delta

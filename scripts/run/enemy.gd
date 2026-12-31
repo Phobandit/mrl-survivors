@@ -40,6 +40,7 @@ var weaken_amount := 0.0
 var dots: Dictionary = {}   # kind -> {"t", "dps", "src", "spread"}; the dot_* vars above mirror the strongest slot
 var last_dot_kind := ""     # the kind apply_dot touched last (Weapon.spread_dot marks that slot)
 var bleed_cash_cd := 0.0
+var chill_hold := 0.0  # weapon paths: seconds before the Chill meter starts to drain
 var chill := 0.0            # Chill meter: slows by its own value (up to CHILL_SLOW_MAX), freezes when it reaches freeze_need()
 var frozen_t := 0.0         # Frozen: can't move, attack or touch you
 var freeze_count := 0       # freezes within the reset window: each raises the meter needed
@@ -191,6 +192,8 @@ func take_damage(amount: float, kb: Vector2 = Vector2.ZERO, can_crit: bool = tru
 	var crit_bonus := 0.0
 	if src0 != null and is_instance_valid(src0) and src0.has_method("crit_chance_bonus"):
 		crit_bonus = src0.crit_chance_bonus()
+	if GameData.paths_on and src0 != null and is_instance_valid(src0) and src0.has_method("path_crit_bonus"):
+		crit_bonus += src0.path_crit_bonus()
 	if can_crit and world.player != null and randf() < float(world.player.stats["crit_chance"]) + crit_bonus:
 		amount *= float(world.player.stats["crit_damage"])
 		crit = true
@@ -236,6 +239,8 @@ func take_damage(amount: float, kb: Vector2 = Vector2.ZERO, can_crit: bool = tru
 		_emit("kill", src, amount)
 	elif _poisoned() and hp < max_hp * GameData.POISON_CLOUD_HP:
 		world.maybe_poison_cloud(self)  # Plague Censer: a wandering cloud bursts out of it
+	if GameData.paths_on and can_crit and not dead and not is_prop and src != null and is_instance_valid(src) and src.has_method("path_hit"):
+		src.path_hit(self, amount)  # weapon paths: what this weapon's traits put on a direct hit
 	if can_crit and not _cashing:
 		if not dead and bleed_cash_cd <= 0.0 and dots.has("bleed"):
 			_bleed_cash_in()  # Bleed: every direct hit cashes in a second of the bleed
@@ -332,6 +337,8 @@ func damage_taken_bonus(src = null) -> float:
 		sum += float(dmg_taken[k]["amt"])
 	if src != null and is_instance_valid(src) and src.has_method("damage_taken_bonus"):
 		sum += float(src.damage_taken_bonus(self))
+	if GameData.paths_on and src != null and is_instance_valid(src) and src.has_method("path_bonus"):
+		sum += float(src.path_bonus(self))
 	return minf(sum, GameData.DAMAGE_TAKEN_CAP)
 
 
@@ -706,6 +713,8 @@ func _status_tick_meters(delta: float) -> void:
 		if frozen_t <= 0.0:
 			queue_redraw()
 			_expired("frozen", status_src.get("chill"))
+	elif chill > 0.0 and chill_hold > 0.0:
+		chill_hold -= delta
 	elif chill > 0.0:
 		chill = maxf(0.0, chill - GameData.CHILL_DRAIN * delta)
 		if chill <= 0.0:
@@ -769,6 +778,8 @@ func apply_chill(amount: float, hit_damage: float = 0.0, lethal: bool = false) -
 	if lethal and GameData.LETHAL_HIT_FREEZES:
 		amount = need
 	var had := chill > 0.0
+	if GameData.paths_on:
+		chill_hold = GameData.PATH_CHILL_HOLD  # slow weapons: the meter waits before draining
 	chill = minf(need, chill + amount)
 	_applied("chill")
 	if chill >= need:

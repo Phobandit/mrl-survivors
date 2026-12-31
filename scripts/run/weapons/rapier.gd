@@ -84,10 +84,18 @@ func _thrust(dir: Vector2, mult: float, echo: bool = true) -> void:
 			_line(dir.rotated(a), length, damage * 0.6, COLOR)
 	if has("phantom") and echo:
 		pending.append([0.2, dir, mult * 0.5])
-	if has("gale"):
+	if has("gale") or has("p_bolt"):
 		var tip: Vector2 = player.position + dir * (player.radius * 0.6 + length)
 		var g = spawn_projectile(tip, dir * 600.0, damage * 0.5, 9999, 0.45, 12.0 * area(), Color(COLOR, 0.8), 4)
 		g.knockback = 60.0
+		if has("p_bolt"):
+			g.color = Color("fff36b")
+			g.tags["bolt"] = true
+
+
+func on_projectile_hit(p, e) -> void:
+	if p.tags.has("bolt") and not e.dead and not e.is_prop:
+		e.apply_shock(3.0)  # Lightning Gale
 
 
 ## Hits everything along a line from the player. Parry (event trait) cuts down enemy shots on it.

@@ -102,6 +102,7 @@ func set_level(lv: int) -> void:
 func add_trait(trait_id: String) -> void:
 	if not has(trait_id):
 		traits.append(trait_id)
+		_path_defs.clear()
 		if GameData.find_trait(id, trait_id).get("priority", false):
 			priority = true
 		_refresh_stats()  # the tier's stat package
@@ -135,6 +136,8 @@ func _physics_process(delta: float) -> void:
 	if cd_timer <= 0.0:
 		cd_timer = interval() if fire() else 0.15
 	_tick(delta)
+	if GameData.paths_on:
+		_path_tick(delta)
 	world.dmg_source = prev
 
 
@@ -146,6 +149,11 @@ func fire() -> bool:
 ## happens. A weapon script reacts by defining _on_<event>(e, arg), for example _on_crit(e, amount)
 ## or _on_applied(e, status). Runs with this weapon as the damage source.
 func trigger(event: String, e, arg = null) -> void:
+	if GameData.paths_on:
+		if event == "kill":
+			_path_kill(e)
+		elif event == "crit":
+			_path_crit(e)
 	var m := "_on_" + event
 	if has_method(m):
 		call(m, e, arg)
@@ -325,6 +333,179 @@ func spread_dot(e, col: Color, strength: float = 1.0) -> void:
 	if e.dead or e.is_prop:
 		return
 	e.set_dot_spread(e.last_dot_kind, {"weapon": self, "color": col, "strength": strength})
+
+
+# --- Weapon paths prototype (path_traits.gd) --------------------------------------------------
+
+var _path_defs: Array = []  # the held traits that carry data keys, cached
+var _path_busy := false     # a path burst is resolving: its own hits set off nothing further
+
+
+func _paths() -> Array:
+	if _path_defs.is_empty():
+		for t in traits:
+			var d: Dictionary = GameData.find_trait(id, t)
+			if not d.is_empty():
+				_path_defs.append(d)
+	return _path_defs
+
+
+## Is e in a state a path trait waits for?
+func _in_state(e, state: String) -> bool:
+	match state:
+		"burn", "poison", "bleed": return e.dots.has(state)
+		"shocked": return e.shock_t > 0.0
+		"chilled": return e.chill > 0.0 or e.frozen_t > 0.0
+		"frozen": return e.frozen_t > 0.0
+		"stunned": return e.is_stunned()
+	return false
+
+
+## Puts a status spec on e. `amount` is the hit that carries it.
+func path_apply(spec: Dictionary, e, amount: float, trait_id: String, roll: bool = false) -> void:
+	if e.dead or e.is_prop:
+		return
+	if spec.has("dot") and (not roll or dot_roll(trait_id)):
+		var dot: Array = spec["dot"]
+		afflict(e, amount * float(dot[0]) / float(dot[1]), float(dot[1]), trait_id)
+	if spec.has("shock") and randf() < float(spec["shock"]):
+		e.apply_shock(3.0)
+	if spec.has("stun") and randf() < float(spec["stun"][0]):
+		e.apply_stun(float(spec["stun"][1]))
+	if spec.has("chill"):  # flat, plus a share that grows with how much of the enemy's HP the hit took
+		var share := minf(1.0, amount / maxf(1.0, e.max_hp))
+		e.apply_chill(float(spec["chill"][0]) + 100.0 * float(spec["chill"][1]) * share)
+	if spec.has("splash_stun"):
+		for o in world.query_enemies(e.position, e.radius + float(spec["splash_stun"][0])):
+			if o != e and not o.dead and not o.is_prop and o.position.distance_to(e.position) <= o.radius + e.radius + float(spec["splash_stun"][0]):
+				o.apply_stun(float(spec["splash_stun"][1]))
+
+
+## Called by Enemy for each direct hit of this weapon that it survived.
+func path_hit(e, amount: float) -> void:
+	if _path_busy:
+		return
+	for d in _paths():
+		var tid: String = d["id"]
+		if d.has("hit"):
+			path_apply(d["hit"], e, amount, tid, true)
+		if d.has("deepen"):
+			_deepen(e, String(d["deepen"]), amount)
+		if d.has("spread") and e.dots.has(d["spread"]):
+			e.set_dot_spread(d["spread"], {"weapon": self, "color": GameData.DOT_COLORS[d["spread"]], "strength": 1.0})
+		if d.has("nth"):
+			var n: Dictionary = d["nth"]
+			if n.has("need") and not _in_state(e, n["need"]):
+				continue
+			var key := "path_" + tid
+			var c: int = int(e.get_meta(key, 0)) + 1
+			e.set_meta(key, c % int(n["n"]))
+			if c >= int(n["n"]):
+				if n.has("arc"):
+					_arcs(e, n, tid)
+				else:
+					path_burst(e.position, float(n["r"]), dmg() * float(n["mult"]), n, tid)
+
+
+## Stoke, Deep Cuts, Toxin Buildup: a hit adds to the effect already running, up to a cap.
+func _deepen(e, kind: String, amount: float) -> void:
+	if e.dead or not e.dots.has(kind):
+		return
+	var slot: Dictionary = e.dots[kind]
+	var cur := float(slot["dps"])
+	var next := minf(cur + amount * 0.1, maxf(cur, dmg() * 2.0))
+	e.apply_dot(next, maxf(1.0, float(slot["t"])), kind, float(slot.get("mult", 1.0)))
+
+
+## An area burst from a path trait: damage, then its statuses on what survived.
+func path_burst(pos: Vector2, r: float, damage: float, spec: Dictionary, trait_id: String) -> void:
+	r *= area()
+	var was := _path_busy
+	_path_busy = true
+	var col: Color = GameData.CHILL_COLOR if spec.has("chill") else (Color("fff36b") if spec.has("shock") else Color("ffb347"))
+	world.spawn_effect("ring", pos, col, r, 0.3)
+	for e in world.query_enemies(pos, r):
+		if not e.dead and e.position.distance_to(pos) <= r + e.radius:
+			deal_area(e, damage)
+			path_apply(spec, e, damage, trait_id)
+	_path_busy = was
+
+
+func _arcs(from, spec: Dictionary, trait_id: String) -> void:
+	var was := _path_busy
+	_path_busy = true
+	var left := int(spec["arc"])
+	for o in enemies_near(from.position, 180.0, false):
+		if left <= 0:
+			break
+		if o == from or o.dead:
+			continue
+		left -= 1
+		var fx = world.spawn_effect("arc", from.position, Color("fff36b"), 0.0, 0.2)
+		fx.target = o.position - from.position
+		var damage := dmg() * float(spec["mult"])
+		deal(o, damage)
+		path_apply(spec, o, damage, trait_id)
+	_path_busy = was
+
+
+func _path_kill(e) -> void:
+	if e.is_prop:
+		return
+	for d in _paths():
+		if d.has("kill") and _in_state(e, d["kill"]["need"]):
+			var k: Dictionary = d["kill"]
+			path_burst(e.position, float(k["r"]), dmg() * float(k["mult"]), k, d["id"])
+
+
+func _path_crit(_e) -> void:
+	pass
+
+
+func path_crit_bonus() -> float:
+	var sum := 0.0
+	for d in _paths():
+		sum += float(d.get("crit", 0.0))
+	return sum
+
+
+func path_bonus(e) -> float:
+	var sum := 0.0
+	for d in _paths():
+		if d.has("vs") and _in_state(e, d["vs"][0]):
+			sum += float(d["vs"][1])
+	return sum
+
+
+## The thickest crowd among the nearest enemies within r, or null.
+func path_crowd(r: float):
+	var near := enemies_near(player.position, r, false)
+	if near.is_empty():
+		return null
+	var best: Vector2 = near[0].position
+	var best_n := -1
+	for i in mini(12, near.size()):
+		var n: int = world.query_enemies(near[i].position, 100.0).size()
+		if n > best_n:
+			best_n = n
+			best = near[i].position
+	return best
+
+
+func _path_tick(delta: float) -> void:
+	for d in _paths():
+		if not d.has("pulse"):
+			continue
+		var p: Dictionary = d["pulse"]
+		var tid: String = d["id"]
+		var left: float = float(_timers.get(tid, p["every"])) - delta
+		if left <= 0.0:
+			var at = player.position if p["at"] == "self" else path_crowd(450.0)
+			var near: bool = at != null and world.nearest_enemy(at, float(p["r"]) * area(), false) != null
+			if near:
+				path_burst(at, float(p["r"]), dmg() * float(p["mult"]), p, tid)
+			left = float(p["every"]) if near else 0.25
+		_timers[tid] = left
 
 
 # --- Hooks for traits ---------------------------------------------------------------

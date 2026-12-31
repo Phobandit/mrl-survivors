@@ -31,6 +31,7 @@ var dash_shots := 0       # Foxfire Dash: shots left that hit harder after a dod
 var kindle_cd := 0.0      # Kindling: wait before the next spirit
 var kindle_spirits := 0   # spirits released this run (tests)
 var tail_bursts := 0      # Nine Tails: bursts released this run (tests)
+var high_noon := false    # High Noon (weapon paths): the next shot is a charged round
 
 
 ## Fire rate multiplier from traits: 1.0 = normal, 2.0 = twice as fast.
@@ -98,7 +99,8 @@ func fire() -> bool:
 
 func _volley(target) -> void:
 	var dir: Vector2 = (target.position - player.position).normalized()
-	if has("quickdraw") and shots % 6 == 0:
+	if (has("quickdraw") and shots % 6 == 0) or high_noon:
+		high_noon = false
 		var c = _bullet(dir, dmg() * 3.0)
 		c.pierce = 9999
 		c.radius *= 1.8
@@ -122,7 +124,7 @@ func _volley(target) -> void:
 
 
 func _bullet(dir: Vector2, damage: float):
-	var p = spawn_projectile(player.position + dir * 14.0, dir * SPEED, damage * volley_mult, int(stats["pierce"]) + (2 if has("piercing") else 0), 0.8, 4.0 * area() * (1.3 if has("magnum") else 1.0), COLOR, 5)
+	var p = spawn_projectile(player.position + dir * 14.0, dir * SPEED, damage * volley_mult, int(stats["pierce"]) + (2 if has("piercing") or has("p_deadeye") else 0), 0.8, 4.0 * area() * (1.3 if has("magnum") else 1.0), COLOR, 5)
 	p.knockback = 160.0 if has("magnum") else 40.0
 	if has("ricochet"):
 		p.bounces = 2
@@ -295,6 +297,8 @@ func crit_chance_bonus() -> float:
 
 func _on_crit(e, amount: float) -> void:
 	super(e, amount)  # Searing Rounds (ring unique)
+	if has("p_highnoon") and e.dead and not e.is_prop:
+		high_noon = true
 	if has("flashpoint") and not e.is_prop and not e.dead:
 		afflict(e, amount / 3.0, 3.0, "flashpoint")
 

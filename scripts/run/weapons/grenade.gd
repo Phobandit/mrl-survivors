@@ -18,6 +18,9 @@ const WEAKEN := 0.3
 var smokes: Array = []
 var stuck: Array = []          # Sticky Bombs: {"e", "t", "pos"}
 var sat_t := 8.0               # Saturation
+var ice_blasts := 0            # Flash Freeze (weapon paths)
+var pandemic_t := 8.0          # Pandemic
+var grounds: Array = []        # Permafrost and Toxic Cloud zones
 # Event traits
 var decoy_t := 10.0            # Decoy Beacon
 var decoys: Array = []         # {"pos", "t", "fx"}
@@ -170,6 +173,42 @@ func _blast(pos: Vector2, r: float, damage: float, full: bool) -> void:
 			_throw(to, null, pos, {"bomblet": true})
 	if has("smoke"):
 		_smoke(pos, r * 1.2)
+	if has("p_permafrost"):
+		_ground(pos, r, GameData.CHILL_COLOR, func(e): e.apply_chill(12.0))
+	if has("p_cloud"):
+		_ground(pos, r, NERVE_COLOR, func(e): afflict(e, dmg() * 0.15, 2.0, "p_cloud"))
+	if has("p_flashfreeze"):
+		ice_blasts += 1
+		if ice_blasts % 4 == 0:
+			world.spawn_effect("ring", pos, GameData.CHILL_COLOR, r * 1.2, 0.35)
+			for e in hit:
+				if not e.dead and not e.is_prop:
+					e.apply_chill(100.0)
+
+
+## A patch of ground that does `each` to the enemies standing on it, twice a second for 3s.
+func _ground(pos: Vector2, r: float, col: Color, each: Callable) -> void:
+	grounds = grounds.filter(func(z): return is_instance_valid(z))
+	if grounds.size() >= MAX_SMOKE:
+		return
+	var z = spawn_zone(pos, r, 0.0, 0.5, 3.0, col)
+	z.on_tick = func(zz):
+		for e in world.query_enemies(zz.position, zz.radius):
+			if not e.dead and not e.is_prop and e.position.distance_to(zz.position) <= zz.radius + e.radius:
+				each.call(e)
+	grounds.append(z)
+
+
+## Pandemic: every poisoned enemy nearby has its poison doubled and passes it on.
+func _pandemic() -> void:
+	var sick: Array = enemies_near(player.position, RANGE, false).filter(func(e): return e.dots.has("poison"))
+	for e in sick:
+		var dps := float(e.dots["poison"]["dps"]) * 2.0
+		e.apply_dot(dps, 4.0, "poison")
+		world.spawn_effect("ring", e.position, NERVE_COLOR, 40.0, 0.25)
+		for o in world.query_enemies(e.position, 60.0):
+			if o != e and not o.dead and not o.is_prop and not o.dots.has("poison"):
+				o.apply_dot(dps * 0.5, 4.0, "poison")
 
 
 ## Every debuff a grenade applies.
@@ -257,6 +296,11 @@ func _tick(delta: float) -> void:
 		if dc["t"] <= 0.0:
 			decoys.remove_at(i)
 			_blast(dc["pos"], _radius() * 1.6, dmg() * 3.0, true)
+	if has("p_pandemic"):
+		pandemic_t -= delta
+		if pandemic_t <= 0.0:
+			pandemic_t = 8.0
+			_pandemic()
 	if has("saturation"):
 		sat_t -= delta
 		if sat_t <= 0.0:

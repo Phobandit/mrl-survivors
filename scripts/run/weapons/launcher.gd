@@ -170,7 +170,7 @@ func _explode(pos: Vector2, r: float, damage: float, heavy: bool, full: bool) ->
 			var sh = spawn_projectile(pos + d * 6.0, d * 560.0, dmg() * 0.35, 2, 0.32, 3.0 * area(), Color("d8d0b0"), 1)
 			sh.knockback = 70.0
 			sh.tags["shrapnel"] = true
-	if has("ev_aftershock") and aftershocks.size() < 30:
+	if (has("ev_aftershock") or has("p_aftershock")) and aftershocks.size() < 30:
 		aftershocks.append({"pos": pos, "r": r * 1.6, "dmg": damage * 0.5, "t": 0.5})
 	if has("shock"):  # Cinder Shells: embers ignite more enemies
 		var arcs := 0
@@ -213,6 +213,9 @@ func _zone(pos: Vector2, r: float, damage: float, duration: float, col: Color, k
 	zones = zones.filter(func(z): return is_instance_valid(z))
 	if zones.size() >= MAX_ZONES:
 		return
+	if has("p_napalm"):
+		r *= 1.3
+		duration *= 2.0
 	var z = spawn_zone(pos, r, damage, 0.5, duration, col)
 	z.on_tick = func(zz):
 		for e in world.query_enemies(zz.position, zz.radius):

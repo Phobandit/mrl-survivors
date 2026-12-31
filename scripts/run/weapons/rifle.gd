@@ -56,7 +56,7 @@ func fire() -> bool:
 	else:
 		queue_left = count() + (3 if has("auto") else 0)
 		round_t = 0.0
-	if has("grenade") and bursts % 4 == 0:
+	if (has("grenade") or has("p_frostnade")) and bursts % 4 == 0:
 		var g = spawn_projectile(player.position, burst_dir * 520.0, 0.0, 1, minf(1.0, player.position.distance_to(target.position) / 520.0), 6.0, GRENADE_COLOR, 6)
 		g.collides = false
 		g.tags["grenade"] = true
@@ -212,6 +212,10 @@ func on_projectile_expire(p) -> void:
 		Sfx.play("explode_small")
 		world.spawn_effect("ring", p.position, GRENADE_COLOR, r, 0.3)
 		aoe(p.position, r, dmg() * 2.0, 220.0)
+		if has("p_frostnade"):
+			for e in world.query_enemies(p.position, r):
+				if not e.dead and not e.is_prop and e.position.distance_to(p.position) <= r + e.radius:
+					e.apply_chill(70.0)
 
 
 func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
