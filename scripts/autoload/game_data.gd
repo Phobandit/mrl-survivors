@@ -464,7 +464,8 @@ var HEROES := {
 		"name": "Vixen Voss", "title": "Foxfire Gunslinger", "rarity": 2, "color": Color("b98cf0"),
 		"hp": 100, "speed": 245.0, "weapon": "pistol", "perk": {"speed_pct": 0.15, "attack_speed": 0.14},
 		"sprite": "res://assets/heroes/vixen_voss.png",
-		"sprite_c": "res://assets/heroes/vixen_voss_c.png", "sprite_c_height": 92.0,  # Test Lab only: the pixel-art body (player.gd _lab_sprite); "sprite_c_height" = on-screen px
+		"sprite_c": "res://assets/heroes/vixen_voss_c_idle.png", "sprite_c_height": 130.0,  # Test Lab only: the pixel-art body (player.gd _lab_sprite); "sprite_c_height" = on-screen px
+		"sprite_c_frames": 4, "sprite_c_fps": 4.0, "sprite_c_center": 55.5,  # an idle strip; "center" = where her feet are across one frame
 	},
 }
 

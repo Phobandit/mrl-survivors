@@ -912,6 +912,7 @@ def paint_face(ob):
     coords = nt.nodes.new("ShaderNodeUVMap"); coords.uv_map = "face"
     tex = nt.nodes.new("ShaderNodeTexImage"); tex.extension = "CLIP"
     tex.image = bpy.data.images.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), "vixen_face.png"))
+    tex.image.pack()                      # the saved .blend keeps her face wherever it is moved
     over = nt.nodes.new("ShaderNodeMix"); over.data_type = "RGBA"
     nt.links.new(coords.outputs["UV"], tex.inputs["Vector"])
     nt.links.new(tex.outputs["Alpha"], over.inputs["Factor"])
