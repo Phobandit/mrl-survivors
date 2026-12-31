@@ -58,6 +58,7 @@ func _run() -> void:
 	await _packages()
 	await _debug()
 	await _payday()
+	await _chests()
 	print("LAB TEST RESULT: ", "PASS" if failures.is_empty() else "FAIL (%d)" % failures.size())
 	for f in failures:
 		print("  - ", f)
@@ -172,6 +173,7 @@ func _levelups() -> void:
 func _rewards() -> void:
 	Meta.stock = {"reroll": 5, "banish": 5, "echo": 2}
 	var w = await _start("test", "vixen", 31)
+	w.tier_chests = false  # this part checks the fixed rewards the other modes still use
 	_quiet(w)
 	w.time = 120.0
 	_check(w.player.weapons.size() == 1, "a Test Lab run starts with the hero's weapon only")
@@ -455,3 +457,60 @@ func _payday() -> void:
 	var foe2 = w2.spawn_enemy(w2.stage["enemies"][0], w2.player.position + Vector2(0, 600), false)
 	sg2._on_kill(foe2, 1.0)
 	_check(w2.player.payday_coins >= 1, "Payday also works in MRL-Survivors mode (merged 9 Dec 2026)")
+
+
+## Tiered chests (Test Lab): category cards, random and chosen payouts, the Garrison's pity.
+func _chests() -> void:
+	var w = await _start("test", "vixen", 12)
+	var C = w.Chests
+	_check(w.tier_chests, "Test Lab deals tiered chests")
+	for source in C.SOURCES:
+		var want: int = C.TIERS[C.SOURCES[source]["tier"]]["cards"]
+		for i in 40:
+			var rows: Array = C.roll(w, source)
+			if rows.size() != want:
+				_check(false, "%s chest deals %d cards (got %d)" % [source, want, rows.size()])
+				break
+	# Pity: a Garrison with no trait card guarantees one at the next
+	var misses := 0
+	var last_missed := false
+	var broke := false
+	for i in 400:
+		var has_trait: bool = C.roll(w, "garrison").any(func(r): return r["cat"] == "trait")
+		if not has_trait:
+			broke = broke or last_missed
+			misses += 1
+		last_missed = not has_trait
+	_check(misses > 0 and not broke, "no two Garrison chests in a row lack a weapon trait (%d misses)" % misses)
+
+	# Every card, chosen and random, pays out and hands the game back
+	for source in C.SOURCES:
+		for i in 12:
+			w.spawn_pickup("trait_chest" if source == "vault" else {"elite": "chest", "outpost": "cache", "event": "event_chest",
+				"garrison": "trait_chest", "stronghold": "camp_chest"}[source], w.player.position, 1, "vault" if source == "vault" else "")
+			await _frames(3)
+			_check(w.chest_open and w.hud.mode == "chest" and get_tree().paused, "%s: the chest window opens" % source)
+			w.pick_chest(randi() % w.chest_view["rows"].size())
+			for step in 12:
+				await _frames(2)
+				if w.chest_open:
+					w.pick_chest(0)
+				elif w.reward_open:
+					w.hud.option_actions[0].call()
+				elif w.weapon_reward_open:
+					w.hud._close_modal()  # (as the card buttons do)
+					w.choose_upgrade(w.offer[0])
+				elif w.pending_levelups > 0:
+					var o: Dictionary = w.offer[0]
+					w.hud._close_modal()
+					if o["kind"] == "trait":
+						w.choose_upgrade({"kind": "add_trait", "id": o["id"], "trait": GameData.tier_choices(o["id"], int(o["tier"]))[0]["id"]})
+					else:
+						w.choose_upgrade(o)
+				else:
+					break
+			await _frames(2)
+			if w._modal_open() or get_tree().paused or w.hud.mode != "":
+				_check(false, "%s: the chest resolves and play resumes (mode %s)" % [source, w.hud.mode])
+				return
+	_check(w.weapon_reward_queue.is_empty() and w.chest_queue.is_empty(), "nothing is left waiting after the chests")
