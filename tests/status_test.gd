@@ -199,6 +199,9 @@ func _chill_and_freeze() -> void:
 	_check(lt.frozen_t > 0.0 and lt.freeze_count == 1, "a lethal Chill hit freezes the enemy before it dies")
 	var d = _enemy(w)
 	d.apply_chill(80.0)
+	if GameData.paths_on:  # weapon paths: the meter waits before it drains
+		d.status_tick(GameData.PATH_CHILL_HOLD)
+		_check(d.chill == 80.0, "weapon paths: no drain right after a Chill hit")
 	d.status_tick(2.0)
 	_check(d.chill == 40.0, "the meter drains 20 per second")
 

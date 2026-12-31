@@ -49,7 +49,13 @@ func fire() -> bool:
 		return false
 	aim = (t.position - player.position).normalized()
 	swings += 1
-	if has("earthsplitter") and swings % 4 == 0:
+	if has("p_guillotine") and swings % 5 == 0:
+		_guillotine()
+	elif has("p_eruption") and swings % 4 == 0:
+		swing_anim = SWING_TIME
+		Sfx.play("quake")
+		path_burst(player.position, float(stats["radius"]) * 2.0, dmg() * 1.5, {"dot": [0.8, 3.0]}, "p_eruption")
+	elif has("earthsplitter") and swings % 4 == 0:
 		_slam()
 	elif has("chop") and swings % 3 == 0:
 		_swing(aim.angle(), dmg() * 2.5, CHOP_ARC, _reach() * 2.0)
@@ -62,10 +68,29 @@ func fire() -> bool:
 				momentum = 0
 	if has("backswing"):
 		pending.append([0.25, aim.angle()])
-	if has("wave"):
-		var p = spawn_projectile(player.position + aim * 20.0, aim * 520.0, dmg() * 0.6, 9999, 0.7, 26.0 * area(), EDGE, 4)
+	if has("wave") or has("p_flamewave"):
+		var p = spawn_projectile(player.position + aim * 20.0, aim * 520.0, dmg() * 0.6, 9999, 0.7, 26.0 * area(), Color("ff7a2e") if has("p_flamewave") else EDGE, 4)
 		p.knockback = 140.0
+		if has("p_flamewave"):
+			p.tags["flame"] = true
 	return true
+
+
+func on_projectile_hit(p, e) -> void:
+	if p.tags.has("flame") and not e.dead and not e.is_prop:
+		afflict(e, p.damage * 0.8 / 3.0, 3.0, "p_flamewave")
+
+
+## Guillotine (weapon paths): a narrow, very heavy strike that executes the badly hurt.
+func _guillotine() -> void:
+	var r := _reach() * 1.6
+	_swing(aim.angle(), dmg() * 5.0, CHOP_ARC, r)
+	for e in world.query_enemies(player.position, r):
+		var diff: Vector2 = e.position - player.position
+		if e.dead or e.is_boss or e.is_prop or diff.length() > r + e.radius or e.hp >= e.max_hp * 0.3:
+			continue
+		if absf(wrapf(diff.angle() - aim.angle(), -PI, PI)) <= CHOP_ARC / 2.0 + 0.15:
+			e.take_damage(e.hp + 1.0, Vector2.ZERO, false)
 
 
 ## One swing: hits everything within reach inside the arc. Returns how many enemies it hit.

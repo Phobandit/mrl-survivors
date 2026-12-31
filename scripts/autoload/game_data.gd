@@ -248,6 +248,7 @@ const CHILL_NEED_MIN := 0.25        # ...weaker ones need proportionally less, d
 const CHILL_HIT_K := 4.0            # a hit adds its Chill x (1 + this x hit damage / enemy max HP)...
 const CHILL_HIT_MAX := 3.0          # ...up to this many times the flat amount
 const LETHAL_HIT_FREEZES := true    # a Chill hit that would kill freezes the enemy just before it dies
+const PATH_CHILL_HOLD := 2.0      # weapon paths prototype: no drain this long after a Chill hit
 const CHILL_DRAIN := 20.0           # meter lost per second
 const CHILL_SLOW_MAX := 0.5         # the meter slows by its own value, up to this
 # Trigger vocabulary (status effects plan, step 4): the events a weapon trait can react to. A weapon
@@ -1433,7 +1434,7 @@ var GAME_MODES := {
 		"pack_spawns": true, "rizzi_payday": true},  # merged from the Test Lab on 9 Dec 2026
 	"test": {"name": "Test Lab", "title": "TEST LAB", "color": Color("5fe08a"),
 		"desc": "Testing: events are planned at the start of a run (3-4 sites on the map, each waking in a time window), and enemies arrive in packs.",
-		"camps": true, "minimap": true, "pack_spawns": true, "rizzi_payday": true, "ui_c": true},
+		"camps": true, "minimap": true, "pack_spawns": true, "rizzi_payday": true, "ui_c": true, "weapon_paths": true},
 }
 
 # --- Enemy camps (GAME_MODES "camps": both modes) --------------------------------------------
@@ -1665,9 +1666,17 @@ func is_projectile(weapon_id: String) -> bool:
 	return bool(WEAPONS.get(weapon_id, {}).get("projectile", false))
 
 
+## Weapon paths prototype (GAME_MODES "weapon_paths", Test Lab): set by World for the length of a run.
+const PathTraits = preload("res://scripts/run/weapons/path_traits.gd")
+var paths_on := false
+var paths_owner := 0  # the run that set it: an older run is freed after the next one starts
+
+
 ## The three trait options of a weapon's trait tier (0 = the first).
 func tier_choices(weapon_id: String, tier: int) -> Array:
-	return WEAPONS[weapon_id]["traits"][tier]
+	if not paths_on or not PathTraits.TIERS.has(weapon_id):
+		return WEAPONS[weapon_id]["traits"][tier]
+	return PathTraits.TIERS[weapon_id][tier].map(func(t): return find_trait(weapon_id, t) if t is String else t)
 
 
 func trait_tiers(weapon_id: String) -> int:
@@ -1678,6 +1687,10 @@ func find_trait(weapon_id: String, trait_id: String) -> Dictionary:
 	for tier in WEAPONS[weapon_id]["traits"]:
 		for t in tier:
 			if t["id"] == trait_id:
+				return t
+	for tier in PathTraits.TIERS.get(weapon_id, []):
+		for t in tier:
+			if t is Dictionary and t["id"] == trait_id:
 				return t
 	return {}
 

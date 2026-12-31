@@ -1,0 +1,170 @@
+extends RefCounted
+## Weapon paths prototype (Test Lab, GAME_MODES "weapon_paths"): feedback/weapon_traits_plan.md.
+## Each tier is [path 1, path 2, path 3]. A String is a trait kept from GameData.WEAPONS; a
+## Dictionary is a new one. Numbers are first guesses.
+##
+## Keys a new trait can use (Weapon.path_* reads them; anything else is coded in the weapon script):
+##   hit    status spec put on every direct hit (with "dot_chance" for its damage over time)
+##   vs     [state, bonus]: the weapon deals more to enemies in that state
+##   crit   extra critical chance
+##   deepen "burn" / "poison" / "bleed": each hit makes that effect stronger, to a cap
+##   spread "burn" / "poison" / "bleed": an enemy that dies with it spreads it
+##   nth    every nth hit on one enemy (in state "need"): a burst ("r") or arcs ("arc")
+##   kill   when an enemy in state "need" dies: a burst around it
+##   pulse  every "every" seconds, a blast at "at" = "self" or "crowd"
+## Status spec: dot [share of the hit over the time, seconds], shock (chance), stun [chance,
+## seconds], chill [flat, share-of-HP strength], weaken [amount, seconds], vuln [amount, seconds].
+
+const HEADS := {
+	"pistol": ["Foxfire", "Gunslinger", "Bullet storm"],
+	"shotgun": ["Point-blank", "Shred", "Stagger"],
+	"smg": ["Venom", "Bullet hose", "Shock turrets"],
+	"rifle": ["Arc", "Frost rounds", "Sniper"],
+	"launcher": ["Burning ground", "Concussion", "Cluster"],
+	"grenade": ["Frost", "Toxic", "Saboteur"],
+	"riot_shield": ["Block wall", "Bash", "Frost guard"],
+	"greataxe": ["Rend", "Burning edge", "Executioner"],
+	"rapier": ["Storm", "Envenomed", "Duelist"],
+}
+
+## Event traits these traits replace, so a run never holds both.
+const REPLACED_EVENTS := {"shotgun": ["ev_close"], "launcher": ["ev_aftershock"]}
+
+const TIERS := {
+	"pistol": [
+		["hot",
+			{"id": "p_deadeye", "name": "Deadeye", "crit": 0.15, "desc": "+15% critical hit chance and +2 pierce."},
+			"triple"],
+		[{"id": "p_stoke", "name": "Stoke", "deepen": "burn", "desc": "Each hit on a burning enemy makes its burn stronger, up to a cap."},
+			"magnum", "ricochet"],
+		[{"id": "p_flareup", "name": "Flare-Up", "dot_kind": "burn", "nth": {"n": 5, "need": "burn", "r": 70.0, "mult": 1.5, "dot": [0.6, 2.0]}, "desc": "Every 5th hit on a burning enemy flares up: 150% damage around it, setting what it catches ablaze."},
+			"quickdraw", "akimbo"],
+		["flashpoint", "bounty", "adrenaline"],
+		["foxfire",
+			{"id": "p_highnoon", "name": "High Noon", "desc": "A critical kill makes your next shot a charged round: 3x damage, pierces everything."},
+			"fan"],
+	],
+	"shotgun": [
+		["sawed",
+			{"id": "p_flechette", "name": "Flechettes", "dot_kind": "bleed", "dot_chance": 0.25, "hit": {"dot": [0.6, 3.0]}, "desc": "Pellets pierce 2 more enemies, fly 50% farther and have a 25% chance to cause Bleed."},
+			"stagger"],
+		[{"id": "p_close", "name": "Close Quarters", "desc": "Up to +100% damage the closer the target is. Kills within 120 range heal 1 HP."},
+			"choke",
+			{"id": "p_punisher", "name": "Punisher", "vs": ["stunned", 0.3], "desc": "Stunned enemies take 30% more damage from the shotgun."}],
+		["double",
+			{"id": "p_deepcuts", "name": "Deep Cuts", "deepen": "bleed", "desc": "Each pellet on a bleeding enemy deepens the bleed, up to a cap."},
+			{"id": "p_concussive", "name": "Concussive Shells", "hit": {"splash_stun": [30.0, 0.5]}, "desc": "Huge knockback, and an enemy you hit slams into its neighbours, stunning them."}],
+		[{"id": "p_biggame", "name": "Big Game Shells", "priority": true, "desc": "Blasts aim at elites and bosses first and pellets deal +50% damage to them."},
+			"ricochet",
+			{"id": "p_frag", "name": "Frag Shells", "desc": "The first pellet of each blast to hit explodes for 150% damage around the target, stunning what it catches."}],
+		["breach",
+			{"id": "p_razor", "name": "Razor Storm", "dot_kind": "bleed", "desc": "Every 4th blast also fires a ring of 16 pellets all around you that cause Bleed."},
+			{"id": "p_deadstop", "name": "Dead Stop", "kill": {"need": "stunned", "r": 80.0, "mult": 1.0, "stun": [1.0, 0.8]}, "desc": "A stunned enemy that dies bursts, damaging and stunning those around it."}],
+	],
+	"smg": [
+		[{"id": "p_venom", "name": "Venom Rounds", "dot_kind": "poison", "dot_chance": 0.25, "hit": {"dot": [1.0, 4.0]}, "desc": "Rounds have a 25% chance to Poison."},
+			"mag",
+			{"id": "p_sentry", "name": "Arc Turret", "desc": "Every 10s, drop a turret for 6s. Its rounds have a 30% chance to electrify (Shocked)."}],
+		[{"id": "p_toxin", "name": "Toxin Buildup", "deepen": "poison", "desc": "Each hit on a poisoned enemy makes the poison stronger, up to a cap."},
+			"light",
+			{"id": "p_tracer", "name": "Tracer Rounds", "priority": true, "hit": {"shock": 0.15}, "desc": "Bursts lock onto elites and bosses first. Hits have a 15% chance to electrify."}],
+		[{"id": "p_outbreak", "name": "Outbreak", "spread": "poison", "desc": "Poisoned enemies that die spread the poison to everything around them."},
+			"hot",
+			{"id": "p_twinsentry", "name": "Twin Turrets", "desc": "Turrets are dropped two at a time and last 2s longer."}],
+		[{"id": "p_necrosis", "name": "Necrosis", "vs": ["poison", 0.25], "desc": "Poisoned enemies take 25% more damage from the SMG."},
+			"hose",
+			{"id": "p_overload", "name": "Overload", "vs": ["shocked", 0.3], "desc": "Shocked enemies take 30% more damage from the SMG."}],
+		[{"id": "p_viper", "name": "Viper's Kiss", "dot_kind": "poison", "nth": {"n": 6, "need": "poison", "r": 60.0, "mult": 2.5, "dot": [0.8, 3.0]}, "desc": "Every 6th hit on a poisoned enemy bursts the venom: 250% damage around it, poisoning."},
+			"storm",
+			{"id": "p_tesla", "name": "Tesla Turret", "desc": "Turrets zap everything near them once a second, leaving it Shocked."}],
+	],
+	"rifle": [
+		["suppress",
+			{"id": "p_cryorounds", "name": "Cryo Rounds", "hit": {"chill": [4.0, 0.8]}, "desc": "Hits add Chill, more for a hit that takes a bigger share of the enemy's HP."},
+			"headhunter"],
+		[{"id": "p_conductor", "name": "Conductor", "vs": ["shocked", 0.3], "desc": "Shocked enemies take 30% more damage from the rifle."},
+			{"id": "p_brittle", "name": "Brittle Shot", "vs": ["chilled", 0.25], "desc": "Chilled and frozen enemies take 25% more damage from the rifle."},
+			"marksman"],
+		[{"id": "p_chainarc", "name": "Chain Lightning", "nth": {"n": 3, "arc": 3, "mult": 0.4, "shock": 1.0}, "desc": "Every 3rd hit on an enemy arcs lightning to 3 others for 40% damage, leaving them Shocked."},
+			{"id": "p_shatter", "name": "Shatter Shards", "kill": {"need": "chilled", "r": 75.0, "mult": 0.8, "chill": [25.0, 0.0]}, "desc": "A chilled enemy that dies bursts into ice shards that Chill."},
+			"incendiary"],
+		[{"id": "p_livewire", "name": "Live Wire", "kill": {"need": "shocked", "r": 130.0, "mult": 0.5, "shock": 1.0}, "desc": "A Shocked enemy that dies discharges: damage and Shocked to everything near it."},
+			{"id": "p_frostnade", "name": "Frost Grenade", "desc": "Every 4th burst also fires a grenade that explodes for 200% damage and Chills hard."},
+			"ap"],
+		["coldfront",
+			{"id": "p_blizzard", "name": "Blizzard", "pulse": {"every": 7.0, "at": "crowd", "r": 120.0, "mult": 1.5, "chill": [60.0, 0.5]}, "desc": "Every 7s, a blizzard hits the thickest crowd, heavily Chilling it."},
+			"overwatch"],
+	],
+	"launcher": [
+		["incendiary", "concussion", "cluster"],
+		[{"id": "p_napalm", "name": "Napalm", "desc": "Burning ground and gas clouds are 30% wider and last twice as long."},
+			"gravity", "skip"],
+		["gas",
+			{"id": "p_rattled", "name": "Rattled", "vs": ["stunned", 0.3], "desc": "Stunned enemies take 30% more damage from the launcher."},
+			"shrapnel"],
+		["cryo",
+			{"id": "p_aftershock", "name": "Aftershock", "desc": "0.5s after each blast, a shockwave 1.6x as wide hits for 50% damage and stuns for 0.6s."},
+			"loader"],
+		[{"id": "p_firebomb", "name": "Firebomb", "dot_kind": "burn", "pulse": {"every": 8.0, "at": "crowd", "r": 150.0, "mult": 1.5, "dot": [1.0, 4.0]}, "desc": "Every 8s, a firebomb engulfs the thickest crowd, setting it ablaze."},
+			"orbital", "barrage"],
+	],
+	"grenade": [
+		[{"id": "p_frost", "name": "Frost Grenades", "hit": {"chill": [20.0, 1.0]}, "desc": "Blasts add Chill, more for a hit that takes a bigger share of the enemy's HP."},
+			"flashbang", "disruptor"],
+		[{"id": "p_permafrost", "name": "Permafrost", "desc": "Blasts leave icy ground for 3s that keeps Chilling enemies on it."},
+			"cryo", "smoke"],
+		[{"id": "p_icebreaker", "name": "Icebreaker", "vs": ["frozen", 0.5], "desc": "Frozen enemies take 50% more damage from grenades."},
+			{"id": "p_cloud", "name": "Toxic Cloud", "dot_kind": "poison", "desc": "Blasts leave a poison cloud for 3s."},
+			"mines"],
+		[{"id": "p_flashfreeze", "name": "Flash Freeze", "desc": "Every 4th blast is a flash freeze: it adds a full meter of Chill."},
+			"nerve", "sticky"],
+		[{"id": "p_absolute", "name": "Absolute Zero", "pulse": {"every": 10.0, "at": "crowd", "r": 170.0, "mult": 2.0, "chill": [100.0, 0.0]}, "desc": "Every 10s, a huge frost blast freezes the thickest crowd."},
+			{"id": "p_pandemic", "name": "Pandemic", "desc": "Every 8s, every poisoned enemy nearby has its poison doubled and passes it to its neighbours."},
+			"carpet"],
+	],
+	"riot_shield": [
+		["tower", "charge",
+			{"id": "p_coldbash", "name": "Cold Iron", "hit": {"chill": [15.0, 0.8]}, "desc": "Shield hits add Chill."}],
+		["reinforced", "coldsnap",
+			{"id": "p_rime", "name": "Rime Aura", "pulse": {"every": 0.5, "at": "self", "r": 70.0, "mult": 0.15, "chill": [12.0, 0.0]}, "desc": "Enemies close to you are steadily Chilled."}],
+		["deflect", "shockwave",
+			{"id": "p_hardfrost", "name": "Hard Frost", "vs": ["chilled", 0.3], "desc": "Chilled and frozen enemies take 30% more damage from the shield."}],
+		["wall", "static",
+			{"id": "p_frostblock", "name": "Frost Block", "desc": "Each blocked shot releases a burst of frost around you."}],
+		["aegis", "quake",
+			{"id": "p_glacier", "name": "Glacier", "pulse": {"every": 9.0, "at": "self", "r": 140.0, "mult": 1.0, "chill": [100.0, 0.0]}, "desc": "Every 9s, a frost nova freezes everything around you."}],
+	],
+	"greataxe": [
+		["rend",
+			{"id": "p_ember", "name": "Ember Edge", "dot_kind": "burn", "dot_chance": 0.5, "hit": {"dot": [0.6, 3.0]}, "desc": "Hits have a 50% chance to set enemies ablaze."},
+			"headsman"],
+		["sunder",
+			{"id": "p_wildfire", "name": "Wildfire", "spread": "burn", "desc": "Burning enemies that die spread the flames to everything around them."},
+			"heavy"],
+		["bloodthirst",
+			{"id": "p_flamewave", "name": "Flame Wave", "dot_kind": "burn", "desc": "Each swing also sends a crescent of fire flying forward for 60% damage."},
+			"chop"],
+		[{"id": "p_deepwound", "name": "Deep Wounds", "deepen": "bleed", "desc": "Each hit on a bleeding enemy deepens the bleed, up to a cap."},
+			{"id": "p_fuel", "name": "Fuel the Fire", "vs": ["burn", 0.3], "desc": "Burning enemies take 30% more damage from the axe."},
+			"frenzy"],
+		["harvest",
+			{"id": "p_eruption", "name": "Eruption", "dot_kind": "burn", "desc": "Every 4th swing erupts in a ring of fire with double the reach."},
+			{"id": "p_guillotine", "name": "Guillotine", "desc": "Every 5th swing is a narrow strike for 500% damage that executes non-boss enemies under 30% HP."}],
+	],
+	"rapier": [
+		[{"id": "p_spark", "name": "Spark Tip", "hit": {"shock": 0.3}, "desc": "Thrusts have a 30% chance to electrify (Shocked)."},
+			{"id": "p_venomtip", "name": "Venom Tip", "dot_kind": "poison", "dot_chance": 0.4, "hit": {"dot": [1.0, 4.0]}, "desc": "Thrusts have a 40% chance to Poison."},
+			"opening"],
+		[{"id": "p_ampere", "name": "Amperage", "vs": ["shocked", 0.25], "desc": "Shocked enemies take 25% more damage from the rapier."},
+			{"id": "p_envenom", "name": "Envenom", "deepen": "poison", "desc": "Each hit on a poisoned enemy makes the poison stronger, up to a cap."},
+			"weakpoint"],
+		[{"id": "p_bolt", "name": "Lightning Gale", "desc": "Each thrust also sends a lightning blade flying on from its tip that leaves enemies Shocked."},
+			"flurry", "riposte"],
+		[{"id": "p_arcjump", "name": "Arc Jump", "nth": {"n": 3, "need": "shocked", "arc": 2, "mult": 0.7, "shock": 1.0}, "desc": "Every 3rd hit on a Shocked enemy arcs to 2 others, electrifying them."},
+			{"id": "p_contagion", "name": "Blight", "spread": "poison", "desc": "Poisoned enemies that die spread the poison to everything around them."},
+			"pin"],
+		[{"id": "p_thunder", "name": "Thunder Dance", "pulse": {"every": 6.0, "at": "self", "r": 160.0, "mult": 2.0, "shock": 1.0}, "desc": "Every 6s, lightning strikes everything around you, leaving it Shocked."},
+			{"id": "p_neurotox", "name": "Neurotoxin", "dot_kind": "poison", "nth": {"n": 5, "need": "poison", "r": 60.0, "mult": 3.0, "dot": [1.0, 4.0]}, "desc": "Every 5th hit on a poisoned enemy bursts for 300% damage around it, poisoning."},
+			"vital"],
+	],
+}

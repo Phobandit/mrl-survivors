@@ -23,7 +23,7 @@ var breach_t := 6.0
 
 ## Targeting range (Sawed-Off is shorter).
 func _range() -> float:
-	return RANGE * (0.75 if has("sawed") else 1.0)
+	return RANGE * (0.75 if has("sawed") else 1.0)  # (p_flechette only lengthens flight)
 
 
 func dmg() -> float:
@@ -78,16 +78,16 @@ func _blast(dir: Vector2) -> void:
 		for i in n:
 			var off := (float(i) / maxf(1.0, n - 1) - 0.5) * spread + randf_range(-0.05, 0.05)
 			_pellet(dir.rotated(off), dmg(), randf_range(0.85, 1.15))
-	if has("ring") and blasts % 4 == 0:
+	if (has("ring") or has("p_razor")) and blasts % 4 == 0:
 		for i in 16:
 			var rp = _pellet(Vector2.from_angle(TAU * i / 16.0), dmg(), 1.0)
 			rp.tags["fire_ring"] = true  # Inferno Blast: these pellets may set enemies ablaze
 
 
 func _pellet(dir: Vector2, damage: float, speed_k: float):
-	var far := (1.5 if has("flechette") else 1.0) * (0.75 if has("sawed") else 1.0)
-	var p = spawn_projectile(player.position + dir * 14.0, dir * SPEED * speed_k, damage, int(stats["pierce"]) + (2 if has("flechette") else 0), LIFE * far, 3.0 * area(), COLOR, 5)
-	p.knockback = 600.0 if has("concussive") else (330.0 if has("sawed") else 220.0)
+	var far := (1.5 if has("flechette") or has("p_flechette") else 1.0) * (0.75 if has("sawed") else 1.0)
+	var p = spawn_projectile(player.position + dir * 14.0, dir * SPEED * speed_k, damage, int(stats["pierce"]) + (2 if has("flechette") or has("p_flechette") else 0), LIFE * far, 3.0 * area(), COLOR, 5)
+	p.knockback = 600.0 if has("concussive") or has("p_concussive") else (330.0 if has("sawed") else 220.0)
 	p.tags["blast"] = blasts
 	if has("ricochet"):
 		p.bounces = 2
@@ -109,10 +109,12 @@ func _four_winds() -> void:
 
 
 func on_projectile_hit(p, e) -> void:
-	if p.tags.has("fire_ring") and not e.is_prop and dot_roll("ring"):
+	if p.tags.has("fire_ring") and not e.is_prop and has("p_razor"):
+		afflict(e, p.damage * 0.6 / 3.0, 3.0, "p_razor")
+	elif p.tags.has("fire_ring") and not e.is_prop and dot_roll("ring"):
 		afflict(e, p.damage * 0.6 / 2.0, 2.0, "ring")
 	# Frag Shells: the first pellet of a blast to hit explodes around its target
-	if has("frag_shell") and p.tags.has("blast") and int(p.tags["blast"]) != fragged_blast:
+	if (has("frag_shell") or has("p_frag")) and p.tags.has("blast") and int(p.tags["blast"]) != fragged_blast:
 		fragged_blast = int(p.tags["blast"])
 		var r := 70.0 * area()
 		Sfx.play("explode_small", -3.0, 1.2)
@@ -121,6 +123,8 @@ func on_projectile_hit(p, e) -> void:
 			var diff: Vector2 = o.position - e.position
 			if not o.dead and diff.length() <= r + o.radius:
 				deal_area(o, dmg() * 1.5, diff.normalized() * 160.0)
+				if has("p_frag") and not o.dead:
+					o.apply_stun(0.5)
 	# Stagger: 3 pellets of one blast on the same enemy stun it
 	if has("stagger") and p.tags.has("blast") and not e.dead and not e.is_prop:
 		var mark: Array = e.get_meta("sg_stagger", [-1, 0])
@@ -201,16 +205,16 @@ func _on_kill(e, _amount) -> void:
 			player.payday_t = GameData.PAYDAY_TIME
 			world.spawn_effect("text", player.position + Vector2(0, -50), Color("ffd36b"), 0.0, 1.0, "PAYDAY!", 20)
 			world.spawn_effect("ring", player.position, Color("ffd36b"), 90.0, 0.3)
-	if has("ev_close") and not e.is_prop and e.position.distance_to(player.position) <= POINT_BLANK:
+	if (has("ev_close") or has("p_close")) and not e.is_prop and e.position.distance_to(player.position) <= POINT_BLANK:
 		player.heal(1.0)
 
 
 func deal(e, amount: float, kb: Vector2 = Vector2.ZERO) -> void:
 	var dist: float = e.position.distance_to(player.position)
 	var big: bool = has("big_game") and is_big(e)
-	if big:
+	if big or (has("p_biggame") and is_big(e)):
 		amount *= 1.5
-	if has("ev_close"):  # Close Quarters: up to double damage at point blank
+	if has("ev_close") or has("p_close"):  # Close Quarters: up to double damage at point blank
 		amount *= 1.0 + clampf(1.0 - dist / RANGE, 0.0, 1.0)
 	e.take_damage(amount, kb)
 	if big:

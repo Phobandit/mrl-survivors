@@ -230,6 +230,8 @@ func _block() -> void:
 		if has("ev_battery"):
 			battery = minf(BATTERY_MAX, battery + 2.0)
 		_retaliate()
+		if has("p_frostblock"):
+			path_burst(player.position, 80.0, dmg() * 0.3, {"chill": [30.0, 0.0]}, "p_frostblock")
 		if has("deflect"):
 			var back: Vector2 = -b.velocity.normalized() if b.velocity != Vector2.ZERO else diff.normalized()
 			var p = spawn_projectile(b.position, back * 600.0, dmg(), 2, 1.2, b.radius, RIM, 0)
