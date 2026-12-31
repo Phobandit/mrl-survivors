@@ -431,3 +431,24 @@ Notes written in-game with F5 (scripts/dev/feedback_notes.gd), newest session la
 - [05:15:54] Weapon traits is a top priority.
   Screen: PC - disclaimer - language en
   Screenshot: shots/2026-12-07_051554.png
+
+## Session 2026-12-30 10:20:11
+
+- [10:05:31] the slime girls are facing the wrong direction to their movement.
+  Screen: Run - Test Lab, Moonlit Meadow, 00:28, level 4 - language en
+  Screenshot: shots/2026-12-30_100531.png
+- [10:07:48] i don't understand what's on top of the goblin chieftan's sprite. it looks like a small metal helmet or something.
+  Screen: Run - Test Lab, Moonlit Meadow, 01:49, level 8 - event Light the Beacon: Two Beacons (idle) - language en
+  Screenshot: shots/2026-12-30_100748.png
+- [10:14:00] the offset for the miniboss at this camp when they are flipped is way off. also they are facing the wrong direction for their movement direction.
+  Screen: Run - Test Lab, Moonlit Meadow, 05:54, level 19 - event Bounty Hunt: Retinue (idle) - at a Garrison (alert) - language en
+  Screenshot: shots/2026-12-30_101400.png
+
+## Session 2026-12-30 20:18:04
+
+- [20:12:14] Vixen's size is a bit too big now.
+  Screen: Run - Test Lab, Moonlit Meadow, 06:12, level 22 - event Blood Ritual: Sacrifice (idle) - language en
+  Screenshot: shots/2026-12-30_201214.png
+- [20:13:39] The overlay map legend should be off to the side, where the minimap usually is when the overlay isn't on, and condensed into a box.
+  Screen: Run - Test Lab, Moonlit Meadow, 06:49, level 25 - map open - event Light the Beacon: Drifting (idle) - language en
+  Screenshot: shots/2026-12-30_201339.png

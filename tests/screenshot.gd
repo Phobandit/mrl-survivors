@@ -442,8 +442,10 @@ func _ready() -> void:
 			print("GUARD: menu still open after early Space = %s (mode=%s)" % [w.hud.mode == "level", w.hud.mode])
 			w.hud._close_modal()
 			w.hud.mode = ""
-		"bosses":  # all three bosses side by side, frozen, zoomed in (one enraged: "enraged")
+		"bosses":  # all three bosses side by side, frozen, zoomed in (one enraged: "enraged"; "skin" = Test Lab's terminal look, with hand-made art)
 			Meta.selected_stage = "meadow"
+			if "skin" in args:
+				main.game_mode = "test"
 			main.start_run()
 			await get_tree().process_frame
 			var w = main.current
@@ -469,6 +471,8 @@ func _ready() -> void:
 			get_tree().paused = true
 		"bestiary":  # bestiary [zoom]: every enemy type in a row, one elite, frozen, camera zoomed in
 			Meta.selected_stage = "meadow"
+			if "skin" in args:  # skin = Test Lab's terminal look (hand-made hero and enemy sprites)
+				main.game_mode = "test"
 			main.start_run()
 			await get_tree().process_frame
 			var w = main.current
@@ -1118,6 +1122,49 @@ func _ready() -> void:
 				w.open_event_chest()
 			else:
 				w.hud.show_level_up(opts, false, "chest" if "milestone" in args else "")
+		"skin":  # skin <out> <hud|levelup|pause|character|results> [dense] [lang <code>]: the terminal look (Test Lab "ui_c")
+			main.game_mode = "test"
+			main.start_run()
+			await get_tree().process_frame
+			var w = main.current
+			var what: String = args[2] if args.size() > 2 else "hud"
+			w.player.xp_next *= 50.0  # (no level-up pops up on its own while the crowd drops gems)
+			if "dense" in args:  # a late-run crowd and a running event, to judge legibility
+				w.time = 480.0
+				w.events.spawn_event("ritual", w.player.position + Vector2(260, -120), "pulse")
+				seed(11)
+				for i in 160:
+					var ids: Array = w.stage["enemies"]
+					var e = w.spawn_enemy(ids[i % ids.size()], w.player.position + Vector2.from_angle(randf() * TAU) * randf_range(60.0, 640.0), i % 25 == 0)
+				w.player.add_weapon("rifle")
+				for i in 40:
+					await get_tree().physics_frame
+			w.player.xp = w.player.xp_next * 0.34
+			match what:
+				"levelup":
+					w.offer = w.player.get_upgrade_options(3)
+					w.hud.show_level_up(w.offer)
+				"pause":
+					w.hud.show_pause()
+				"character":
+					w.hud.show_character()
+				"results":
+					w.hud.show_end(false, 71)
+				"map":  # the Tab map and its legend box
+					w.hud.minimap.set_open(true)
+				"facing":  # sprites walking left (top row) and right (bottom row); each pair should face its arrow
+					w.hud.visible = false
+					for wp in w.player.weapons.values():
+						wp.process_mode = Node.PROCESS_MODE_DISABLED
+					w.camera.zoom = Vector2(2.4, 2.4)
+					var ids := ["slime", "brute", "skeleton", "bat", "wraith"]
+					for row in 2:
+						for i in ids.size():
+							var e = w.spawn_enemy(ids[i], w.player.position + Vector2(-220 + i * 105, -95 if row == 0 else 85), false)
+							e.speed = 0.0
+							e.ability = ""
+							e.face_toward(-100.0 if row == 0 else 100.0)
+							e.queue_redraw()
 		_:
 			main.show_menu()
 	await get_tree().process_frame

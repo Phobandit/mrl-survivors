@@ -46,6 +46,7 @@ var generic_taken: Dictionary = {}  # generic trait id -> times taken
 var generic_tiers: Dictionary = {}  # generic trait id -> [times taken at each rarity tier]
 var dead := false
 var sprite: Texture2D = null   # hero artwork, if the hero has one (else drawn in code)
+var art_sprite: Sprite2D = null  # Test Lab's pixel-art body (see _draw_sprite)
 var face_left := false         # artwork mirrors to face the last horizontal direction
 var shield := 0.0              # Overshield: absorbs damage before HP, never recharges
 var buffs: Dictionary = {}     # timed power-up id -> seconds left
@@ -588,9 +589,36 @@ func _draw_shield(body: Vector2) -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+## The Test Lab pixel-art body for this hero ("sprite_c" in GameData.HEROES), or null (menus and the main game keep "sprite").
+func _lab_sprite() -> Texture2D:
+	if not CreatureArt.skin_c or not GameData.HEROES[hero_id].has("sprite_c"):
+		return null
+	var path: String = GameData.HEROES[hero_id]["sprite_c"]
+	return load(path) as Texture2D if ResourceLoader.exists(path) else null
+
+
 ## Hero artwork, about 66 px tall with the feet just below the hit circle. It mirrors to face
 ## the way the hero last moved and flickers while invulnerable after a hit.
 func _draw_sprite(body: Vector2, tint: Color = Color.WHITE) -> void:
+	var lab_tex := _lab_sprite()
+	if lab_tex != null:  # Test Lab: the pixel-art body that matches the enemy sprites (a child Sprite2D: draw_texture came out as a white box)
+		if absf(facing.x) > 0.2:
+			face_left = facing.x < 0.0
+		if art_sprite == null:
+			art_sprite = Sprite2D.new()
+			art_sprite.centered = false
+			art_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			add_child(art_sprite)
+		art_sprite.texture = lab_tex
+		art_sprite.visible = true
+		var kk := float(GameData.HEROES[hero_id].get("sprite_c_height", 84.0)) / lab_tex.get_height()
+		art_sprite.scale = Vector2(-kk if face_left else kk, kk)
+		art_sprite.position = body + Vector2((lab_tex.get_width() * kk * 0.5) if face_left else (-lab_tex.get_width() * kk * 0.5), radius + 2.0 - lab_tex.get_height() * kk)
+		var bl := invuln > 0.0 and int(invuln * 20.0) % 2 == 0
+		art_sprite.modulate = Color(1.6, 1.6, 1.6, 0.7) if bl and tint == Color.WHITE else tint
+		return
+	if art_sprite != null:
+		art_sprite.visible = false
 	const ART := 256.0
 	const FEET := 242.0
 	const HEIGHT := 224.0

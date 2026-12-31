@@ -11,6 +11,11 @@ const OUTLINE := Color("1d1326")
 
 ## Outline / shadow / base / light / deep tones for a body color.
 static func palette(base: Color) -> Dictionary:
+	if skin_c:  # terminal look: dark flat bodies with a hard neon rim (in the body's hue, pushed to magenta)
+		var body := base.darkened(0.3)
+		body.s = minf(1.0, body.s * 1.05)
+		var rim := base.lightened(0.15).lerp(Color("ff3df2"), 0.6)
+		return {"outline": rim, "shade": body.darkened(0.3), "base": body, "light": body.lightened(0.18), "deep": body.darkened(0.55)}
 	var shade := base.darkened(0.32)
 	shade.h = _shift_hue(base.h, 0.75, 0.06)  # shadows lean violet
 	shade.s = minf(1.0, base.s * 1.1 + 0.08)
@@ -159,6 +164,7 @@ const SHADOW_R := 40.0
 static var _atlas: Texture2D = null
 static var _regions := {}  # "type_id" / "type_id:flash" -> [region Rect2, centre Vector2 in the region]
 static var _baking := false
+static var skin_c := false  # the terminal skin (Test Lab "ui_c"): the atlas is baked per skin
 static var _premult: CanvasItemMaterial = null
 
 # XP gems by value (gem0 1-2, gem1 3-9, gem2 10+) and crystals: [height, color, halo strength]
@@ -227,6 +233,8 @@ static func baked_shadow(ci: CanvasItem, c: Vector2, r: float) -> bool:
 ## scaling, flash and status tints all work unchanged. A missing file falls back to vector art.
 static func sprite_override(type_id: String) -> Texture2D:
 	var path: String = GameData.ENEMIES.get(type_id, {}).get("sprite_override", "")
+	if not skin_c:  # (sprites are for the terminal-skin look, Test Lab, until they replace the vector art everywhere)
+		return null
 	if path == "" or not ResourceLoader.exists(path):
 		return null
 	return load(path) as Texture2D
@@ -253,6 +261,19 @@ static func _white_material() -> ShaderMaterial:
 	return _white_mat
 
 
+const SPRITE_SCALE := 1.5  # hand-made sprites are drawn this much bigger than the vector art's box (still bottom-centred)
+
+
+## The box a type's art fills: the vector creature's, or that enlarged for a sprite override.
+static func _art_extent(type_id: String) -> Rect2:
+	var ext := _extent(GameData.ENEMIES[type_id].get("shape", "slime"))
+	if sprite_override(type_id) == null:
+		return ext
+	var cx := ext.get_center().x
+	var k: float = float(GameData.ENEMIES[type_id].get("sprite_scale", SPRITE_SCALE))  # big creatures need less enlarging
+	return Rect2(cx - ext.size.x * k / 2.0, ext.end.y - ext.size.y * k, ext.size.x * k, ext.size.y * k)
+
+
 ## How far a creature's art reaches from its centre, in radii (wings, horns, crowns, cloaks).
 static func _extent(kind: String) -> Rect2:
 	match kind:
@@ -270,6 +291,11 @@ static func _extent(kind: String) -> Rect2:
 ## Bakes every enemy type into the atlas, once per session. `host` keeps the render viewport
 ## alive for the one frame it needs.
 static func bake(host: Node) -> void:
+	var want_c: bool = bool(host.mode.get("ui_c", false)) if "mode" in host else false
+	if want_c != skin_c and not _baking:  # a run in the other look: bake again
+		skin_c = want_c
+		_atlas = null
+		_regions.clear()
 	if _atlas != null or _baking or DisplayServer.get_name() == "headless":
 		return
 	_baking = true
@@ -293,7 +319,7 @@ static func bake(host: Node) -> void:
 	for id in GameData.ENEMIES:
 		var d: Dictionary = GameData.ENEMIES[id]
 		var r: float = float(d["radius"]) * BAKE_SCALE
-		var ext := _extent(d.get("shape", "slime"))
+		var ext := _art_extent(id)
 		var size := Vector2(ceilf(ext.size.x * r + BAKE_PAD * 2.0), ceilf(ext.size.y * r + BAKE_PAD * 2.0))
 		for flash in [false, true]:
 			if x + size.x > WIDTH:
@@ -327,7 +353,7 @@ static func bake(host: Node) -> void:
 			node.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 			if flash:
 				node.material = _white_material()
-			node.draw.connect(func(): _draw_sprite_fit(node, tex, _extent(GameData.ENEMIES[id].get("shape", "slime")), float(GameData.ENEMIES[id]["radius"]) * BAKE_SCALE))
+			node.draw.connect(func(): _draw_sprite_fit(node, tex, _art_extent(id), float(GameData.ENEMIES[id]["radius"]) * BAKE_SCALE))
 			vp.add_child(node)
 			continue
 		node.draw.connect(func():

@@ -31,6 +31,7 @@ var enraged := false
 var last_attack := ""
 var attack_log := {}  # attack name -> times used (handy for tests/tuning)
 var anim_t := 0.0
+var art_sprite: Sprite2D  # the hand-made sprite, when the boss has one (see _draw_sprite)
 
 
 func setup_boss(w, boss_def: Dictionary) -> void:
@@ -39,6 +40,7 @@ func setup_boss(w, boss_def: Dictionary) -> void:
 	type_id = "boss"
 	shape = "boss"
 	is_boss = true
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST  # (for hand-made sprite art)
 	custom_move = true
 	knock_mult = 0.0
 	max_hp = float(def["hp"])  # the final objective: its HP is hand-set and does not follow the health curves
@@ -64,6 +66,7 @@ func _physics_process(delta: float) -> void:
 		return
 	anim_t += delta
 	var to_p: Vector2 = world.player.position - position
+	face_toward(to_p.x)
 	if not enraged and hp < max_hp * float(def["enrage_at"]):
 		enraged = true
 		world.on_boss_enraged()
@@ -260,19 +263,57 @@ func _draw() -> void:
 	# Shard fan wind-up: a tightening icy ring before the first volley
 	if state == "fan" and fan_left > 0 and fan_t > 0.0:
 		draw_arc(Vector2.ZERO, r + 8.0 + 30.0 * fan_t, 0.0, TAU, 40, Color(GameData.CHILL_COLOR, 0.8), 3.0)
-	match def.get("look", "gloom"):
-		"tyrant":
-			_draw_tyrant(r, pulse)
-		"rime":
-			_draw_rime(r, pulse)
-		_:
-			_draw_gloom(r, pulse)
+	var tex := _sprite_tex()
+	if tex != null:  # hand-made art (Test Lab's terminal skin), see _draw_sprite
+		_draw_sprite(tex, r, pulse)
+	else:
+		if art_sprite != null:
+			art_sprite.visible = false
+		match def.get("look", "gloom"):
+			"tyrant":
+				_draw_tyrant(r, pulse)
+			"rime":
+				_draw_rime(r, pulse)
+			_:
+				_draw_gloom(r, pulse)
 	_draw_status(r)
 
 
 # --- Looks -------------------------------------------------------------------------------------
 # Drawn in the heroes' style (creature_art.gd): dark plum outlines, two-tone cel shading with
 # violet-leaning shadows, and glowing eyes. A hit flash turns every tone white for a moment.
+
+## The boss's hand-made sprite (def "sprite"), or null to keep the vector look. Like the enemies' sprites it
+## only shows in the terminal skin; a missing file falls back to the vector art.
+func _sprite_tex() -> Texture2D:
+	var path: String = def.get("sprite", "")
+	if path == "" or not CreatureArt.skin_c or not ResourceLoader.exists(path):
+		return null
+	return load(path) as Texture2D
+
+
+## A hand-made boss sprite: a soft glow in the boss's accent colour, a ground shadow, a slow hover, and
+## the sprite mirrored to face the player. Hit flashes swap in a white copy through the material.
+func _draw_sprite(tex: Texture2D, r: float, pulse: float) -> void:
+	var acc := Color("ff3b3b") if enraged else _accent()
+	var hover := Vector2(0, -sin(anim_t * 2.0) * r * 0.06)
+	for i in 5:  # a soft glow behind her, built from stacked discs (a texture glow would turn blocky under the pixel filter)
+		draw_circle(hover + Vector2(0, -r * 0.2), r * (1.9 - i * 0.28), Color(acc, (0.035 + 0.02 * pulse) * (1.0 + i * 0.2)))
+	CreatureArt.soft_shadow(self, Vector2(0, r * 1.05), r * 0.95)
+	var h: float = float(def.get("sprite_h", 2.9)) * r
+	var s := h / tex.get_height()
+	if art_sprite == null:  # (a child Sprite2D: it renders the art correctly where draw_texture_rect came out as a white box)
+		art_sprite = Sprite2D.new()
+		art_sprite.texture = tex
+		art_sprite.centered = false
+		art_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		add_child(art_sprite)
+	art_sprite.visible = true
+	art_sprite.scale = Vector2(s * (-1.0 if face_dir < 0.0 else 1.0), s)
+	art_sprite.position = Vector2(tex.get_width() * s * (0.5 if face_dir < 0.0 else -0.5), r * 1.05 - h) + hover
+	art_sprite.modulate = status_tint(Color.WHITE)
+	art_sprite.material = CreatureArt._white_material() if flash > 0.0 else null
+
 
 func _boss_pal(base: Color) -> Dictionary:
 	return CreatureArt.white() if flash > 0.0 else CreatureArt.palette(status_tint(base))

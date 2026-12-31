@@ -14,8 +14,11 @@ const TraitIcon = preload("res://scripts/ui/trait_icon.gd")
 const BuffIcon = preload("res://scripts/ui/buff_icon.gd")
 const BUFF_ICON_SIZE := 40.0
 const HealthGlobe = preload("res://scripts/ui/health_globe.gd")
+const HpBar = preload("res://scripts/ui/hp_bar.gd")
+const SegmentGaps = preload("res://scripts/ui/segment_gaps.gd")
 const EVENT_PANEL_W := 250.0
 
+static var skin_owner = null  # the HUD that set UI.skin
 var world
 var root: Control
 var xp_bar: ProgressBar
@@ -71,6 +74,8 @@ var trait_back: Callable
 
 func setup(w) -> void:
 	world = w
+	UI.skin = "c" if bool(w.mode.get("ui_c", false)) else ""  # the terminal-look spike (Test Lab): cleared again in _exit_tree
+	skin_owner = self
 	layer = 10
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
@@ -89,6 +94,10 @@ func setup(w) -> void:
 	xp_bar.add_theme_stylebox_override("background", xp_bg)
 	xp_bar.add_theme_stylebox_override("fill", UI.style(Color("4fa8ff"), Color(0, 0, 0, 0), 0, 0, 0.0))
 	xp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if UI.c():
+		xp_bar.add_theme_stylebox_override("fill", UI.style(UI.C_CYAN, Color(0, 0, 0, 0), 0, 0, 0.0))
+		xp_bar.add_child(SegmentGaps.new())
+		xp_bar.get_child(0).set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(xp_bar)
 
 	level_label = UI.label("", 20, UI.GOLD, HORIZONTAL_ALIGNMENT_LEFT, 5)  # just above the bar, right of the health globe
@@ -121,6 +130,13 @@ func setup(w) -> void:
 	time_label.offset_top = 18
 	time_label.offset_bottom = 60
 	root.add_child(time_label)
+	if UI.c():  # a big pixel timer with a cyan edge; what hangs under it moves down
+		time_label.add_theme_font_size_override("font_size", 72)
+		time_label.add_theme_constant_override("outline_size", 0)
+		time_label.add_theme_color_override("font_shadow_color", UI.C_CYAN)
+		time_label.add_theme_constant_override("shadow_offset_x", -3)
+		time_label.add_theme_constant_override("shadow_offset_y", 0)
+		time_label.offset_bottom = 90
 
 	var right := UI.vbox(2)
 	right.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -182,11 +198,19 @@ func setup(w) -> void:
 	shield_label = UI.label("", 14, Color("8fb8ff"), HORIZONTAL_ALIGNMENT_CENTER, 4)
 	shield_label.visible = false
 	hcol.add_child(shield_label)
-	health_label = UI.label("", 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 5)
+	health_label = UI.label("", 22, UI.C_TEXT if UI.c() else Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 5)
 	hcol.add_child(health_label)
-	health_globe = HealthGlobe.new()
-	health_globe.custom_minimum_size = Vector2(112, 112)
-	hcol.add_child(health_globe)
+	if UI.c():  # the terminal skin: a segmented bar, with the level under it
+		health_globe = HpBar.new()
+		hcol.add_child(health_globe)
+		level_label.get_parent().remove_child(level_label)
+		level_label.custom_minimum_size = Vector2(0, 26)
+		hcol.add_child(level_label)
+		hcol.offset_left = 18
+	else:
+		health_globe = HealthGlobe.new()
+		health_globe.custom_minimum_size = Vector2(112, 112)
+		hcol.add_child(health_globe)
 
 	# Generic traits taken this run: icons grouped by rarity, left edge, vertically centred
 	trait_box = UI.vbox(6)
@@ -248,7 +272,7 @@ func setup(w) -> void:
 	boss_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	boss_box.offset_left = -280
 	boss_box.offset_right = 280
-	boss_box.offset_top = 62
+	boss_box.offset_top = 96 if UI.c() else 62
 	boss_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	boss_box.visible = false
 	root.add_child(boss_box)
@@ -267,11 +291,11 @@ func setup(w) -> void:
 	event_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	event_box.offset_left = -230
 	event_box.offset_right = 230
-	event_box.offset_top = 62
+	event_box.offset_top = 96 if UI.c() else 62
 	event_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	event_box.visible = false
 	root.add_child(event_box)
-	event_title = UI.label("", 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 5)
+	event_title = UI.label("", 20 if UI.c() else 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 5)
 	event_box.add_child(event_title)
 	event_bar = ProgressBar.new()
 	event_bar.show_percentage = false
@@ -290,6 +314,12 @@ func setup(w) -> void:
 	tooltip.visible = false
 	tooltip.z_index = 100
 	root.add_child(tooltip)
+
+
+func _exit_tree() -> void:
+	if skin_owner == self:  # (an older run's HUD can be freed after a newer one has set its skin)
+		UI.skin = ""  # the terminal look belongs to the run; the desktop screens built next are plain
+		skin_owner = null
 
 
 func show_boss_bar(boss_title: String) -> void:
@@ -1385,7 +1415,7 @@ func show_end(victory: bool, reward: int) -> void:
 	var v := _open_modal(0.75)
 	mode = "end"
 	Sfx.play("victory" if victory else "defeat")
-	v.add_child(UI.label("VICTORY!" if victory else "DEFEATED", 48, UI.GOLD if victory else Color("ff6b6b"), HORIZONTAL_ALIGNMENT_CENTER, 5))
+	v.add_child(UI.label("VICTORY!" if victory else "DEFEATED", 48, UI.GOLD if victory else (UI.C_MAGENTA if UI.c() else Color("ff6b6b")), HORIZONTAL_ALIGNMENT_CENTER, 5))
 	var subtitle := "The horde overwhelmed you."
 	if victory:
 		subtitle = Loc.t("You vanquished %s and conquered %s.") % [world.boss_def["name"], world.stage["name"]]

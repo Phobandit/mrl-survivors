@@ -2,6 +2,7 @@ extends Control
 ## HUD dodge indicator: a round button-style icon that drains and refills like a clock while
 ## the dodge recharges, shows the seconds left, and flashes when the dodge is ready again.
 
+const UI = preload("res://scripts/ui/ui.gd")
 const READY := Color(0.55, 0.85, 1.0)
 const SIZE := 64.0
 
@@ -36,6 +37,9 @@ func _draw() -> void:
 	var is_ready := cd <= 0.0
 	var k := clampf(1.0 - cd / float(p.stats["dodge_cd"]), 0.0, 1.0)  # 0 = just used, 1 = ready
 
+	if UI.c():
+		_draw_c(c, k, cd, is_ready)
+		return
 	# Disc and recharge sweep (fills clockwise from the top)
 	draw_circle(c, r, Color(0.04, 0.05, 0.09, 0.8))
 	if is_ready:
@@ -73,3 +77,25 @@ func _draw() -> void:
 	var ly := SIZE + 16.0
 	draw_string_outline(font, Vector2(size.x / 2.0 - lw / 2.0, ly), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.85))
 	draw_string(font, Vector2(size.x / 2.0 - lw / 2.0, ly), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, READY if is_ready else Color(0.6, 0.65, 0.75))
+
+
+## Terminal skin: a square key-cap that fills from the bottom while the dodge recharges.
+func _draw_c(c: Vector2, k: float, cd: float, is_ready: bool) -> void:
+	var half := SIZE / 2.0 - 2.0
+	var box := Rect2(c - Vector2(half, half), Vector2(half, half) * 2.0)
+	draw_rect(box, UI.C_BG)
+	var fill_h := box.size.y * k
+	draw_rect(Rect2(box.position.x, box.end.y - fill_h, box.size.x, fill_h), Color(UI.C_CYAN, 0.55 + 0.4 * flash / 0.35 if is_ready else 0.3))
+	draw_rect(box, UI.C_CYAN if is_ready else UI.C_DIM, false, 2.0)
+	draw_rect(Rect2(box.position.x - 3.0, box.position.y, 3.0, box.size.y), UI.C_MAGENTA if is_ready else UI.C_DIM)
+	var f := UI.pixel_font()
+	var t := UI.pixel_font().get_string_size("%.1f" % cd, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
+	if is_ready:
+		var s := ">>"
+		var sw := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 36).x
+		draw_string(f, c + Vector2(-sw / 2.0, 10), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 36, UI.C_TEXT)
+	else:
+		draw_string(f, c + Vector2(-t / 2.0, 9), "%.1f" % cd, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, UI.C_TEXT)
+	var label := Loc.t("SPACE") if is_ready else Loc.t("DODGE")
+	var lw := f.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	draw_string(f, Vector2(size.x / 2.0 - lw / 2.0, SIZE + 16.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, UI.C_CYAN if is_ready else UI.C_MUTED_TEXT)

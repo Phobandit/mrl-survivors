@@ -4,6 +4,8 @@ extends "res://scripts/ui/weapon_icon.gd"
 ## taken (event traits in the event colour). Same frame and badge style as TraitIcon.
 ## empty = an unused weapon slot (dim frame only).
 
+const UI = preload("res://scripts/ui/ui.gd")
+
 var level := 1
 var maxed := false
 var traits := 0
@@ -29,7 +31,13 @@ func _draw() -> void:
 	if empty:
 		box.bg_color = Color(0.06, 0.07, 0.11, 0.45)
 		box.border_color = Color(col, 0.5)
+	if UI.c():  # terminal skin: square frame, the weapon colour only as a cyan/magenta edge
+		box.set_corner_radius_all(0)
+		box.bg_color = UI.C_BG
+		box.border_color = UI.C_DIM if empty else UI.C_MAGENTA
 	draw_style_box(box, Rect2(Vector2(c.x - s / 2.0, c.y - s / 2.0), Vector2(s, s)))
+	if UI.c() and not empty:
+		draw_rect(Rect2(c.x - s / 2.0 - 3.0, c.y - s / 2.0, 3.0, s), UI.C_CYAN)
 	if empty:
 		if melee_slot:  # faint crossed-sword mark: only melee weapons fit here
 			var faint := Color(0.75, 0.8, 0.9, 0.3)
@@ -61,6 +69,12 @@ func _draw() -> void:
 	var br := maxf(8.0 * k, tw / 2.0 + 4.0 * k)
 	var bc := Vector2(minf(c.x + s / 2.0 - 2.0 * k, ox + full - br - 1.5 * k), maxf(c.y - s / 2.0 + 2.0 * k, br + 1.5 * k))
 	var badge := Color("d4a017") if maxed else col
+	if UI.c():
+		var sq := Rect2(bc - Vector2(br, br), Vector2(br, br) * 2.0)
+		draw_rect(sq, UI.C_BG)
+		draw_rect(sq, UI.C_CYAN if not maxed else UI.C_MAGENTA, false, 1.5)
+		draw_string(UI.pixel_font(), bc + Vector2(-tw / 2.0, fs * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs + 2, UI.C_TEXT)
+		return
 	draw_circle(bc, br + 1.5 * k, Color(0, 0, 0, 0.8))
 	draw_circle(bc, br, badge.darkened(0.45))
 	draw_arc(bc, br, 0.0, TAU, 16, badge.lightened(0.3), 1.2 * k)

@@ -67,9 +67,11 @@ func _physics_process(delta: float) -> void:
 		var goal: Vector2 = world.camps.steer(position, target) if world.camps != null else target
 		var to_g := goal - position
 		if to_g.length() > 6.0:
+			face_toward(to_g.x * 10.0)
 			_step(to_g.normalized() * speed * (1.1 if camp.state == "returning" else 0.3) * move_mult() * delta)
 		queue_redraw()
 		return
+	face_toward(dash_dir.x * 100.0 if state.begins_with("charge") else to_p.x)  # it moves itself, so it turns itself
 	match state:
 		"chase":
 			var goal: Vector2 = world.camps.steer(position, ppos) if world.camps != null else ppos
@@ -173,10 +175,11 @@ func _draw() -> void:
 	draw_arc(Vector2.ZERO, r * 2.1, 0.0, TAU, 48, Color(trim, 0.45), 2.0)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	super._draw()
-	# War helm: a dark iron cap with a crest
+	# War helm: a dark iron cap with a crest (vector art only: it sits wrong on the hand-made sprites)
 	var top := -r * 1.05
-	CreatureArt.shape(self, PackedVector2Array([Vector2(-r * 0.62, top + r * 0.32), Vector2(-r * 0.5, top - r * 0.12), Vector2(0, top - r * 0.3), Vector2(r * 0.5, top - r * 0.12), Vector2(r * 0.62, top + r * 0.32)]), Color("4a4652"), CreatureArt.OUTLINE, 2.0)
-	CreatureArt.shape(self, PackedVector2Array([Vector2(-r * 0.08, top - r * 0.25), Vector2(0, top - r * 0.75), Vector2(r * 0.08, top - r * 0.25)]), trim, CreatureArt.OUTLINE, 1.5)
+	if CreatureArt.sprite_override(type_id) == null:
+		CreatureArt.shape(self, PackedVector2Array([Vector2(-r * 0.62, top + r * 0.32), Vector2(-r * 0.5, top - r * 0.12), Vector2(0, top - r * 0.3), Vector2(r * 0.5, top - r * 0.12), Vector2(r * 0.62, top + r * 0.32)]), Color("4a4652"), CreatureArt.OUTLINE, 2.0)
+		CreatureArt.shape(self, PackedVector2Array([Vector2(-r * 0.08, top - r * 0.25), Vector2(0, top - r * 0.75), Vector2(r * 0.08, top - r * 0.25)]), trim, CreatureArt.OUTLINE, 1.5)
 	# Name plate and HP bar
 	var w := r * 3.4
 	var by := -r * 2.35 - 6.0

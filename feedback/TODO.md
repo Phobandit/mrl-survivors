@@ -120,8 +120,22 @@ Numbers are stable ids: an item keeps its number when it moves to Done.
    Armor is only a flat stat today (hero perks, Riot Shield +2 / +6, the body-armor Ironbound/Plating affix +0.5 to +2, one equipment unique, a level-up card +0.5 to +4); the only percent stat near it is Damage Reduction, which cuts damage after armor and does not multiply it. Wanted: a stat that multiplies total flat armor, so an armor-stacker build scales late. Rizzi's Hazard Pay and The Boss's Cut (item 108) read total flat armor (`Player.total_armor()`), so an Armor % would raise them too once it feeds that function. Open: where players get it (equipment affixes, level-up cards, hero perks, weapon traits), the size of each step, whether Cut and Run's +2 is multiplied by it, a cap, and its name and place on the character sheet (Defence tab).
 110. **Stat weighting** (2026-12-07, said in chat). Open: for later; nothing built, not discussed yet.
    Some stats are clearly stronger than others, so a point of one stat is not worth a point of another (flat armor against percent damage, attack speed against max HP and so on). Decided (2026-12-07): the weight controls how often a stat shows up, on both level-up stat cards and equipment affixes, so the stronger stats come up less often. It does not change step sizes, the character sheet or an item power budget. Open: the weight table (one place in `GameData`, shared by the card pool `GENERIC_TRAITS` and the affix pool `EQUIPMENT_AFFIXES`, or one table each), the weights themselves (by feel; balance sims are off for now), whether a stat's weight can differ between cards and affixes, and whether an affix's slot restriction (e.g. Ironbound/Plating only on body armor) stays as it is. Related: item 109 (Armor %), the per-weapon pass.
+116. **Toys become real MRL products** (2026-12-30, said in chat). Open: design talk, for later; nothing built.
+   Replace the placeholder toys with actual MRL products. Example: owning a Vixen doll boosts Vixen's stats and could also give a global buff. Open: the product list and which tier each is (Merch / Figure / Doll), bonus sizes (own-hero and global), what copies add, what happens to toys already owned in saves (internally "relics"), how each toy is drawn (today `toy_art.gd` draws them from colours and features), products for heroes not in the game yet, and the store age rating for showing real adult products.
+   Said 2026-12-30: adult rating; never published, shared as a fan project with MRL's 18+ community, so store rules don't apply. Tiers: top = full dolls; middle = the smaller adult toys of characters (torsos, hips, onaholes, "ona"); small = keychains and acrylic standees, as the generic stat toys. Shops to take the lineup from: mrlsexdoll.com (dolls, torsos, onaholes) and mrlling.com (keychains, standees, figures, plushes). Watch for: many items are collabs with outside artists and VTubers, and mrlling also sells fan-made goods of other franchises; adult-presenting characters only; in-game art shows packaging or portraits, nothing explicit. Decided 2026-12-30: MRL originals only for now; collab items only after asking the artist's permission. Concept art for them is fine, kept out of any build that gets shared.
 
 ## Done
+
+117. **Sprites facing the wrong way** (2026-12-30 10:05 slime girls, 10:14 camp miniboss; `shots/2026-12-30_100531.png`). Done 2026-12-30.
+   Slimes, brutes and skeletons are marked `"sprite_faces": "left"`. Warchiefs move themselves, so they now turn themselves too.
+118. **Mirrored sprites drawn far off their spot** (2026-12-30 10:14, `shots/2026-12-30_101400.png`). Done 2026-12-30.
+   A flipped sprite was drawn one width to the side (enemy.gd); it now flips in place.
+119. **Unexplained "metal helmet" on the Warchief** (2026-12-30 10:07, `shots/2026-12-30_100748.png`). Done 2026-12-30.
+   It was the vector art's war helm; it is now drawn only when there is no hand-made sprite. Banner, ring and name stay.
+120. **Vixen a bit too big** (2026-12-30 20:12, `shots/2026-12-30_201214.png`). Done 2026-12-30.
+   Test Lab sprite re-cut at 92 px (was 116). Try 80 if still large.
+121. **Map legend to the side, condensed into a box** (2026-12-30 20:13, `shots/2026-12-30_201339.png`). Done 2026-12-30.
+   A two-column box where the corner minimap sits, titled "MAP - Tab to close".
 
 Items that no longer describe the current design (superseded, removed or finished plans) were moved to
 `feedback/design_history.md`; their numbers stay reserved.

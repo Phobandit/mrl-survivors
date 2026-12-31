@@ -14,6 +14,7 @@ extends Control
 ## right, closer in (CORNER_SCALE), shown whenever the Tab map is closed (feedback 2026-12-01).
 ## It shares the overlay's explored ground (source) and clips whatever runs past its edge.
 
+const UI = preload("res://scripts/ui/ui.gd")
 const OUTLINE := Color("1d1326")
 const SCALE := 0.038            # screen px per world px: the camps' whole placement area fits
 const BG := Color(0.02, 0.03, 0.06, 0.42)
@@ -232,7 +233,12 @@ func _draw() -> void:
 		frame.border_color = Color(0.55, 0.62, 0.8, 0.7)
 		frame.set_border_width_all(2)
 		frame.set_corner_radius_all(6)
+		if UI.c():
+			frame.border_color = UI.C_MAGENTA
+			frame.set_corner_radius_all(0)
 		draw_style_box(frame, Rect2(Vector2.ZERO, size))
+		if UI.c():
+			draw_rect(Rect2(-3.0, 0.0, 3.0, size.y), UI.C_CYAN)
 		draw_string_outline(font, Vector2(7, size.y - 7), "TAB", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color(0, 0, 0, 0.8))
 		draw_string(font, Vector2(7, size.y - 7), "TAB", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.6))
 		return
@@ -294,17 +300,25 @@ func _legend(font: Font) -> void:
 	items.append([Loc.t("Shrine"), Color("c79bff"), "shrine"])
 	items.append([Loc.t("Chest"), Color("ffd36b"), "loot"])
 	items.append([Loc.t("Explored"), Color(0.75, 0.8, 0.9), "fog"])
-	var width := 0.0
-	for it in items:
-		width += 30.0 + font.get_string_size(String(it[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-	var x := (size.x - width) / 2.0
-	var y := 130.0
-	var band := StyleBoxFlat.new()  # a dark band so map marks under it don't muddle the text
-	band.bg_color = Color(0.02, 0.02, 0.05, 0.78)
-	band.set_corner_radius_all(8)
-	draw_style_box(band, Rect2(x - 14.0, 84.0, width + 20.0, 56.0))
-	_text(font, Loc.t("MAP   -   Tab to close"), Vector2(size.x / 2.0, 106.0), 16, Color(1, 1, 1, 0.75))
-	for it in items:
+	# A compact box where the corner minimap sits while the map is closed: title, then two columns
+	var rows := ceili(items.size() / 2.0)
+	var box := Rect2(size.x - CORNER_MARGIN - CORNER_SIZE, CORNER_TOP, CORNER_SIZE, 36.0 + rows * 22.0 + 6.0)
+	var frame := StyleBoxFlat.new()  # dark, so map marks under it don't muddle the text
+	frame.bg_color = Color(0.02, 0.02, 0.05, 0.85)
+	frame.border_color = Color(0.55, 0.62, 0.8, 0.7)
+	frame.set_border_width_all(2)
+	frame.set_corner_radius_all(6)
+	if UI.c():
+		frame.border_color = UI.C_MAGENTA
+		frame.set_corner_radius_all(0)
+	draw_style_box(frame, box)
+	if UI.c():
+		draw_rect(Rect2(box.position.x - 3.0, box.position.y, 3.0, box.size.y), UI.C_CYAN)
+	_text(font, Loc.t("MAP   -   Tab to close"), Vector2(box.get_center().x, box.position.y + 22.0), 14, Color(1, 1, 1, 0.75))
+	for i in items.size():
+		var it: Array = items[i]
+		var x := box.position.x + 10.0 + (i % 2) * (CORNER_SIZE / 2.0 - 4.0)
+		var y := box.position.y + 48.0 + floorf(i / 2.0) * 22.0
 		var col: Color = it[1]
 		match it[2]:
 			"camp":
@@ -319,4 +333,3 @@ func _legend(font: Font) -> void:
 		var label: String = it[0]
 		draw_string_outline(font, Vector2(x + 18, y + 1), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 3, Color(0, 0, 0, 0.8))
 		draw_string(font, Vector2(x + 18, y + 1), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1, 0.85))
-		x += 30.0 + font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x

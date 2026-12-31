@@ -463,6 +463,7 @@ var HEROES := {
 		"name": "Vixen Voss", "title": "Foxfire Gunslinger", "rarity": 2, "color": Color("b98cf0"),
 		"hp": 100, "speed": 245.0, "weapon": "pistol", "perk": {"speed_pct": 0.15, "attack_speed": 0.14},
 		"sprite": "res://assets/heroes/vixen_voss.png",
+		"sprite_c": "res://assets/heroes/vixen_voss_c.png", "sprite_c_height": 92.0,  # Test Lab only: the pixel-art body (player.gd _lab_sprite); "sprite_c_height" = on-screen px
 	},
 }
 
@@ -1432,7 +1433,7 @@ var GAME_MODES := {
 		"pack_spawns": true, "rizzi_payday": true},  # merged from the Test Lab on 9 Dec 2026
 	"test": {"name": "Test Lab", "title": "TEST LAB", "color": Color("5fe08a"),
 		"desc": "Testing: events are planned at the start of a run (3-4 sites on the map, each waking in a time window), and enemies arrive in packs.",
-		"camps": true, "minimap": true, "pack_spawns": true, "rizzi_payday": true},
+		"camps": true, "minimap": true, "pack_spawns": true, "rizzi_payday": true, "ui_c": true},
 }
 
 # --- Enemy camps (GAME_MODES "camps": both modes) --------------------------------------------
@@ -1514,24 +1515,24 @@ func roll_weighted(weights: Dictionary) -> String:
 # Optional per-enemy "sprite_override": "res://assets/enemies/<id>.png" swaps the vector art for a sprite (creature_art.gd)
 var ENEMIES := {
 	# Stage 1: Moonlit Meadow
-	"slime": {"hp": 9, "speed": 65.0, "damage": 6, "radius": 11.0, "xp": 1, "color": Color("6ccf5f"), "from": 0.0, "until": 300.0, "weight": 3.0, "shape": "slime", "ability": "split"},
-	"bat": {"hp": 6, "speed": 115.0, "damage": 5, "radius": 8.0, "xp": 1, "color": Color("a070e0"), "from": 45.0, "until": 9999.0, "weight": 3.0, "shape": "bat", "ability": "swoop"},
-	"skeleton": {"hp": 26, "speed": 78.0, "damage": 9, "radius": 12.0, "xp": 2, "color": Color("ddd6c1"), "from": 120.0, "until": 9999.0, "weight": 2.5, "shape": "skeleton", "ability": "throw"},
-	"brute": {"hp": 90, "speed": 55.0, "damage": 16, "radius": 19.0, "xp": 5, "color": Color("c4573a"), "from": 240.0, "until": 9999.0, "weight": 1.2, "shape": "brute", "ability": "charge"},
-	"wraith": {"hp": 55, "speed": 125.0, "damage": 12, "radius": 12.0, "xp": 4, "color": Color("5fd0d0"), "from": 360.0, "until": 9999.0, "weight": 1.8, "shape": "wraith", "ability": "blink"},
+	"slime": {"hp": 9, "speed": 65.0, "damage": 6, "radius": 11.0, "xp": 1, "color": Color("6ccf5f"), "from": 0.0, "until": 300.0, "weight": 3.0, "shape": "slime", "ability": "split", "sprite_override": "res://assets/enemies/slime.png", "sprite_faces": "left"},
+	"bat": {"hp": 6, "speed": 115.0, "damage": 5, "radius": 8.0, "xp": 1, "color": Color("a070e0"), "from": 45.0, "until": 9999.0, "weight": 3.0, "shape": "bat", "ability": "swoop", "sprite_override": "res://assets/enemies/bat.png", "sprite_faces": "left", "sprite_scale": 1.4},
+	"skeleton": {"hp": 26, "speed": 78.0, "damage": 9, "radius": 12.0, "xp": 2, "color": Color("ddd6c1"), "from": 120.0, "until": 9999.0, "weight": 2.5, "shape": "skeleton", "ability": "throw", "sprite_override": "res://assets/enemies/skeleton.png", "sprite_faces": "left", "sprite_scale": 1.8},
+	"brute": {"hp": 90, "speed": 55.0, "damage": 16, "radius": 19.0, "xp": 5, "color": Color("c4573a"), "from": 240.0, "until": 9999.0, "weight": 1.2, "shape": "brute", "ability": "charge", "sprite_override": "res://assets/enemies/brute.png", "sprite_faces": "left", "sprite_scale": 1.15},
+	"wraith": {"hp": 55, "speed": 125.0, "damage": 12, "radius": 12.0, "xp": 4, "color": Color("5fd0d0"), "from": 360.0, "until": 9999.0, "weight": 1.8, "shape": "wraith", "ability": "blink", "sprite_override": "res://assets/enemies/wraith.png", "sprite_scale": 1.6},
 	# Stage 2: Emberfall Wastes (a little tougher, faster and earlier than their meadow cousins)
-	"ember_slime": {"hp": 11, "speed": 70.0, "damage": 7, "radius": 11.0, "xp": 1, "color": Color("e0552f"), "from": 0.0, "until": 300.0, "weight": 3.0, "shape": "slime", "glow": true, "ability": "ember_split"},
-	"imp": {"hp": 7, "speed": 125.0, "damage": 6, "radius": 8.0, "xp": 1, "color": Color("ff7a3d"), "from": 40.0, "until": 9999.0, "weight": 3.0, "shape": "bat", "ability": "fireball"},
-	"ash_knight": {"hp": 30, "speed": 80.0, "damage": 10, "radius": 13.0, "xp": 2, "color": Color("9a8f88"), "from": 100.0, "until": 9999.0, "weight": 2.5, "shape": "skeleton", "ability": "leap"},
-	"magma_brute": {"hp": 100, "speed": 58.0, "damage": 18, "radius": 20.0, "xp": 5, "color": Color("b83a1e"), "from": 220.0, "until": 9999.0, "weight": 1.2, "shape": "brute", "glow": true, "ability": "lava_charge"},
-	"flame_wraith": {"hp": 60, "speed": 132.0, "damage": 13, "radius": 12.0, "xp": 4, "color": Color("ffb347"), "from": 330.0, "until": 9999.0, "weight": 1.8, "shape": "wraith", "ability": "blink_burst"},
+	"ember_slime": {"hp": 11, "speed": 70.0, "damage": 7, "radius": 11.0, "xp": 1, "color": Color("e0552f"), "from": 0.0, "until": 300.0, "weight": 3.0, "shape": "slime", "glow": true, "ability": "ember_split", "sprite_override": "res://assets/enemies/ember_slime.png", "sprite_faces": "left"},
+	"imp": {"hp": 7, "speed": 125.0, "damage": 6, "radius": 8.0, "xp": 1, "color": Color("ff7a3d"), "from": 40.0, "until": 9999.0, "weight": 3.0, "shape": "bat", "ability": "fireball", "sprite_override": "res://assets/enemies/imp.png", "sprite_faces": "left", "sprite_scale": 1.4},
+	"ash_knight": {"hp": 30, "speed": 80.0, "damage": 10, "radius": 13.0, "xp": 2, "color": Color("9a8f88"), "from": 100.0, "until": 9999.0, "weight": 2.5, "shape": "skeleton", "ability": "leap", "sprite_override": "res://assets/enemies/ash_knight.png", "sprite_faces": "left", "sprite_scale": 1.8},
+	"magma_brute": {"hp": 100, "speed": 58.0, "damage": 18, "radius": 20.0, "xp": 5, "color": Color("b83a1e"), "from": 220.0, "until": 9999.0, "weight": 1.2, "shape": "brute", "glow": true, "ability": "lava_charge", "sprite_override": "res://assets/enemies/magma_brute.png", "sprite_faces": "left", "sprite_scale": 1.15},
+	"flame_wraith": {"hp": 60, "speed": 132.0, "damage": 13, "radius": 12.0, "xp": 4, "color": Color("ffb347"), "from": 330.0, "until": 9999.0, "weight": 1.8, "shape": "wraith", "ability": "blink_burst", "sprite_override": "res://assets/enemies/flame_wraith.png", "sprite_scale": 1.6},
 	# Stage 3: Frostveil Peaks ("frost" adds an icy sheen). Many of their attacks Chill you:
 	# a short slow on your movement (dodging is never slowed).
-	"frost_slime": {"hp": 13, "speed": 72.0, "damage": 8, "radius": 11.0, "xp": 1, "color": Color("7fd3f0"), "from": 0.0, "until": 300.0, "weight": 3.0, "shape": "slime", "frost": true, "ability": "frost_split"},
-	"snow_wisp": {"hp": 8, "speed": 130.0, "damage": 7, "radius": 8.0, "xp": 1, "color": Color("dff6ff"), "from": 35.0, "until": 9999.0, "weight": 3.0, "shape": "bat", "frost": true, "ability": "frost_swoop"},
-	"rime_archer": {"hp": 34, "speed": 82.0, "damage": 11, "radius": 13.0, "xp": 2, "color": Color("a9c7d6"), "from": 90.0, "until": 9999.0, "weight": 2.5, "shape": "skeleton", "frost": true, "ability": "ice_shard"},
-	"yeti": {"hp": 115, "speed": 60.0, "damage": 20, "radius": 21.0, "xp": 5, "color": Color("e8eef2"), "from": 200.0, "until": 9999.0, "weight": 1.2, "shape": "brute", "ability": "avalanche"},
-	"ice_wraith": {"hp": 66, "speed": 138.0, "damage": 14, "radius": 12.0, "xp": 4, "color": Color("9fe8ff"), "from": 300.0, "until": 9999.0, "weight": 1.8, "shape": "wraith", "frost": true, "ability": "frost_step"},
+	"frost_slime": {"hp": 13, "speed": 72.0, "damage": 8, "radius": 11.0, "xp": 1, "color": Color("7fd3f0"), "from": 0.0, "until": 300.0, "weight": 3.0, "shape": "slime", "frost": true, "ability": "frost_split", "sprite_override": "res://assets/enemies/frost_slime.png", "sprite_faces": "left"},
+	"snow_wisp": {"hp": 8, "speed": 130.0, "damage": 7, "radius": 8.0, "xp": 1, "color": Color("dff6ff"), "from": 35.0, "until": 9999.0, "weight": 3.0, "shape": "bat", "frost": true, "ability": "frost_swoop", "sprite_override": "res://assets/enemies/snow_wisp.png", "sprite_faces": "left", "sprite_scale": 1.4},
+	"rime_archer": {"hp": 34, "speed": 82.0, "damage": 11, "radius": 13.0, "xp": 2, "color": Color("a9c7d6"), "from": 90.0, "until": 9999.0, "weight": 2.5, "shape": "skeleton", "frost": true, "ability": "ice_shard", "sprite_override": "res://assets/enemies/rime_archer.png", "sprite_faces": "left", "sprite_scale": 1.8},
+	"yeti": {"hp": 115, "speed": 60.0, "damage": 20, "radius": 21.0, "xp": 5, "color": Color("e8eef2"), "from": 200.0, "until": 9999.0, "weight": 1.2, "shape": "brute", "ability": "avalanche", "sprite_override": "res://assets/enemies/yeti.png", "sprite_faces": "left", "sprite_scale": 1.15},
+	"ice_wraith": {"hp": 66, "speed": 138.0, "damage": 14, "radius": 12.0, "xp": 4, "color": Color("9fe8ff"), "from": 300.0, "until": 9999.0, "weight": 1.8, "shape": "wraith", "frost": true, "ability": "frost_step", "sprite_override": "res://assets/enemies/ice_wraith.png", "sprite_scale": 1.6},
 }
 
 # Chill (Frostveil): slows the player's walking by `amount` for `time` seconds. The strongest
@@ -1583,6 +1584,7 @@ var UNIQUES := {
 var BOSSES := {
 	"gloomwarden": {
 		"name": "The Gloomwarden", "look": "gloom",
+		"sprite": "res://assets/bosses/gloomwarden.png", "sprite_h": 2.9,  # hand-made art (Test Lab skin only)
 		"hp": 12000.0, "speed": 72.0, "damage": 25, "bullet_damage": 14, "radius": 46.0, "color": Color("4b2a6e"),
 		"enrage_at": 0.5,               # fraction of HP where phase 2 starts
 		"attack_interval": [3.2, 2.2],  # seconds between attacks: [phase 1, phase 2]

@@ -57,6 +57,7 @@ var frost := false      # icy sheen and pale eyes (Frostveil enemies)
 const ShotScript = preload("res://scripts/run/enemy_bullet.gd")
 const CreatureArt = preload("res://scripts/run/creature_art.gd")
 var walk_phase := 0.0  # walk animation phase (animate())
+var face_dir := 1.0    # +1 = heading right, -1 = heading left (hand-made sprites mirror to face their way)
 var ability := ""
 var ab: Dictionary = {}
 var ab_cd := 0.0
@@ -102,6 +103,8 @@ func setup(w, id: String, hp_mult: float, is_elite: bool) -> void:
 	world = w
 	type_id = id
 	elite = is_elite
+	if CreatureArt.sprite_override(id) != null:  # hand-made pixel art stays crisp
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	if id == GameData.GOBLIN_ID:
 		is_goblin = true
 		max_hp = GameData.GOBLIN_HP * hp_mult
@@ -894,6 +897,17 @@ func _process(delta: float) -> void:
 		queue_redraw()
 
 
+## Mirror a hand-made sprite to face the way it is walking (vector creatures are symmetric, so they ignore it).
+func face_toward(vx: float) -> void:
+	if absf(vx) < 8.0:
+		return
+	var nd := 1.0 if vx > 0.0 else -1.0
+	if nd != face_dir:
+		face_dir = nd
+		if CreatureArt.sprite_override(type_id) != null:
+			queue_redraw()
+
+
 ## Idle / walk animation, called by World each physics frame while the enemy walks: slimes
 ## squash and stretch, bats bob and tilt, wraiths sway, the rest waddle. Node transform only,
 ## so it costs no redraw.
@@ -982,7 +996,11 @@ func _draw() -> void:
 		var k := r / (float(GameData.ENEMIES[type_id]["radius"]) * CreatureArt.BAKE_SCALE)
 		var region: Rect2 = art[1]
 		var centre: Vector2 = art[2]
-		draw_texture_rect_region(art[0], Rect2(-centre * k, region.size * k), region, status_tint(Color.WHITE))
+		var mirror: bool = (face_dir > 0.0) != (GameData.ENEMIES[type_id].get("sprite_faces", "right") == "right") and CreatureArt.sprite_override(type_id) != null
+		if mirror:  # flipped about the hitbox centre
+			draw_texture_rect_region(art[0], Rect2(Vector2((centre.x - region.size.x) * k, -centre.y * k), Vector2(-region.size.x * k, region.size.y * k)), region, status_tint(Color.WHITE))
+		else:
+			draw_texture_rect_region(art[0], Rect2(-centre * k, region.size * k), region, status_tint(Color.WHITE))
 	else:
 		var pal: Dictionary = CreatureArt.white() if flash > 0.0 else CreatureArt.palette(c)
 		CreatureArt.draw_creature(self, shape, r, pal, {"glow": glow, "frost": frost, "type": type_id, "flash": flash > 0.0})

@@ -844,6 +844,7 @@ func _update_enemies(delta: float) -> void:
 		if obstacles != null:
 			e.position = obstacles.resolve(e.position, e.radius)
 		e.knock *= decay
+		e.face_toward(vel.x)
 		e.animate(delta)
 		if d < e.radius + pr and e.can_touch():
 			player.take_damage(e.hit_damage())

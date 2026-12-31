@@ -78,12 +78,29 @@ func _data() -> void:
 
 
 func _modes() -> void:
+	var UIs = preload("res://scripts/ui/ui.gd")
 	var w = await _start("standard")
+	_check(not UIs.c(), "MRL-Survivors run: the terminal skin is off")
 	var wp = w.player.weapons.values()[0]
 	_check(wp.max_level() == 5, "MRL-Survivors run: weapons cap at 5")
 	wp.level = 3
 	wp.level_up()
 	_check(wp.level == 4 and wp.stats == GameData.weapon_stats(wp.id, 4), "MRL-Survivors run: level steps come from WEAPON_LEVELS")
+	w = await _start("test")
+	_check(UIs.c() and UIs.button("x").get_theme_stylebox("normal").get_corner_radius(CORNER_TOP_LEFT) == 0, "Test Lab run: the terminal skin is on (square corners)")
+	w.hud.queue_free()
+	await get_tree().process_frame
+	_check(not UIs.c(), "...and off again once the run's HUD is gone")
+	w = await _start("test")
+	var fb = w.spawn_enemy("bat", w.player.position + Vector2(200, 0), false)
+	var fk = w.spawn_enemy("brute", w.player.position + Vector2(-200, 0), false)
+	fb.face_toward(-100.0)
+	fk.face_toward(-100.0)
+	_check(fb.face_dir == -1.0 and fk.face_dir == -1.0, "sprite enemies turn to face the way they walk (left)")
+	fb.face_toward(3.0)
+	_check(fb.face_dir == -1.0, "...and a tiny sideways drift does not flip them")
+	fb.face_toward(100.0)
+	_check(fb.face_dir == 1.0, "...and they turn back when walking right")
 	w = await _start("test")
 	wp = w.player.weapons.values()[0]
 	_check(wp.max_level() == 5, "Test Lab run: weapons cap at 5")

@@ -458,7 +458,8 @@ func _hud_layout() -> void:
 		var lv := Rect2(0.0, vp.y + h.level_label.offset_top, 124.0, h.level_label.offset_bottom - h.level_label.offset_top)
 		w.player.xp = w.player.xp_next * 0.5 if w.player.xp_next < 1e8 else 0.0
 		await _frames(2)
-		_check(absf(bar.end.y - vp.y) < 1.0 and bar.size.x >= vp.x - 1.0 and lv.end.y <= bar.position.y + 1.0 and lv.position.y > vp.y - 80.0,
+		var skinned: bool = h.level_label.get_parent() != h.root  # the terminal skin puts the level under the health bar
+		_check(absf(bar.end.y - vp.y) < 1.0 and bar.size.x >= vp.x - 1.0 and (skinned or (lv.end.y <= bar.position.y + 1.0 and lv.position.y > vp.y - 80.0)),
 			"%s: XP bar along the bottom (%s), the level just above it (%s)" % [mode, bar, lv])
 		var info_ok: bool = h.version_label.text == GameData.version_text() and h.version_label.text.begins_with("v") and h.map_label.text == String(w.stage["name"])
 		var info_bottom: float = h.version_label.get_global_rect().position.y + _text_height(h.version_label) + _text_height(h.map_label)
