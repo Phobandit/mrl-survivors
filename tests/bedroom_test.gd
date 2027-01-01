@@ -151,6 +151,13 @@ func _run() -> void:
 	pc.page.log_in()
 	await _shot("5b_name")
 	pc.page.close_name_box()
+	pc.page.stand_up.emit()
+	await _wait(1.2)
+	_check(main.current.get("at") != null, "Bedroom on Select User gets up from the desk")
+	main.enter_pc()
+	await _wait(0.4)
+	pc = main.current
+	_check(pc.page.has_signal("stand_up"), "sitting down again is at Select User, with no second boot")
 	SaveSlots.log_in(0, "Tester")
 	pc._on_logged_in(0, "Tester")
 	await _wait(0.4)

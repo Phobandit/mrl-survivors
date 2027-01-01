@@ -18,7 +18,7 @@ var feedback: CanvasLayer = null  # dev feedback notes (F5), debug builds only
 var no_quit := false  # tests: quit_game() only emits quit_requested
 var game_mode := "standard"  # GameData.GAME_MODES id: which program runs start from
 
-var pc_booted := false  # the PC has been switched on this session: no load screen or login again
+var pc_booted := false  # the PC has been switched on this session: no boot screens again
 
 signal quit_requested
 
@@ -148,7 +148,8 @@ func show_bedroom(from: String = "room") -> void:
 	_swap(room)
 
 
-## Sitting down at the PC: the first time it boots and asks for the user, then it is just on.
+## Sitting down at the PC: the first time it boots, then it is just on (at Select User until
+## someone logs in).
 func enter_pc() -> void:
 	show_pc("desktop" if pc_booted else "boot")
 
