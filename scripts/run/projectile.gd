@@ -1,5 +1,6 @@
 extends Node2D
 const CreatureArt = preload("res://scripts/run/creature_art.gd")
+const AnimeFx = preload("res://scripts/run/anime_fx.gd")
 ## A player projectile. Flies, damages enemies on contact until its pierce runs out,
 ## and supports trait behaviors: homing, bouncing, boomerang return and lingering traps.
 ## When it has an owning weapon, damage goes through weapon.deal() and the weapon gets
@@ -28,6 +29,7 @@ var linger := 0.0          # seconds to sit still as a trap when its flight ends
 var lingering := false
 var rehit_interval := 0.0  # > 0: can hit the same enemy again after this many seconds
 var rehit_t := 0.0
+var trail := PackedVector2Array()  # Test Lab: recent positions of lobbed and heavy shots, for a ribbon
 
 
 func setup(w, pos: Vector2, vel: Vector2, dmg: float, pierce_count: int, lifetime: float, r: float, col: Color, shape_id: int) -> void:
@@ -73,6 +75,11 @@ func _step(delta: float) -> void:
 		velocity = to_p.normalized() * maxf(velocity.length(), 300.0)
 	var prev := position
 	position += velocity * delta
+	if CreatureArt.skin_c and shape in [2, 3, 6]:
+		trail.append(position)
+		if trail.size() > 16:
+			trail.remove_at(0)
+		queue_redraw()
 	if velocity != Vector2.ZERO and shape != 2:
 		rotation = velocity.angle()
 	if rehit_interval > 0.0:
@@ -172,6 +179,20 @@ func _expire() -> void:
 
 
 func _draw() -> void:
+	if CreatureArt.skin_c:  # Test Lab: inked pixel sprites
+		if trail.size() > 1:  # a long white ribbon behind, jacketed in ink
+			var back := get_transform().affine_inverse()
+			for pass_i in 2:
+				for i in trail.size() - 1:
+					var grow := float(i + 1) / trail.size()
+					draw_line(back * trail[i], back * trail[i + 1], Color(0.06, 0.015, 0.07, grow) if pass_i == 0 else Color(1, 0.98, 0.94, grow),
+						roundf(1.0 + 5.0 * grow) + (4.0 if pass_i == 0 else 0.0))
+		if shape in [0, 1, 2, 5]:
+			CreatureArt.glow(self, Vector2.ZERO, radius * 3.5, color, 0.22)
+		if lingering:
+			draw_arc(Vector2.ZERO, radius * 2.0, 0.0, TAU, 16, Color(color, 0.4), 1.5)
+		AnimeFx.draw_shot(self, shape, radius, color.lightened(0.3) if lingering else color)
+		return
 	if shape in [0, 1, 2, 5]:  # bolts, darts, orbs and bullets shine
 		CreatureArt.glow(self, Vector2.ZERO, radius * 4.5, color, 0.45)
 	match shape:

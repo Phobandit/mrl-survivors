@@ -379,8 +379,10 @@ func _ready() -> void:
 			await get_tree().create_timer(2.5).timeout
 			Input.action_release("move_left")
 			get_tree().paused = true
-		"guns":  # every new gun maxed with mixed traits, mid-fight (shield, shells, stuns)
+		"guns":  # every new gun maxed with mixed traits, mid-fight (shield, shells, stuns); "lab" = Test Lab look
 			Meta.selected_stage = "meadow"
+			if "lab" in args:
+				main.game_mode = "test"
 			main.start_run()
 			await get_tree().process_frame
 			var w = main.current

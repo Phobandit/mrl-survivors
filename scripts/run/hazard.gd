@@ -17,6 +17,9 @@ var struck := false
 var tick := 0.0
 var crack_seed := 0.0  # varies the ice patch's crack pattern
 
+const HazardArt = preload("res://scripts/run/creature_art.gd")
+const AnimeFx = preload("res://scripts/run/anime_fx.gd")
+
 
 func _ready() -> void:
 	crack_seed = randf() * TAU
@@ -60,7 +63,27 @@ func _physics_process(delta: float) -> void:
 	queue_redraw()
 
 
+## Test Lab: the same warning and lingering patches drawn by the anime shader.
+func _draw_anime() -> void:
+	var mode: int = AnimeFx.WARN if not struck else (AnimeFx.ICE if chill > 0.0 else AnimeFx.FIRE)
+	var tone := color
+	if not struck:
+		tone = Color(0.55, 0.85, 1.0) if chill > 0.0 else Color(1.0, 0.3, 0.16)
+	if material == null:
+		material = AnimeFx.material(mode, tone, radius)
+	var mat := material as ShaderMaterial
+	mat.set_shader_parameter("mode", mode)
+	mat.set_shader_parameter("tint", Color(tone, 1.0))
+	mat.set_shader_parameter("radius", radius)
+	mat.set_shader_parameter("t", clampf(t / maxf(delay, 0.01), 0.0, 1.0) if not struck else clampf((delay + duration - t) / 0.5, 0.0, 1.0))
+	var reach := radius * 1.1 + 34.0
+	draw_rect(Rect2(-reach, -reach, reach * 2.0, reach * 2.0), Color.WHITE)
+
+
 func _draw() -> void:
+	if HazardArt.skin_c:
+		_draw_anime()
+		return
 	if not struck:
 		# Warning: a red circle that fills in as the strike approaches (ice: a pale blue one).
 		var k := clampf(t / maxf(delay, 0.01), 0.0, 1.0)

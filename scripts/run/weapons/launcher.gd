@@ -126,7 +126,7 @@ func on_projectile_expire(p) -> void:
 func _explode(pos: Vector2, r: float, damage: float, heavy: bool, full: bool) -> void:
 	damage *= area_dmg()
 	Sfx.play("explosion" if heavy else "explode_small", -1.0, 0.8 if full else 0.45)
-	world.spawn_effect("ring", pos, _shell_color() if not heavy else Color("ff3b3b"), r, 0.32)
+	world.spawn_effect("boom", pos, _shell_color() if not heavy else Color("ff3b3b"), r, 0.32)
 	if has("gravity") and full:
 		world.spawn_effect("ring", pos, GRAV_COLOR, r * 1.8, 0.4)
 		for e in world.query_enemies(pos, r * 1.8):
@@ -217,6 +217,7 @@ func _zone(pos: Vector2, r: float, damage: float, duration: float, col: Color, k
 		r *= 1.3
 		duration *= 2.0
 	var z = spawn_zone(pos, r, damage, 0.5, duration, col)
+	z.style = Zone.AnimeFx.FIRE if kind == "fire" else Zone.AnimeFx.SMOKE
 	z.on_tick = func(zz):
 		for e in world.query_enemies(zz.position, zz.radius):
 			if e.dead or e.position.distance_to(zz.position) > zz.radius + e.radius:

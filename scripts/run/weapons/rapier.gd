@@ -4,6 +4,8 @@ extends "res://scripts/run/weapons/weapon.gd"
 ## Traits: riposte/longblade/lunge, pin/opening/bleed, fan/flurry/gale, chain/vital/weakpoint,
 ## dance/phantom/needles.
 
+const CreatureArt = preload("res://scripts/run/creature_art.gd")
+const HELD := preload("res://assets/weapons/rapier_c_held.png")  # blade along +x
 const COLOR := Color("7fd6e8")
 const TIP := Color("f4fbff")
 const CUT_COLOR := Color("ff6b8a")
@@ -103,13 +105,14 @@ func _line(dir: Vector2, length: float, damage: float, col: Color, parry: bool =
 	var from: Vector2 = player.position + dir * (player.radius * 0.6)
 	var to: Vector2 = from + dir * length
 	var w := _width()
-	world.spawn_beam(from, to, w * 0.5, col)
-	world.spawn_effect("ring", to, col, 6.0, 0.12)
+	world.spawn_beam(from + player.hand(), to + player.hand(), w * 0.5, col)
+	world.spawn_effect("ring", to + player.hand(), col, 6.0, 0.12)
 	for e in world.query_enemies((from + to) / 2.0, length / 2.0 + w + 30.0):
 		if e.dead:
 			continue
 		var closest := Geometry2D.get_closest_point_to_segment(e.position, from, to)
 		if closest.distance_to(e.position) <= w + e.radius:
+			world.spawn_hit(e.position, col, 12.0)
 			deal(e, damage, dir * 90.0)
 	if parry and has("ev_parry") and not world.enemy_bullets.is_empty():
 		var parried := 0
@@ -225,8 +228,12 @@ func _tick(delta: float) -> void:
 
 func _draw() -> void:
 	var ext := 14.0 * sin(thrust_anim / 0.12 * PI) if thrust_anim > 0.0 else 0.0
-	draw_set_transform(Vector2.ZERO, aim.angle(), Vector2.ONE)
+	draw_set_transform(player.hand(), aim.angle(), Vector2.ONE)
 	var d: float = player.radius + 4.0 + ext
+	if CreatureArt.skin_c:  # Test Lab: the sprite
+		draw_texture(HELD, Vector2(d - 16.0, -13.0))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
 	draw_arc(Vector2(d, 0), 6.0, -1.3, 1.3, 10, Color("e0b04a"), 2.0)  # swept hilt guard
 	draw_line(Vector2(d - 6.0, 0), Vector2(d, 0), Color("5a3a22"), 3.0)
 	draw_line(Vector2(d, 0), Vector2(d + 40.0, 0), Color("dfe8f2"), 2.0)

@@ -4,12 +4,15 @@ extends Node2D
 
 const ZoneArt = preload("res://scripts/run/creature_art.gd")
 
+const AnimeFx = preload("res://scripts/run/anime_fx.gd")
+
 var weapon
 var radius := 50.0
 var damage := 5.0
 var tick := 0.5
 var duration := 2.0
 var color := Color.WHITE
+var style := 0  # Test Lab: an AnimeFx ground mode (SMOKE, TOXIC, FIRE); 0 = the plain area
 var t := 0.0
 var tick_t := 0.0
 var drift := 0.0  # > 0: slides toward the nearest enemy at this speed
@@ -49,6 +52,14 @@ func _draw() -> void:
 	var a := clampf(1.0 - t / duration, 0.0, 1.0) * clampf(t * 6.0, 0.0, 1.0)
 	# A soft glow that fades toward the edge, and one clean rim: readable without drowning the
 	# creatures underneath when several overlap
+	if ZoneArt.skin_c:  # Test Lab
+		if material == null:
+			material = AnimeFx.material(style if style > 0 else AnimeFx.ZONE, color, radius)
+		(material as ShaderMaterial).set_shader_parameter("radius", radius)
+		(material as ShaderMaterial).set_shader_parameter("t", a)
+		var reach := radius * 1.1 + 34.0  # flames and crystals stand a little outside the ring
+		draw_rect(Rect2(-reach, -reach, reach * 2.0, reach * 2.0), Color.WHITE)
+		return
 	var flick := 0.5 + 0.5 * sin(t * 6.0)
 	ZoneArt.glow(self, Vector2.ZERO, radius * 1.05, color, (0.16 + 0.04 * flick) * a)
 	draw_arc(Vector2.ZERO, radius, 0.0, TAU, 48, Color(color, 0.4 * a), 1.5, true)

@@ -423,7 +423,7 @@ func path_burst(pos: Vector2, r: float, damage: float, spec: Dictionary, trait_i
 	var was := _path_busy
 	_path_busy = true
 	var col: Color = GameData.CHILL_COLOR if spec.has("chill") else (Color("fff36b") if spec.has("shock") else Color("ffb347"))
-	world.spawn_effect("ring", pos, col, r, 0.3)
+	world.spawn_effect("burst", pos, col, r, 0.3)
 	for e in world.query_enemies(pos, r):
 		if not e.dead and e.position.distance_to(pos) <= r + e.radius:
 			deal_area(e, damage)
