@@ -308,12 +308,9 @@ def scroll(name, side_sign, y, z, w, h):
         cyl(x - side_sign * 0.004, y, zz, 0.012, w + 0.04, black, (math.pi / 2, 0, 0))
 
 
-poster("p_dragon", -0.71, 2.17, 0.31, 0.46, 0.015)
-poster("p_knight", -0.35, 2.19, 0.30, 0.42, -0.02)
-poster("p_mech", 0.01, 2.17, 0.32, 0.46)
-poster("p_gunner", 0.38, 2.19, 0.30, 0.42, 0.02)
-poster("p_city", 0.73, 2.17, 0.30, 0.46, -0.012)
-poster("p_idol", 0.99, 1.74, 0.22, 0.34, 0.025)
+for name, x in (("g_iron_vesper", -0.66), ("g_tideglass", -0.23), ("g_ember_court", 0.20), ("g_null_choir", 0.63)):
+    poster(name, x, 2.09, 0.40, 0.62)   # the four big ones, over the desk
+poster("g_rustwake", 0.99, 1.74, 0.22, 0.34, 0.025)
 poster("p_sky", 0.99, 1.36, 0.22, 0.34, -0.02)
 poster("p_pilot", 2.09, 2.05, 0.24, 0.36, 0.03)
 for i, (name, y) in enumerate((("p_samurai", -0.62), ("p_miko", -1.14), ("p_wolf", -1.66))):
@@ -384,8 +381,8 @@ def boxed(x, y, z, look):
         box(x + sx * 0.045, y - 0.012, z + 0.07, 0.004, 0.07, 0.14, white, bevel=0.001)
 
 
-for row, (z, x0, x1) in enumerate(((1.50, -0.86, 0.86), (1.82, -0.86, 0.86))):
-    box((x0 + x1) / 2, -0.11, z, x1 - x0, 0.20, 0.028, white if row else desk)
+for row, (z, x0, x1) in enumerate(((1.50, -0.86, 0.86),)):   # one shelf: the posters have the wall above (156)
+    box((x0 + x1) / 2, -0.11, z, x1 - x0, 0.20, 0.028, desk)
     box((x0 + x1) / 2, -0.03, z - 0.02, x1 - x0 - 0.04, 0.012, 0.012, pink if row else cyan, bevel=0)
     light("AREA", ((x0 + x1) / 2, -0.10, z - 0.03), (255, 110, 200) if row else (90, 220, 255), 2.0, 1.4)
     for i in range(15):
@@ -524,8 +521,9 @@ def plush(x, y, z, r, rgb, kind):
 
 
 plush(BX, -0.47, 0.73, 0.14, (110, 210, 140), "slime")
-plush(BX - 0.33, -0.55, 0.69, 0.095, (244, 238, 232), "cat")
-plush(BX + 0.36, -0.56, 0.69, 0.10, (246, 160, 190), "bunny")
+if os.path.exists(os.path.join(ART, "dakimakura.png")):   # the chosen print, lying along the bed
+    box(BX - 0.29, -1.08, 0.655, 0.34, 0.99, 0.085, mat("daki", (236, 234, 240), 0.95), bevel=0.04)
+    art("dakimakura", BX - 0.29, -1.08, 0.6995, 0.30, 0.91, "up", 0.12)
 if not GRIM:
     art("w_side", BX, -1.30, 0.6125, 0.74, 0.62, "up", 0.08)                # printed blanket
 

@@ -2,19 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://csfyyhvy7o25i"
-path="res://.godot/imported/bedroom_d_p_gunner.png-3ed0f2a0717c361eb9d1d9d28c5984c9.ctex"
+uid="uid://6st6o2ywfj45"
+path="res://.godot/imported/starry_sky.png-b3049576998fa8d3be7d081363f158c3.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "1a77b2d520164315e93af8c03d03f223"
 }
 
 [deps]
 
-source_file="res://assets/bedroom/bedroom_d_p_gunner.png"
-dest_files=["res://.godot/imported/bedroom_d_p_gunner.png-3ed0f2a0717c361eb9d1d9d28c5984c9.ctex"]
+source_file="res://assets/bedroom/dakimakura/starry_sky.png"
+dest_files=["res://.godot/imported/starry_sky.png-b3049576998fa8d3be7d081363f158c3.ctex"]
 
 [params]
 
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

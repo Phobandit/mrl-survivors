@@ -111,8 +111,9 @@ def restyle(style, mats, mood="cold"):
             node.interpolation = "Closest"
             img = node.image
             w, h = img.size
-            if max(w, h) > 128 and name != "img_toy_vixen":   # a model's atlas must keep its size
-                s = 128 / max(w, h)
+            cap = 256 if name.startswith(("img_g_", "img_dakimakura")) else 128   # poster titles and the daki stay readable
+            if max(w, h) > cap and name != "img_toy_vixen":   # a model's atlas must keep its size
+                s = cap / max(w, h)
                 img.scale(int(w * s), int(h * s))
             continue
         b.inputs["Roughness"].default_value = 1.0

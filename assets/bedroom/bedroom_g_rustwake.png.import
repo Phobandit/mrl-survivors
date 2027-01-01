@@ -2,19 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://to5f5lvpbb2w"
-path="res://.godot/imported/bedroom_d_p_city.png-2f3f2dc1972758abb813c783e19f203b.ctex"
+uid="uid://djsoy4x4e3ri6"
+path="res://.godot/imported/bedroom_g_rustwake.png-fdf6430a0b7dcafad7a7dc803437b0a4.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "30fb2901d36b96823a5af70c418f677f"
+"md5": "8217b9a809b15bfc61b3e8f3bc600535"
 }
 
 [deps]
 
-source_file="res://assets/bedroom/bedroom_d_p_city.png"
-dest_files=["res://.godot/imported/bedroom_d_p_city.png-2f3f2dc1972758abb813c783e19f203b.ctex"]
+source_file="res://assets/bedroom/bedroom_g_rustwake.png"
+dest_files=["res://.godot/imported/bedroom_g_rustwake.png-fdf6430a0b7dcafad7a7dc803437b0a4.ctex"]
 
 [params]
 
