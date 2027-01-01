@@ -71,6 +71,11 @@ func show_login() -> void:
 	var l := Login.new()
 	l.logged_in.connect(_on_logged_in)
 	l.shut_down.connect(_on_shut_down)
+	l.stand_up.connect(func():
+		if main != null:
+			main.show_bedroom("use"))
+	if main != null:  # started up: sitting down again comes straight back here
+		main.pc_booted = true
 	_set_page(l)
 
 
@@ -110,8 +115,6 @@ func open_app(app: Dictionary) -> void:
 ## user_name: chosen on Select User for a new user ("" keeps the saved name).
 func _on_logged_in(slot: int, user_name: String) -> void:
 	SaveSlots.log_in(slot, user_name)
-	if main != null:
-		main.pc_booted = true
 	show_desktop()
 
 

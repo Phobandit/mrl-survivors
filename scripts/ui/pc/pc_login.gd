@@ -4,11 +4,12 @@ extends Control
 ## without a name (a new one, or a save from before names) is first asked for one: a name box
 ## (at most SaveSlots.NAME_MAX characters) with OK and Cancel. Delete User (bottom left) erases
 ## the selected user's save for good, after a confirmation that starts on Cancel. Shut Down
-## (bottom right) quits the game; Esc does nothing here (or cancels a box), so it can't close the
+## (bottom right) quits the game; Bedroom beside it gets up from the desk; Esc does nothing here (or cancels a box), so it can't close the
 ## game by accident.
 
 signal logged_in(slot: int, user_name: String)
 signal shut_down
+signal stand_up
 
 const UI = preload("res://scripts/ui/ui.gd")
 const SaveSlots = preload("res://scripts/ui/pc/save_slot_manager.gd")
@@ -75,6 +76,11 @@ func _ready() -> void:
 	brand.position = Vector2(540, 666)
 	brand.size = Vector2(200, 36)
 	add_child(brand)
+
+	var room_button := UI.button("Bedroom", 28)
+	T.button(room_button, 28, T.BAR)
+	_place(room_button, Rect2(864, 662, 190, 42))
+	room_button.pressed.connect(func(): stand_up.emit())
 
 	var off_button := UI.button("Shut Down", 28)
 	T.button(off_button, 28, T.BACK, Color("d2505a"), Color("ff8c96"))
