@@ -28,7 +28,7 @@ func _draw() -> void:
 	if _texture != null:
 		var k := maxf(s.x / _texture.get_width(), s.y / _texture.get_height())
 		var ts := _texture.get_size() * k
-		draw_texture_rect(_texture, Rect2((s - ts) / 2.0, ts), false)
+		draw_texture_rect(_texture, Rect2((s - ts) / 2.0, ts), false, Color(0.8, 0.8, 0.8))
 	else:
 		draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(s.x, 0), s, Vector2(0, s.y)]),
 			PackedColorArray([TOP, TOP, BOTTOM, BOTTOM]))

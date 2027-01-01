@@ -8,6 +8,7 @@ signal closed
 signal minimize_requested
 
 const UI = preload("res://scripts/ui/ui.gd")
+const T = preload("res://scripts/ui/pc/pc_theme.gd")
 const ACCENT := Color("8f74e8")
 
 var title := "Window"
@@ -18,14 +19,14 @@ var minimize_button: Button
 
 
 func _ready() -> void:
-	add_theme_stylebox_override("panel", UI.style(Color(0.06, 0.07, 0.12, 0.97), ACCENT.darkened(0.2), 10, 2, 0.0))
+	add_theme_stylebox_override("panel", T.box(T.BACK, T.INK, 2.0))
 	var v := UI.vbox(0)
 	add_child(v)
 
 	var bar := PanelContainer.new()
-	var bar_style := UI.style(Color(0.16, 0.13, 0.3), Color(0, 0, 0, 0), 0, 0, 6.0)
-	bar_style.corner_radius_top_left = 8
-	bar_style.corner_radius_top_right = 8
+	var bar_style := T.box(T.BAR, Color(0, 0, 0, 0), 4.0)
+	bar_style.border_color = T.INK
+	bar_style.border_width_bottom = 2
 	bar_style.content_margin_left = 14
 	bar.add_theme_stylebox_override("panel", bar_style)
 	bar.mouse_default_cursor_shape = Control.CURSOR_MOVE
@@ -33,12 +34,15 @@ func _ready() -> void:
 	v.add_child(bar)
 	var row := UI.hbox(8)
 	bar.add_child(row)
-	var t := UI.label(title, 16, Color.WHITE)
+	var t := UI.label("> " + Loc.t(title).to_upper(), 16, Color.WHITE)
+	T.text(t, 32)
+	t.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED  # translated above
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(t)
-	var mini := UI.button("—", 14, Color("4a4f6a"))
-	mini.custom_minimum_size = Vector2(32, 28)
+	var mini := UI.button("_", 14)
+	T.button(mini, 24)
+	mini.custom_minimum_size = Vector2(30, 28)
 	mini.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	mini.tooltip_text = Loc.t("Minimize")
 	mini.focus_mode = Control.FOCUS_NONE
@@ -46,8 +50,9 @@ func _ready() -> void:
 	Tutorial.tag(mini, "window_minimize")
 	row.add_child(mini)
 	minimize_button = mini
-	var x := UI.button("X", 14, Color("8a3b3b"))
-	x.custom_minimum_size = Vector2(32, 28)
+	var x := UI.button("x", 14)
+	T.button(x, 24, T.BACK, T.LINE, T.ACCENT)
+	x.custom_minimum_size = Vector2(30, 28)
 	x.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	x.tooltip_text = Loc.t("Close")  # translated here: the button itself doesn't auto-translate
 	x.pressed.connect(close)
@@ -55,10 +60,6 @@ func _ready() -> void:
 	row.add_child(x)
 
 	var m := UI.margin(content_margin)
-	if content_margin == 0:  # keep the rounded bottom corners clear of the content
-		m.add_theme_constant_override("margin_bottom", 2)
-		m.add_theme_constant_override("margin_left", 2)
-		m.add_theme_constant_override("margin_right", 2)
 	v.add_child(m)
 	content = UI.vbox(14)
 	m.add_child(content)

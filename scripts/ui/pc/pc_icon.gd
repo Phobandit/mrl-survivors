@@ -5,10 +5,13 @@ extends Control
 signal opened(app: Dictionary)
 
 const TILE := 64.0
-const SIZE := Vector2(104, 108)
+const SIZE := Vector2(132, 110)
+
+const T = preload("res://scripts/ui/pc/pc_theme.gd")
 
 var app: Dictionary
 var _texture: Texture2D = null
+var _glyph: Texture2D = null  # the theme's pixel icon (white), tinted with the app's color
 var _hover := false
 var _caption: Label
 var compact := false  # taskbar use: just the tile, no caption, selection or input (set before adding)
@@ -16,6 +19,8 @@ var compact := false  # taskbar use: just the tile, no caption, selection or inp
 
 func _ready() -> void:
 	custom_minimum_size = SIZE
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_glyph = T.glyph(String(app["id"]))
 	var path: String = app.get("icon", "")
 	if path != "" and ResourceLoader.exists(path):
 		_texture = load(path)
@@ -29,9 +34,11 @@ func _ready() -> void:
 	_caption.text = app["name"]
 	_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_caption.add_theme_font_size_override("font_size", 14)
-	_caption.add_theme_constant_override("outline_size", 4)
-	_caption.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	T.text(_caption, 24)
+	_caption.add_theme_color_override("font_shadow_color", Color.BLACK)
+	_caption.add_theme_constant_override("shadow_offset_x", 2)
+	_caption.add_theme_constant_override("shadow_offset_y", 2)
+	_caption.add_theme_constant_override("line_spacing", -6)
 	_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_caption.position = Vector2(2, TILE + 14)
 	_caption.size = Vector2(SIZE.x - 4, SIZE.y - TILE - 14)
@@ -64,18 +71,24 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _draw() -> void:
-	var col: Color = app.get("color", Color("6b7bd0"))
-	if has_focus() or _hover:  # selection box, like a desktop icon
-		var sel := Color(0.55, 0.7, 1.0, 0.28 if has_focus() else 0.14)
-		draw_style_box(_box(sel, Color(0.7, 0.82, 1.0, 0.7 if has_focus() else 0.0)), Rect2(Vector2.ZERO, SIZE))
+	var col: Color = T.APP_COLORS.get(app.get("id", ""), app.get("color", T.INK))
 	var tile := Rect2(Vector2((SIZE.x - TILE) / 2.0, 8), Vector2(TILE, TILE))
-	if _texture != null:  # the image on a tile in the app's color (icons may be transparent)
-		draw_style_box(_box(col, col.lightened(0.35), 14, 2), tile)
+	if not compact:
+		var picked := has_focus()
+		if picked and _caption != null:  # an accent block behind the caption
+			var lines := mini(_caption.get_line_count(), 2)
+			draw_rect(Rect2(4, TILE + 13, SIZE.x - 8, 22.0 * lines + 2), T.ACCENT)
+		_caption.add_theme_color_override("font_color", T.BACK if picked else T.INK)
+		_caption.add_theme_color_override("font_shadow_color", Color.TRANSPARENT if picked else Color.BLACK)
+	draw_style_box(T.box(T.BACK.lightened(0.08) if _hover else T.BACK, col), tile)
+	if _glyph != null:
+		var s := Vector2(48, 48)
+		draw_texture_rect(_glyph, Rect2(tile.get_center() - s / 2.0, s), false, col)
+		return
+	if _texture != null:  # no themed icon: the app's own image
 		draw_texture_rect(_texture, tile.grow(-4), false)
 		return
-	# Placeholder: a rounded tile in the app's color with its initial
-	draw_style_box(_box(col.darkened(0.15), col.lightened(0.35), 14, 2), tile)
-	draw_rect(Rect2(tile.position + Vector2(6, 6), Vector2(TILE - 12, TILE * 0.35)), Color(1, 1, 1, 0.12))
+	# No themed icon yet: the drawn mark, or the initial
 	if app.get("glyph", "") == "chat":
 		_draw_chat(tile.get_center())
 		return

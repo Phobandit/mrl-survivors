@@ -14,6 +14,8 @@ signal debug_requested   # Start > Debug (debug builds): pc_screen opens Main's 
 signal bedroom_requested # the taskbar's Bedroom button: get up from the PC
 
 const UI = preload("res://scripts/ui/ui.gd")
+const T = preload("res://scripts/ui/pc/pc_theme.gd")
+const Scanlines = preload("res://scripts/ui/pc/pc_scanlines.gd")
 const Settings = preload("res://scripts/ui/pc/pc_settings.gd")
 const Apps = preload("res://scripts/ui/pc/pc_apps.gd")
 const Icon = preload("res://scripts/ui/pc/pc_icon.gd")
@@ -55,10 +57,10 @@ func _ready() -> void:
 
 	# Icons flow top to bottom, then into the next column, like a desktop
 	var grid := VFlowContainer.new()
-	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("h_separation", 0)
 	grid.add_theme_constant_override("v_separation", 8)
 	grid.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	grid.offset_left = 16
+	grid.offset_left = 8
 	grid.offset_top = 16
 	grid.offset_right = -16
 	grid.offset_bottom = -TASKBAR_HEIGHT - 16
@@ -78,6 +80,7 @@ func _ready() -> void:
 	toast.bottom_gap = TASKBAR_HEIGHT
 	toast.clicked.connect(open_conversation)
 	add_child(toast)
+	add_child(Scanlines.new())
 	ParleyStore.get_store().message_posted.connect(_on_message_posted)
 	if not icons.is_empty():
 		icons[0].call_deferred("grab_focus")
@@ -125,7 +128,10 @@ func open_conversation(tid: String) -> void:
 
 func _build_taskbar() -> void:
 	var bar := PanelContainer.new()
-	bar.add_theme_stylebox_override("panel", UI.style(Color(0.04, 0.05, 0.09, 0.9), Color(1, 1, 1, 0.1), 0, 0, 6.0))
+	var bar_style := T.box(T.BACK, Color(0, 0, 0, 0), 6.0)
+	bar_style.border_color = T.INK
+	bar_style.border_width_top = 2
+	bar.add_theme_stylebox_override("panel", bar_style)
 	bar.anchor_left = 0
 	bar.anchor_right = 1
 	bar.anchor_top = 1
@@ -135,15 +141,18 @@ func _build_taskbar() -> void:
 	add_child(bar)
 	var row := UI.hbox(12)
 	bar.add_child(row)
-	start_button = UI.button("Start", 16, ACCENT)
+	start_button = UI.button("Start", 16)
+	T.button(start_button, 28, T.INK, T.INK, T.BACK)
 	start_button.custom_minimum_size = Vector2(96, 36)
 	start_button.pressed.connect(toggle_start_menu)
 	row.add_child(start_button)
 	var room := UI.button("Bedroom", 16, Color("b0468a"))
+	T.button(room, 26, T.BAR)
 	room.custom_minimum_size = Vector2(120, 36)
 	room.pressed.connect(func(): bedroom_requested.emit())
 	row.add_child(room)
-	var user := UI.label(SaveSlots.display_name(), 15, UI.MUTED)
+	var user := UI.label(SaveSlots.display_name(), 15)
+	T.text(user, 24, T.SOFT)
 	user.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED  # the player's name
 	user.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(user)
@@ -155,7 +164,8 @@ func _build_taskbar() -> void:
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(spacer)
 	clock_label = UI.label("", 13, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
-	clock_label.add_theme_constant_override("line_spacing", -2)
+	T.text(clock_label, 20)
+	clock_label.add_theme_constant_override("line_spacing", -6)
 	clock_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	clock_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	row.add_child(clock_label)
@@ -163,38 +173,49 @@ func _build_taskbar() -> void:
 
 
 func _build_start_menu() -> void:
-	start_menu = UI.panel(Color(0.06, 0.07, 0.12, 0.97), ACCENT.darkened(0.2))
+	start_menu = UI.panel()
+	start_menu.add_theme_stylebox_override("panel", T.box(T.BACK, T.INK, 8.0))
 	start_menu.anchor_top = 1
 	start_menu.anchor_bottom = 1
 	start_menu.offset_left = 8
 	start_menu.offset_bottom = -TASKBAR_HEIGHT - 6
 	start_menu.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	start_menu.custom_minimum_size.x = 230
+	start_menu.custom_minimum_size.x = 296
 	start_menu.visible = false
 	add_child(start_menu)
 	var v := UI.vbox(8)
 	start_menu.add_child(v)
-	var who := UI.label(SaveSlots.display_name(), 18, Color.WHITE)
+	var who := UI.label(SaveSlots.display_name(), 18)
+	T.text(who, 30)
+	who.add_theme_stylebox_override("normal", T.box(T.BAR, Color(0, 0, 0, 0), 8.0))
 	who.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED  # the player's name
 	v.add_child(who)
 	v.add_child(HSeparator.new())
 	var settings := UI.button("Settings", 16, Color("3d6b5c"))
+	T.button(settings, 30, T.BACK, T.BACK)
+	settings.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	settings.custom_minimum_size.y = 40
 	settings.pressed.connect(open_settings)
 	v.add_child(settings)
 	start_menu_first = settings
 	if OS.is_debug_build():  # developer panel (debug_menu.gd): editor runs and debug exports only
 		var dbg := UI.button("Debug", 16, Color("ff8a3d"))
+		T.button(dbg, 30, T.BACK, T.BACK)
+		dbg.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		dbg.custom_minimum_size.y = 40
 		dbg.pressed.connect(func():
 			start_menu.visible = false
 			debug_requested.emit())
 		v.add_child(dbg)
 	var off := UI.button("Log Off", 16, Color("555c78"))
+	T.button(off, 30, T.BACK, T.BACK)
+	off.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	off.custom_minimum_size.y = 40
 	off.pressed.connect(func(): log_off.emit())
 	v.add_child(off)
 	var down := UI.button("Shut Down", 16, Color("8a3b3b"))
+	T.button(down, 30, T.BACK, T.BACK)
+	down.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	down.custom_minimum_size.y = 40
 	down.pressed.connect(func(): shut_down.emit())
 	v.add_child(down)
@@ -274,10 +295,10 @@ func _refresh_tasks() -> void:
 	for w in open_windows:
 		var on: bool = w == window
 		var app := _app_of(w)
-		var b := UI.button("" if not app.is_empty() else String(w.title), 13, ACCENT if on else Color("3a3f58"))
+		var b := UI.button("" if not app.is_empty() else String(w.title), 13)
+		T.button(b, 24, T.BAR, T.INK if on else T.LINE)
 		b.custom_minimum_size = Vector2(44 if not app.is_empty() else 120, 36)
 		b.focus_mode = Control.FOCUS_NONE
-		b.add_theme_stylebox_override("normal", UI.style(ACCENT.darkened(0.35) if on else Color(1, 1, 1, 0.06), ACCENT if on else Color(1, 1, 1, 0.12), 6, 1 if on else 1, 4.0))
 		b.tooltip_text = String(w.title)
 		if not app.is_empty():  # the app's desktop icon, half size, centered on the button
 			var ic = Icon.new()

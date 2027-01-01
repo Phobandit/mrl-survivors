@@ -6,6 +6,7 @@ extends PanelContainer
 
 signal clicked(thread_id: String)
 
+const T = preload("res://scripts/ui/pc/pc_theme.gd")
 const PT = preload("res://scripts/ui/pc/parley/parley_theme.gd")
 const Avatar = preload("res://scripts/ui/pc/parley/parley_avatar.gd")
 const WIDTH := 340.0
@@ -21,11 +22,7 @@ var _row: HBoxContainer
 
 
 func _ready() -> void:
-	var s := PT.box(Color(0.11, 0.115, 0.13, 0.97), 10, 12)
-	s.border_color = Color(1, 1, 1, 0.08)
-	s.set_border_width_all(1)
-	s.shadow_color = Color(0, 0, 0, 0.45)
-	s.shadow_size = 10
+	var s := T.box(T.BACK, T.INK, 12.0)
 	add_theme_stylebox_override("panel", s)
 	custom_minimum_size.x = WIDTH
 	anchor_left = 1
