@@ -33,6 +33,7 @@ const MINE_TRIGGER := 34.0
 const MAX_MINES := 12
 var throws := 0
 var mines: Array = []          # Proximity Mines: {"pos", "t", "blink"}
+var mine_layer: Node2D        # Test Lab: draws them under the enemies
 var carpet_t := 10.0
 var carpet: Array = []         # Carpet Bomb: grenades still to throw, [seconds, pos]
 
@@ -352,16 +353,28 @@ func _tick(delta: float) -> void:
 
 
 ## Proximity Mines (drawn from the grenade node, which moves with the player).
+## Test Lab: the mines are drawn by a child on the ground's depth, so enemies walk over them.
+func _draw_mines() -> void:
+	for m in mines:
+		var at: Vector2 = to_local(m["pos"])
+		mine_layer.draw_texture(MINE, (at - MINE.get_size() / 2.0).round())
+		if fmod(float(m["t"]), 0.6) < 0.15:  # its lamp blinking
+			mine_layer.draw_circle(at + Vector2(0, -3), 5.0, Color(MINE_COLOR, 0.5))
+			mine_layer.draw_rect(Rect2(at + Vector2(-1, -4), Vector2(2, 2)), Color.WHITE)
+
+
 func _draw() -> void:
+	if CreatureArt.skin_c:
+		if mine_layer == null:
+			mine_layer = Node2D.new()
+			mine_layer.z_as_relative = false  # z 0: the ground, below the enemy layer
+			mine_layer.draw.connect(_draw_mines)
+			add_child(mine_layer)
+		mine_layer.queue_redraw()
+		return
 	for m in mines:
 		var at: Vector2 = to_local(m["pos"])
 		var on: bool = fmod(float(m["t"]), 0.6) < 0.15
-		if CreatureArt.skin_c:  # Test Lab: the sprite, its lamp blinking
-			draw_texture(MINE, (at - MINE.get_size() / 2.0).round())
-			if on:
-				draw_circle(at + Vector2(0, -3), 5.0, Color(MINE_COLOR, 0.5))
-				draw_rect(Rect2(at + Vector2(-1, -4), Vector2(2, 2)), Color.WHITE)
-			continue
 		draw_circle(at, 7.0, Color(0.15, 0.13, 0.12, 0.95))
 		draw_arc(at, 7.0, 0.0, TAU, 14, Color(MINE_COLOR, 0.8), 1.5)
 		draw_circle(at, 2.5, MINE_COLOR if on else Color(MINE_COLOR, 0.35))

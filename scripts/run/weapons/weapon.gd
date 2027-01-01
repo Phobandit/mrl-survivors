@@ -565,7 +565,7 @@ func spawn_zone(pos: Vector2, r: float, damage: float, tick: float, duration: fl
 	z.tick = tick
 	z.duration = duration
 	z.color = col
-	world.add_projectile(z)
+	world.add_zone(z)
 	return z
 
 

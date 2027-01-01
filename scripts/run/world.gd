@@ -41,6 +41,7 @@ var player
 var camera: Camera2D
 var hud
 var enemy_layer: Node2D
+var ground_layer: Node2D  # Test Lab: lingering areas, under pickups and enemies
 var pickup_layer: Node2D
 var projectile_layer: Node2D
 var fx_layer: Node2D
@@ -167,6 +168,7 @@ func _ready() -> void:
 	park = bg.solids
 	bg.stage = stage
 	add_child(bg)
+	ground_layer = _layer(0)  # added first, so pickups draw over it
 	pickup_layer = _layer(0)
 	enemy_layer = _layer(1)
 	player = PlayerScript.new()
@@ -1567,6 +1569,11 @@ func _next_modal() -> void:
 
 func add_projectile(p: Node2D) -> void:
 	projectile_layer.add_child(p)
+
+
+## A lingering area (zone.gd). Test Lab draws it on the ground, under the enemies standing in it.
+func add_zone(z: Node2D) -> void:
+	(ground_layer if CreatureArt.skin_c else projectile_layer).add_child(z)
 
 
 func spawn_beam(from: Vector2, to: Vector2, width: float, color: Color) -> void:
