@@ -3,6 +3,7 @@ extends Node
 ## then exercises the summon/collection screens. Prints a report and quits.
 ## Run: godot --path . res://tests/smoke_test.tscn
 
+const TestHeroes = preload("res://tests/test_heroes.gd")
 const MainScript = preload("res://scripts/main.gd")
 
 var main
@@ -45,6 +46,7 @@ func _ready() -> void:
 	if "--relics" in OS.get_cmdline_user_args():  # 10 copies of every relic: checks they apply
 		for rid in GameData.RELICS:
 			Meta.relics[rid] = 10
+	TestHeroes.add(GameData.HEROES)
 	var hero := "solenne"
 	var hi := OS.get_cmdline_user_args().find("--hero")
 	if hi >= 0:  # --hero <id>: short run with that hero's starting weapon
@@ -740,8 +742,6 @@ func _check_attack_speed() -> void:
 	# [source, new value, old cooldown multiplier at its usual / full stack, stacks]
 	var table := [
 		["Vixen perk", float(GameData.HEROES["vixen"]["perk"]["attack_speed"]), 0.88, 1],
-		["Kairo perk", float(GameData.HEROES["kairo"]["perk"]["attack_speed"]), 0.90, 1],
-		["Tock perk", float(GameData.HEROES["tock"]["perk"]["attack_speed"]), 0.92, 1],
 		["Focus Common", float(GameData.GENERIC_TRAITS["focus"]["tiers"][0]["attack_speed"]), 0.98, 1],
 		["Focus Rare", float(GameData.GENERIC_TRAITS["focus"]["tiers"][1]["attack_speed"]), 0.96, 1],
 		["Focus Epic", float(GameData.GENERIC_TRAITS["focus"]["tiers"][2]["attack_speed"]), 0.94, 1],

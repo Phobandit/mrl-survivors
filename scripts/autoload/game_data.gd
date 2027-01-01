@@ -403,57 +403,8 @@ var MOD_LABELS := {
 # --- Heroes (gacha) ---------------------------------------------------------
 # A hero with "disabled": true is parked for now: not in Start Run, the summon pools or the glossary.
 # Its data, the save's copies and records stay; delete the key to bring the hero back.
+# Removing a hero altogether drops its copies and records from saves the next time they are written.
 var HEROES := {
-	"wren": {
-		"disabled": true,
-		"name": "Wren", "title": "Apprentice Mage", "rarity": 0, "color": Color("6fc3ff"),
-		"hp": 100, "speed": 210.0, "weapon": "pistol", "perk": {"xp_pct": 0.10},
-	},
-	"pip": {
-		"disabled": true,
-		"name": "Pip", "title": "Nimble Scout", "rarity": 0, "color": Color("9be36b"),
-		"hp": 80, "speed": 245.0, "weapon": "smg", "perk": {"magnet_pct": 0.25},
-	},
-	"brakka": {
-		"disabled": true,
-		"name": "Brakka", "title": "Ironhide Warden", "rarity": 1, "color": Color("d98a4e"),
-		"hp": 150, "speed": 180.0, "weapon": "riot_shield", "perk": {"armor": 2},
-	},
-	"vesper": {
-		"disabled": true,
-		"name": "Vesper", "title": "Storm Witch", "rarity": 1, "color": Color("b387ff"),
-		"hp": 95, "speed": 215.0, "weapon": "launcher", "perk": {"might_pct": 0.15},
-	},
-	"solenne": {
-		"disabled": true,
-		"name": "Solenne", "title": "Dawn Saint", "rarity": 2, "color": Color("ffe07a"),
-		"hp": 130, "speed": 210.0, "weapon": "shotgun", "perk": {"regen": 1.0, "area_pct": 0.20},
-	},
-	"kairo": {
-		"disabled": true,
-		"name": "Kairo", "title": "Starblade", "rarity": 2, "color": Color("ff6f91"),
-		"hp": 110, "speed": 225.0, "weapon": "smg", "perk": {"amount": 1, "attack_speed": 0.11},
-	},
-	"mirela": {
-		"disabled": true,
-		"name": "Mirela", "title": "Plague Alchemist", "rarity": 0, "color": Color("4fd1a5"),
-		"hp": 95, "speed": 205.0, "weapon": "launcher", "perk": {"area_pct": 0.15},
-	},
-	"tock": {
-		"disabled": true,
-		"name": "Tock", "title": "Clockwork Sapper", "rarity": 0, "color": Color("c9a35a"),
-		"hp": 105, "speed": 200.0, "weapon": "rifle", "perk": {"attack_speed": 0.09},
-	},
-	"lumi": {
-		"disabled": true,
-		"name": "Lumi", "title": "Spirit Caller", "rarity": 1, "color": Color("ffa8d8"),
-		"hp": 90, "speed": 215.0, "weapon": "pistol", "perk": {"xp_pct": 0.15, "magnet_pct": 0.20},
-	},
-	"grimm": {
-		"disabled": true,
-		"name": "Grimm", "title": "Harvest Reaper", "rarity": 1, "color": Color("8a8f9e"),
-		"hp": 140, "speed": 190.0, "weapon": "shotgun", "perk": {"regen": 0.6, "might_pct": 0.08},
-	},
 	"rizzi": {
 		"name": "Rizzi", "title": "Street Boss", "rarity": 2, "color": Color("f29cc0"),
 		"hp": 125, "speed": 215.0, "weapon": "shotgun", "perk": {"magnet_pct": 0.30, "regen": 0.5, "armor": 1},

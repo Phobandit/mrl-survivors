@@ -82,8 +82,7 @@ func _ready() -> void:
 			main.show_pc("desktop")  # (weapons moved to the Glossary app: use `pc glossary`)
 		"setup":  # setup [owned] [vixen] [records] [test_lab] [details [<hero id>]]: the pre-run screen
 			if "owned" in args:  # preview with a few heroes unlocked (save is restored after)
-				Meta.heroes["solenne"] = 2
-				Meta.heroes["vesper"] = 1
+				Meta.heroes["rizzi"] = 2
 				Meta.relics["whetstone"] = 2
 			if "vixen" in args:
 				Meta.heroes["vixen"] = 1
