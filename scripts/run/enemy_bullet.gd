@@ -2,6 +2,9 @@ extends Node2D
 ## A hostile projectile fired by the boss. Damages the player on contact.
 ## Registers itself in world.enemy_bullets so traits (Guardian) can destroy it.
 
+const CreatureArt = preload("res://scripts/run/creature_art.gd")
+const AnimeFx = preload("res://scripts/run/anime_fx.gd")
+
 var world
 var velocity := Vector2.ZERO
 var damage := 10.0
@@ -49,6 +52,12 @@ func _physics_process(delta: float) -> void:
 
 
 func _draw() -> void:
+	if CreatureArt.skin_c:  # Test Lab: inked pixel sprites, turned the way they fly
+		CreatureArt.glow(self, Vector2.ZERO, radius * 3.5, color, 0.3)
+		draw_set_transform(Vector2.ZERO, velocity.angle(), Vector2.ONE)
+		AnimeFx.draw_shot(self, 1 if chill.x > 0.0 else 0, radius, color)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
 	if chill.x > 0.0:  # ice shard: a glinting diamond pointing where it flies
 		var d := velocity.normalized() if velocity != Vector2.ZERO else Vector2.RIGHT
 		var s := d.orthogonal()

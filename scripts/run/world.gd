@@ -11,6 +11,7 @@ const BossScript = preload("res://scripts/run/boss.gd")
 const PropScript = preload("res://scripts/run/prop.gd")
 const PickupScript = preload("res://scripts/run/pickup.gd")
 const ShrineScript = preload("res://scripts/run/shrine.gd")
+const SlashFx = preload("res://scripts/run/slash_fx.gd")
 const EffectScript = preload("res://scripts/run/effect.gd")
 const BackgroundScript = preload("res://scripts/run/background.gd")
 const HudScript = preload("res://scripts/run/hud.gd")
@@ -43,6 +44,8 @@ var enemy_layer: Node2D
 var pickup_layer: Node2D
 var projectile_layer: Node2D
 var fx_layer: Node2D
+var hit_marks := 0        # Test Lab: crossed-cut marks alive (capped)
+var shake_amp := 0.0      # Test Lab: camera jolt in pixels, dies away fast
 
 var enemies: Array = []
 var pickups: Array = []
@@ -1117,7 +1120,7 @@ func _death_burst(e) -> void:
 	burst_depth += 1
 	var prev = dmg_source
 	dmg_source = b.get("source")
-	spawn_effect("ring", e.position, b["color"], r, 0.3)
+	spawn_effect("burst", e.position, b["color"], r, 0.3)
 	for o in query_enemies(e.position, r):
 		if o != e and e.position.distance_to(o.position) <= r + o.radius:
 			o.take_damage(float(b["damage"]) * float(player.stats["area_damage"]))
@@ -1134,7 +1137,7 @@ func _ember_blast(e) -> void:
 	var r: float = EMBER_BLAST_RADIUS * float(player.stats["area"]) + e.radius
 	var dmg: float = e.max_hp * 0.3 * float(player.stats["area_damage"])
 	burst_depth += 1
-	spawn_effect("ring", e.position, EMBER_COLOR, r, 0.3)
+	spawn_effect("burst", e.position, EMBER_COLOR, r, 0.3)
 	Sfx.play("explode_small", -4.0, 0.5)
 	for o in query_enemies(e.position, r):
 		if o != e and not o.dead and not o.is_prop and e.position.distance_to(o.position) <= r + o.radius:
@@ -1221,6 +1224,7 @@ func maybe_poison_cloud(e) -> void:
 	var dps: float = float(e.dots["poison"]["dps"]) if e.dots.has("poison") else 0.0
 	var z = w.spawn_zone(e.position, GameData.POISON_CLOUD_RADIUS * float(player.stats["area"]), 0.0, 0.5, GameData.POISON_CLOUD_TIME, GameData.DOT_COLORS["poison"])
 	z.wander = GameData.POISON_CLOUD_WANDER
+	z.style = 8  # Test Lab: AnimeFx.TOXIC
 	z.on_tick = func(zz):
 		for o in query_enemies(zz.position, zz.radius):
 			if not o.dead and not o.is_prop and o.position.distance_to(zz.position) <= zz.radius + o.radius:
@@ -1568,6 +1572,16 @@ func spawn_beam(from: Vector2, to: Vector2, width: float, color: Color) -> void:
 
 
 func spawn_slash(pos: Vector2, angle: float, reach: float, arc: float, color: Color) -> void:
+	if CreatureArt.skin_c:  # Test Lab: the anime slash, following the hero
+		var slash = SlashFx.new()
+		slash.follow = player if pos.distance_to(player.position) < 1.0 else null
+		slash.position = pos + player.hand() if slash.follow != null else pos
+		slash.reach = reach
+		slash.facing = angle
+		slash.arc = arc
+		slash.color = color
+		fx_layer.add_child(slash)
+		return
 	var fx = spawn_effect("slash", pos, color, reach, 0.18)
 	fx.rotation = angle
 	fx.arc_angle = arc
@@ -1588,8 +1602,37 @@ func spawn_effect(kind: String, pos: Vector2, color: Color, radius: float = 0.0,
 	fx.text = Loc.t(text) if kind == "text" else text  # pop-up words are translated; damage numbers aren't
 	fx.font_size = font_size
 	fx.position = pos
+	if CreatureArt.skin_c and kind == "text" and font_size >= 14 and text.ends_with("!"):
+		fx.duration = duration * 1.4  # a move's name stays up long enough to land
+	if CreatureArt.skin_c and kind == "crack":
+		pickup_layer.add_child(fx)  # on the ground, under everyone
+		return fx
+	if CreatureArt.skin_c and kind == "boom":
+		fx.duration = duration * 2.1  # impact frames, then fire turning to ink
+		spawn_effect("crack", pos, color, radius * 0.95, 1.1)
+		shake(clampf(radius / 16.0, 2.0, 7.0))
 	fx_layer.add_child(fx)
 	return fx
+
+
+## Test Lab: a melee blow leaves a crossed cut on what it hit.
+func spawn_hit(pos: Vector2, color: Color, size: float) -> void:
+	if not CreatureArt.skin_c or hit_marks >= 12:
+		return
+	hit_marks += 1
+	spawn_effect("hit", pos, color, size, 0.24)
+
+
+func shake(pixels: float) -> void:
+	if CreatureArt.skin_c:
+		shake_amp = maxf(shake_amp, pixels)
+
+
+func _process(delta: float) -> void:
+	if camera == null or (shake_amp <= 0.0 and camera.offset == Vector2.ZERO):
+		return
+	shake_amp = maxf(0.0, shake_amp - delta * 30.0)
+	camera.offset = Vector2(randf_range(-shake_amp, shake_amp), randf_range(-shake_amp, shake_amp)).round()
 
 
 func spawn_damage_number(pos: Vector2, amount: float, crit: bool = false) -> void:

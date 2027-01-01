@@ -3,6 +3,9 @@ extends "res://scripts/run/weapons/weapon.gd"
 ## "radius" = reach. Traits: whirlwind/heavy/twin, rend/headsman/bloodthirst,
 ## wave/backswing/chop, frenzy/sunder/cripple, earthsplitter/harvest/warcry.
 
+const CreatureArt = preload("res://scripts/run/creature_art.gd")
+const HELD := preload("res://assets/weapons/greataxe_c_held.png")  # haft along +x, main blade on the -y side
+const HELD_AXIS := 28.0        # the haft's centre row in that picture
 const COLOR := Color("d8434e")
 const EDGE := Color("f2e6d0")
 const BLOOD := Color("c8323c")
@@ -13,6 +16,7 @@ var aim := Vector2.RIGHT
 var swings := 0
 var swing_anim := 0.0
 var swing_from := 0.0          # start angle of the swing being animated (relative to aim)
+var swing_span := ARC          # how far round it goes (Test Lab's axe follows the slash)
 var pending: Array = []        # Backswing: [seconds left, angle]
 var frenzy := 0.0              # Blood Frenzy bonus swing speed (0..0.4)
 var frenzy_t := 0.0
@@ -99,6 +103,7 @@ func _swing(angle: float, damage: float, arc: float, r: float) -> int:
 	Sfx.play("bash", -3.0, 0.8)
 	swing_anim = SWING_TIME
 	swing_from = -minf(arc, PI) / 2.0
+	swing_span = arc
 	world.spawn_slash(player.position, angle, r, arc, COLOR)
 	var hits := 0
 	for e in world.query_enemies(player.position, r):
@@ -117,6 +122,7 @@ func _swing(angle: float, damage: float, arc: float, r: float) -> int:
 
 ## A hit that bursts the enemy on death with Bloodwave.
 func _hit(e, damage: float, kb: Vector2) -> void:
+	world.spawn_hit(e.position, COLOR, minf(e.radius, 24.0) + 8.0)
 	if not has("ev_bloodwave") or e.is_prop:
 		deal(e, damage, kb)
 		return
@@ -132,6 +138,9 @@ func _slam() -> void:
 	var r := _reach() * 2.0
 	Sfx.play("quake")
 	world.spawn_effect("ring", player.position, COLOR, r, 0.4)
+	if CreatureArt.skin_c:
+		world.spawn_effect("crack", player.position, COLOR, r * 0.8, 1.3)
+		world.shake(7.0)
 	swing_anim = SWING_TIME
 	for e in world.query_enemies(player.position, r):
 		var diff: Vector2 = e.position - player.position
@@ -244,8 +253,16 @@ func _draw() -> void:
 	if swing_anim > 0.0:
 		var k := 1.0 - swing_anim / SWING_TIME
 		ang = aim.angle() + swing_from + (-2.0 * swing_from) * k
-	draw_set_transform(Vector2.ZERO, ang, Vector2.ONE)
+		if CreatureArt.skin_c:  # whip round with the slash's leading edge
+			ang = aim.angle() + swing_span * (0.5 - pow(1.0 - k, 3.0))
+	draw_set_transform(player.hand(), ang, Vector2.ONE)
 	var d: float = player.radius + 10.0
+	if CreatureArt.skin_c:  # Test Lab: the reaver axe sprite, 1:1
+		draw_texture(HELD, Vector2(player.radius - 8.0, -HELD_AXIS))
+		if momentum > 0:
+			draw_arc(Vector2(player.radius + 48.0, -12), 16.0, 0.0, TAU, 16, Color(COLOR, 0.25 + 0.1 * momentum), 2.0)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
 	draw_line(Vector2(d - 6.0, 0), Vector2(d + 34.0, 0), Color("6b4a2e"), 4.0)
 	var hx := d + 30.0
 	var blade := PackedVector2Array([Vector2(hx - 6, -2), Vector2(hx - 2, -16), Vector2(hx + 12, -20), Vector2(hx + 10, -2)])

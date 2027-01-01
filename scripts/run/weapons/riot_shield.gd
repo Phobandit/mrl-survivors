@@ -4,6 +4,8 @@ extends "res://scripts/run/weapons/weapon.gd"
 ## back and stunning them. Traits: charge/wall/tower, spikes/reinforced/second_wind,
 ## concuss/shockwave/rebound, deflect/riot/intimidate, aegis/quake/phalanx.
 
+const CreatureArt = preload("res://scripts/run/creature_art.gd")
+const HELD := preload("res://assets/weapons/shield_c.png")
 const COLOR := Color("8fb0d8")
 const RIM := Color("e6f0ff")
 const AIM_RANGE := 320.0
@@ -98,6 +100,7 @@ func _bash(r: float, arc: float, damage: float, stun: float, quake: bool) -> voi
 		if arc < TAU and absf(wrapf(diff.angle() - aim.angle(), -PI, PI)) > arc / 2.0 + 0.2:
 			continue
 		var was_stunned: bool = e.is_stunned()
+		world.spawn_hit(e.position, COLOR, 14.0)
 		deal(e, damage * (3.0 if has("ev_stunlock") and was_stunned else 1.0), diff.normalized() * (520.0 if quake else 380.0))
 		if not e.is_prop:
 			struck += 1
@@ -275,7 +278,38 @@ func _retaliate() -> void:
 	_bash(_radius(), TAU, dmg() * 1.5, _stun_time(), false)
 
 
+## Test Lab: the shield stands upright at `at`; only its guard arc turns with the aim.
+func _draw_shield(at: Vector2, alpha: float = 1.0) -> void:
+	draw_texture(HELD, (at - HELD.get_size() / 2.0).round(), Color(1, 1, 1, alpha))
+
+
+func _draw_anime() -> void:
+	var push := 10.0 * sin(bash_anim / 0.18 * PI) if bash_anim > 0.0 else 0.0
+	var d: float = player.radius + 22.0 + push
+	draw_set_transform(player.hand(), 0.0, Vector2.ONE)
+	if has("wall"):
+		draw_arc(Vector2.ZERO, d, 0.0, TAU, 40, Color(COLOR, 0.25), 2.0)
+	draw_arc(Vector2.ZERO, d + 14.0, aim.angle() - 0.6, aim.angle() + 0.6, 20, Color(RIM, 0.55), 2.0)
+	if has("ev_battery") and battery > 0.0:
+		var k := battery / BATTERY_MAX
+		var glow := 1.0 if k < 1.0 else 0.6 + 0.4 * sin(Time.get_ticks_msec() / 90.0)
+		draw_arc(Vector2.ZERO, d + 19.0, aim.angle() - 0.6 * k, aim.angle() + 0.6 * k, 16, Color(BATTERY_COLOR, 0.9 * glow), 3.0)
+	if has("spikes"):
+		for i in 3:
+			var a := aim.angle() + (i - 1) * 0.5
+			var base := Vector2.from_angle(a) * (d + 14.0)
+			draw_colored_polygon(PackedVector2Array([base + Vector2.from_angle(a + 1.57) * 3.0, base + Vector2.from_angle(a) * 8.0, base - Vector2.from_angle(a + 1.57) * 3.0]), RIM)
+	_draw_shield(aim * d)
+	if phalanx_left > 0.0:
+		var fade := clampf(phalanx_left / 0.4, 0.0, 1.0)
+		for k in 3:
+			_draw_shield(Vector2.from_angle(phalanx_angle + TAU * k / 3.0) * PHALANX_ORBIT, fade)
+
+
 func _draw() -> void:
+	if CreatureArt.skin_c:
+		_draw_anime()
+		return
 	var push := 10.0 * sin(bash_anim / 0.18 * PI) if bash_anim > 0.0 else 0.0
 	draw_set_transform(Vector2.ZERO, aim.angle(), Vector2.ONE)
 	var d: float = player.radius + 22.0 + push  # clear of the hero art

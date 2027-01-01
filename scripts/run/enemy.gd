@@ -56,6 +56,7 @@ var glow := false       # molten cracks (Emberfall enemies)
 var frost := false      # icy sheen and pale eyes (Frostveil enemies)
 # Combat ability (GameData.ENEMY_ABILITIES), driven by World through ability_tick()
 const ShotScript = preload("res://scripts/run/enemy_bullet.gd")
+const AnimeStatus = preload("res://scripts/run/anime_status.gd")
 const CreatureArt = preload("res://scripts/run/creature_art.gd")
 var walk_phase := 0.0  # walk animation phase (animate())
 var face_dir := 1.0    # +1 = heading right, -1 = heading left (hand-made sprites mirror to face their way)
@@ -856,6 +857,9 @@ func status_tint(c: Color) -> Color:
 
 
 func _draw_status(r: float) -> void:
+	if CreatureArt.skin_c:  # Test Lab: inked anime versions
+		AnimeStatus.enemy(self, r)
+		return
 	var ice: Color = GameData.CHILL_COLOR
 	# Frost: crystals while frozen, else a rim that fills as the Chill meter builds
 	if frozen_t > 0.0:

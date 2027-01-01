@@ -1,4 +1,8 @@
 extends "res://scripts/run/weapons/weapon.gd"
+
+const CreatureArt = preload("res://scripts/run/creature_art.gd")
+const TURRET_BASE := preload("res://assets/weapons/turret_base_c.png")
+const TURRET_HEAD := preload("res://assets/weapons/turret_head_c.png")  # barrels along +x
 ## Viper SMG: rapid bursts of inaccurate rounds at the nearest enemy.
 ## "count" = rounds per burst, fired ROUND_GAP apart. Traits: mag/tracer/light,
 ## spray/laser/frostbite, hose/hot/twin, toxic (Winter Rounds)/livewire (Deep Freeze)/corrode
@@ -166,6 +170,13 @@ func _draw() -> void:
 		var at: Vector2 = to_local(s["pos"])
 		var a: Vector2 = s["aim"]
 		var fade := clampf(float(s["t"]) / 0.5, 0.0, 1.0)
+		if CreatureArt.skin_c:  # Test Lab: tripod and a gun that turns (mirrored rather than upside down)
+			var tint := Color(1, 1, 1, fade)
+			draw_texture(TURRET_BASE, (at + Vector2(-TURRET_BASE.get_width() / 2.0, -8.0)).round(), tint)
+			draw_set_transform(at + Vector2(0, -10), a.angle(), Vector2(1, -1.0 if a.x < 0.0 else 1.0))
+			draw_texture(TURRET_HEAD, Vector2(-10.0, -TURRET_HEAD.get_height() / 2.0), tint)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			continue
 		draw_circle(at, 11.0, Color(0.1, 0.16, 0.13, 0.9 * fade))
 		draw_arc(at, 11.0, 0.0, TAU, 18, Color(SENTRY_COLOR, fade), 2.0)
 		draw_line(at, at + a * 16.0, Color(SENTRY_COLOR.lightened(0.3), fade), 4.0)

@@ -17,6 +17,7 @@ const WEAPON_SCRIPTS := {
 # Weapon slots: two ranged and one melee-only. When a kind's slots are full, new weapons of that
 # kind stop appearing in level-up choices.
 const CreatureArt = preload("res://scripts/run/creature_art.gd")
+const AnimeStatus = preload("res://scripts/run/anime_status.gd")
 const MAX_RANGED := 2
 const MAX_MELEE := 1
 const MAX_WEAPONS := MAX_RANGED + MAX_MELEE
@@ -56,6 +57,7 @@ var dodge_t := 0.0             # > 0: dashing / still untouchable after a dash
 var dodge_dash := 0.0          # > 0: still moving in the dash
 var dodge_dir := Vector2.RIGHT
 var dodges := 0
+var dodge_ghosts := 0          # Test Lab: counts afterimages, so they alternate colour
 var ghosts: Array = []         # afterimages: [world position, age]
 var chill_t := 0.0             # > 0: Chilled (Frostveil): walking is slowed by chill_amount
 var chill_amount := 0.0
@@ -140,6 +142,8 @@ func _physics_process(delta: float) -> void:
 		_move(dodge_dir * float(stats["dodge_dist"]) / GameData.DODGE_TIME * step)
 		walk_t += delta
 		ghosts.append([position, 0.0])
+		if CreatureArt.skin_c:
+			AnimeStatus.ghost(self)
 	elif moving:
 		_move(dir * float(stats["speed"]) * chill_mult() * delta)
 		walk_t += delta
@@ -516,7 +520,9 @@ func _draw() -> void:
 	var body := Vector2(0, -bob)
 
 	# Dodge afterimages, fading out behind the dash
-	for g in ghosts:
+	if CreatureArt.skin_c:
+		AnimeStatus.speed_lines(self)
+	for g in ([] if CreatureArt.skin_c else ghosts):
 		var ga: float = 0.45 * (1.0 - float(g[1]) / 0.25)
 		var off: Vector2 = g[0] - position
 		if sprite != null:
@@ -542,11 +548,19 @@ func _draw() -> void:
 	var i := 0
 	for bid in buffs:
 		var a := walk_t * 3.0 + Time.get_ticks_msec() / 400.0 + i * TAU / buffs.size()
-		draw_circle(body + Vector2.from_angle(a) * (radius + 9.0), 3.0, GameData.POWERUPS[bid]["color"])
+		if CreatureArt.skin_c:
+			AnimeStatus.star(self, body + Vector2.from_angle(a) * (radius + 11.0), 5.0, GameData.POWERUPS[bid]["color"])
+		else:
+			draw_circle(body + Vector2.from_angle(a) * (radius + 9.0), 3.0, GameData.POWERUPS[bid]["color"])
 		i += 1
 	if shield > 0.0:
-		_draw_shield(body)
-	if chill_t > 0.0:  # Chilled: a frosty ring with ice crystals around the feet
+		if CreatureArt.skin_c:
+			AnimeStatus.overshield(self, body)
+		else:
+			_draw_shield(body)
+	if chill_t > 0.0 and CreatureArt.skin_c:
+		AnimeStatus.chilled(self, body)
+	elif chill_t > 0.0:  # Chilled: a frosty ring with ice crystals around the feet
 		var cc: Color = GameData.CHILL_COLOR
 		var fade := clampf(chill_t / 0.4, 0.0, 1.0)
 		draw_set_transform(Vector2(0, radius * 0.9), 0.0, Vector2(1.0, 0.4))
@@ -599,6 +613,17 @@ func _lab_sprite() -> Texture2D:
 	return load(path) as Texture2D if ResourceLoader.exists(path) else null
 
 
+## Test Lab: where this hero's hands are, from the hit circle, so held weapons and swings are drawn there (looks only).
+func hand() -> Vector2:
+	return GameData.HEROES[hero_id].get("sprite_c_hand", Vector2.ZERO) if CreatureArt.skin_c else Vector2.ZERO
+
+
+## Test Lab's 8-facing sheet for this hero ("sprite_c_walk" or "sprite_c_idle8"), or null.
+func _lab_sheet(key: String) -> Texture2D:
+	var path: String = GameData.HEROES[hero_id].get(key, "")
+	return load(path) as Texture2D if path != "" and ResourceLoader.exists(path) else null
+
+
 ## Hero artwork, about 66 px tall with the feet just below the hit circle. It mirrors to face
 ## the way the hero last moved and flickers while invulnerable after a hit.
 func _draw_sprite(body: Vector2, tint: Color = Color.WHITE) -> void:
@@ -613,6 +638,26 @@ func _draw_sprite(body: Vector2, tint: Color = Color.WHITE) -> void:
 			add_child(art_sprite)
 		var hero: Dictionary = GameData.HEROES[hero_id]
 		var frames := int(hero.get("sprite_c_frames", 1))
+		var key := "sprite_c_walk" if moving else "sprite_c_idle8"
+		var sheet := _lab_sheet(key)
+		if sheet != null:  # all eight facings are their own frames, so nothing mirrors
+			var columns := int(hero.get(key + "_frames", 8))
+			var cell := sheet.get_size() / Vector2(columns, 8)
+			var row := posmod(roundi(atan2(facing.x, facing.y) / (PI / 4.0)), 8)  # 0 = toward the camera, then anticlockwise on screen
+			var clock := walk_t if moving else Time.get_ticks_msec() * 0.001
+			art_sprite.frame = 0
+			art_sprite.texture = sheet
+			art_sprite.hframes = columns
+			art_sprite.vframes = 8
+			art_sprite.frame = row * columns + int(clock * float(hero.get(key + "_fps", 10.0))) % columns
+			art_sprite.scale = Vector2.ONE
+			art_sprite.position = body + Vector2(-floorf(cell.x * 0.5), radius + 2.0 - float(hero.get(key + "_feet", cell.y)))
+			art_sprite.visible = true
+			var blw := invuln > 0.0 and int(invuln * 20.0) % 2 == 0
+			art_sprite.modulate = Color(1.6, 1.6, 1.6, 0.7) if blw and tint == Color.WHITE else tint
+			return
+		art_sprite.frame = 0
+		art_sprite.vframes = 1
 		art_sprite.texture = lab_tex
 		art_sprite.hframes = frames
 		art_sprite.frame = int(Time.get_ticks_msec() * 0.001 * float(hero.get("sprite_c_fps", 0.0))) % frames

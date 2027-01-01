@@ -1,4 +1,7 @@
 extends "res://scripts/run/weapons/weapon.gd"
+
+const CreatureArt = preload("res://scripts/run/creature_art.gd")
+const DRONE := preload("res://assets/weapons/drone_c.png")
 ## Vanguard Rifle: accurate piercing bursts at long range. "count" = rounds per burst.
 ## Traits: marksman/auto/barrel, ap/incendiary (Marking Rounds)/headhunter, grenade/suppress (Arc Rounds)/bayonet,
 ## explosive/shred/execute, overwatch/sweep/drone.
@@ -175,7 +178,7 @@ func on_projectile_hit(p, e) -> void:
 ## Explosive Rounds: a small blast around the enemy a round hit (not the enemy itself).
 func _blast(pos: Vector2, damage: float, skip) -> void:
 	var r := 48.0 * area()
-	world.spawn_effect("ring", pos, GRENADE_COLOR.lerp(Color("ffb347"), 0.6), r, 0.18)
+	world.spawn_effect("burst", pos, GRENADE_COLOR.lerp(Color("ffb347"), 0.6), r, 0.18)
 	Sfx.play("explode_small", -8.0, 1.6)
 	for o in world.query_enemies(pos, r):
 		if o != skip and not o.dead and o.position.distance_to(pos) <= r + o.radius:
@@ -210,7 +213,7 @@ func on_projectile_expire(p) -> void:
 	if p.tags.has("grenade"):
 		var r := 70.0 * area()
 		Sfx.play("explode_small")
-		world.spawn_effect("ring", p.position, GRENADE_COLOR, r, 0.3)
+		world.spawn_effect("boom", p.position, GRENADE_COLOR, r, 0.3)
 		aoe(p.position, r, dmg() * 2.0, 220.0)
 		if has("p_frostnade"):
 			for e in world.query_enemies(p.position, r):
@@ -248,6 +251,10 @@ func _draw() -> void:
 	if not has("drone"):
 		return
 	var at := Vector2.from_angle(drone_angle) * DRONE_ORBIT
+	if CreatureArt.skin_c:  # Test Lab: the sprite, bobbing
+		at.y += roundf(2.0 * sin(Time.get_ticks_msec() / 140.0))
+		draw_texture(DRONE, (at - DRONE.get_size() / 2.0).round())
+		return
 	draw_circle(at, 7.0, Color(0.12, 0.12, 0.16, 0.95))
 	draw_arc(at, 7.0, 0.0, TAU, 14, DRONE_COLOR, 2.0)
 	for k in 2:

@@ -2,6 +2,19 @@ extends Control
 ## Draws a weapon's icon on a disc in the weapon's color, scaled to fit the control.
 ## dimmed = draw it faded (e.g. not available).
 
+const CreatureArt = preload("res://scripts/run/creature_art.gd")
+const LAB_ICONS := {  # Test Lab: painted sprites replace the drawn icons
+	"pistol": preload("res://assets/weapons/pistol_c.png"),
+	"shotgun": preload("res://assets/weapons/shotgun_c.png"),
+	"smg": preload("res://assets/weapons/smg_c.png"),
+	"rifle": preload("res://assets/weapons/rifle_c.png"),
+	"launcher": preload("res://assets/weapons/launcher_c.png"),
+	"riot_shield": preload("res://assets/weapons/riot_shield_c.png"),
+	"greataxe": preload("res://assets/weapons/greataxe_c.png"),
+	"rapier": preload("res://assets/weapons/rapier_c.png"),
+	"grenade": preload("res://assets/weapons/grenade_c.png"),
+}
+
 const COLORS := {
 	"pistol": Color("ff5fa8"), "shotgun": Color("ffb347"),
 	"smg": Color("7dffb0"), "rifle": Color("9fd0ff"), "launcher": Color("ff8a3d"), "riot_shield": Color("8fb0d8"),
@@ -27,13 +40,17 @@ func _draw() -> void:
 ## The weapon's disc and art, centred on c with radius s (also used by WeaponSlot).
 func _draw_weapon(c: Vector2, s: float) -> void:
 	var col: Color = color_of(weapon_id)
-	draw_circle(c, s, col.darkened(0.78))
+	draw_circle(c, s, col.darkened(0.6 if CreatureArt.skin_c else 0.78))  # Test Lab: the darker art needs a lighter disc
 	draw_arc(c, s, 0.0, TAU, 48, col.darkened(0.3), maxf(2.0, s * 0.06))
 	var k := s / 32.0  # art on a 64 x 64 grid centered on c
 	var p := func(x: float, y: float) -> Vector2: return c + Vector2(x, y) * k
 	var metal := Color("4a5160")
 	var light := Color("c9d0dc")
-	match weapon_id:
+	if CreatureArt.skin_c and LAB_ICONS.has(weapon_id):
+		var tex: Texture2D = LAB_ICONS[weapon_id]
+		var fit := tex.get_size() * (s * 1.7 / maxf(tex.get_width(), tex.get_height()))
+		draw_texture_rect(tex, Rect2(c - fit / 2.0, fit), false)
+	match "" if CreatureArt.skin_c and LAB_ICONS.has(weapon_id) else weapon_id:
 		"pistol":
 			draw_rect(Rect2(p.call(-18, -10), Vector2(32, 9) * k), metal)
 			draw_rect(Rect2(p.call(-18, -10), Vector2(32, 3) * k), light)

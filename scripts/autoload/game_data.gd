@@ -466,6 +466,9 @@ var HEROES := {
 		"sprite": "res://assets/heroes/vixen_voss.png",
 		"sprite_c": "res://assets/heroes/vixen_voss_c_idle.png", "sprite_c_height": 130.0,  # Test Lab only: the pixel-art body (player.gd _lab_sprite); "sprite_c_height" = on-screen px
 		"sprite_c_frames": 4, "sprite_c_fps": 4.0, "sprite_c_center": 55.5,  # an idle strip; "center" = where her feet are across one frame
+		"sprite_c_walk": "res://assets/heroes/vixen_voss_c_walk.png", "sprite_c_walk_fps": 10.0, "sprite_c_walk_feet": 106.0,  # while moving: 8 frames per row, rows s se e ne n nw w sw, drawn at 1:1; "feet" = the ground row in a cell
+		"sprite_c_idle8": "res://assets/heroes/vixen_voss_c_idle8.png", "sprite_c_idle8_frames": 4, "sprite_c_idle8_fps": 3.0, "sprite_c_idle8_feet": 107.0,  # standing still: same rows, breathing
+		"sprite_c_hand": Vector2(0, -27),  # held weapons are drawn here, up from the hit circle
 	},
 }
 

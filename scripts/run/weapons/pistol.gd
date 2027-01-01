@@ -156,6 +156,7 @@ func on_dodge(dir: Vector2) -> void:
 	for i in GameData.DASH_TRAIL_PIECES:
 		var at: Vector2 = player.position + dir * dist * (float(i) + 0.5) / GameData.DASH_TRAIL_PIECES
 		var z = spawn_zone(at, GameData.DASH_TRAIL_RADIUS * area(), 0.0, 0.5, GameData.DASH_TRAIL_TIME, FOX_COLOR)
+		z.style = Zone.AnimeFx.FIRE
 		z.on_tick = _trail_tick
 
 

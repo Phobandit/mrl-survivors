@@ -1,4 +1,7 @@
 extends "res://scripts/run/weapons/weapon.gd"
+
+const CreatureArt = preload("res://scripts/run/creature_art.gd")
+const MINE := preload("res://assets/weapons/mine_c.png")
 ## Tactical Grenades: lobbed into the thickest crowd nearby. Every blast debuffs what it hits:
 ## Weaken (enemies deal 30% less damage) and a 20% slow, for "duration" seconds.
 ## Traits: flashbang (Rot Grenades)/frag/impact, smoke/disruptor/emp, sticky/cluster/mines, nerve/cryo (Corrosive
@@ -130,7 +133,7 @@ func on_projectile_expire(p) -> void:
 func _blast(pos: Vector2, r: float, damage: float, full: bool) -> void:
 	damage *= area_dmg()
 	Sfx.play("explode_small", -1.0, 1.1 if full else 1.4)
-	world.spawn_effect("ring", pos, COLOR, r, 0.3)
+	world.spawn_effect("boom", pos, Color("ff9a3d"), r, 0.3)
 	var hit: Array = []
 	for e in world.query_enemies(pos, r):
 		var diff: Vector2 = e.position - pos
@@ -192,6 +195,7 @@ func _ground(pos: Vector2, r: float, col: Color, each: Callable) -> void:
 	if grounds.size() >= MAX_SMOKE:
 		return
 	var z = spawn_zone(pos, r, 0.0, 0.5, 3.0, col)
+	z.style = Zone.AnimeFx.TOXIC
 	z.on_tick = func(zz):
 		for e in world.query_enemies(zz.position, zz.radius):
 			if not e.dead and not e.is_prop and e.position.distance_to(zz.position) <= zz.radius + e.radius:
@@ -255,6 +259,7 @@ func _smoke(pos: Vector2, r: float) -> void:
 	if smokes.size() >= MAX_SMOKE:
 		return
 	var z = spawn_zone(pos, r, 0.0, 0.25, 4.0, SMOKE_COLOR)
+	z.style = Zone.AnimeFx.SMOKE
 	z.on_tick = func(zz):
 		for e in world.query_enemies(zz.position, zz.radius):
 			if not e.dead and not e.is_prop and e.position.distance_to(zz.position) <= zz.radius + e.radius:
@@ -351,6 +356,12 @@ func _draw() -> void:
 	for m in mines:
 		var at: Vector2 = to_local(m["pos"])
 		var on: bool = fmod(float(m["t"]), 0.6) < 0.15
+		if CreatureArt.skin_c:  # Test Lab: the sprite, its lamp blinking
+			draw_texture(MINE, (at - MINE.get_size() / 2.0).round())
+			if on:
+				draw_circle(at + Vector2(0, -3), 5.0, Color(MINE_COLOR, 0.5))
+				draw_rect(Rect2(at + Vector2(-1, -4), Vector2(2, 2)), Color.WHITE)
+			continue
 		draw_circle(at, 7.0, Color(0.15, 0.13, 0.12, 0.95))
 		draw_arc(at, 7.0, 0.0, TAU, 14, Color(MINE_COLOR, 0.8), 1.5)
 		draw_circle(at, 2.5, MINE_COLOR if on else Color(MINE_COLOR, 0.35))
