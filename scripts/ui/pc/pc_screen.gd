@@ -10,10 +10,14 @@ const Login = preload("res://scripts/ui/pc/pc_login.gd")
 const Desktop = preload("res://scripts/ui/pc/pc_desktop.gd")
 const Apps = preload("res://scripts/ui/pc/pc_apps.gd")
 const SaveSlots = preload("res://scripts/ui/pc/save_slot_manager.gd")
+## Everything but the disclaimer is drawn on the bedroom's monitor (monitor_frame.gd), scaled onto
+## it, so text stays at screen resolution.
+const MonitorFrame = preload("res://scripts/ui/bedroom/monitor_frame.gd")
 
 var main
 var stage := "boot"  # where to start: "disclaimer", "boot", "login" or "desktop"
 var page: Control = null  # the shown page (disclaimer, boot, login or desktop)
+var frame: Control = null    # the bedroom and its monitor, behind and around the pages
 
 
 func _ready() -> void:
@@ -32,13 +36,21 @@ func _set_page(node: Control) -> void:
 	if page != null:
 		page.queue_free()
 	page = node
-	add_child(node)
+	if node.get_script() == Disclaimer:  # before the room: the whole screen
+		add_child(node)
+		return
+	if frame == null:
+		frame = MonitorFrame.new()
+		add_child(frame)
+	frame.content.add_child(node)
 
 
 ## The fan-project disclaimer (game start only), then the boot screen.
 func show_disclaimer() -> void:
 	var d := Disclaimer.new()
-	d.finished.connect(show_boot)
+	d.finished.connect(func():
+		if main != null:
+			main.show_bedroom())
 	_set_page(d)
 
 
@@ -59,8 +71,7 @@ func show_login() -> void:
 func show_desktop(with_settings: bool = false) -> void:
 	var d := Desktop.new()
 	d.app_opened.connect(open_app)
-	d.bedroom = main != null and main.bedroom_hub
-	d.bedroom_requested.connect(func(): main.show_bedroom("pc"))
+	d.bedroom_requested.connect(func(): main.show_bedroom("use"))
 	d.log_off.connect(_on_log_off)
 	d.shut_down.connect(_on_shut_down)
 	d.language_changed.connect(func(): show_desktop(true))
@@ -92,6 +103,8 @@ func open_app(app: Dictionary) -> void:
 ## user_name: chosen on Select User for a new user ("" keeps the saved name).
 func _on_logged_in(slot: int, user_name: String) -> void:
 	SaveSlots.log_in(slot, user_name)
+	if main != null:
+		main.pc_booted = true
 	show_desktop()
 
 

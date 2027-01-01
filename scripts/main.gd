@@ -9,14 +9,16 @@ const PcScreen = preload("res://scripts/ui/pc/pc_screen.gd")
 const FeedbackNotes = preload("res://scripts/dev/feedback_notes.gd")
 const BotRun = preload("res://scripts/dev/bot_run.gd")
 const Bedroom = preload("res://scripts/ui/bedroom/bedroom_screen.gd")
+const MonitorFrame = preload("res://scripts/ui/bedroom/monitor_frame.gd")
 
 var current: Node
+var run_frame: Control = null  # the bedroom monitor a Test Lab run is drawn on
 var debug_menu: CanvasLayer = null
 var feedback: CanvasLayer = null  # dev feedback notes (F5), debug builds only
 var no_quit := false  # tests: quit_game() only emits quit_requested
 var game_mode := "standard"  # GameData.GAME_MODES id: which program runs start from
 
-var bedroom_hub := false  # Test Lab: the bedroom was opened, so the desktop offers a way back
+var pc_booted := false  # the PC has been switched on this session: no load screen or login again
 
 signal quit_requested
 
@@ -77,11 +79,19 @@ func _swap(node: Node) -> void:
 	get_tree().paused = false
 	if current:
 		current.queue_free()
+	if run_frame != null:
+		run_frame.queue_free()
+		run_frame = null
 	current = node
 	node.set("main", self)
 	# Main itself always processes (so F12 works even while paused); screens and runs pause.
 	node.process_mode = Node.PROCESS_MODE_PAUSABLE
-	add_child(node)
+	if node is Node2D and node.get("game_mode") == "test":  # a Test Lab run: on the monitor, to try it there
+		run_frame = MonitorFrame.new()
+		add_child(run_frame)
+		run_frame.host(node)
+	else:
+		add_child(node)
 
 
 ## The hub: the PC desktop (Select User when nobody is logged in). Screens' Back and the end of
@@ -129,12 +139,18 @@ func start_run() -> void:
 	Tutorial.notify("run_started")
 
 
-## Test Lab: the bedroom menu (TODO 151). from "pc" pulls the camera back from the monitors.
+## The bedroom, the menu between runs: the game opens on it after the disclaimer. from "use"
+## (leaving the PC) starts at the monitor and pulls back to the room.
 func show_bedroom(from: String = "room") -> void:
-	bedroom_hub = true
 	var room := Bedroom.new()
 	room.from = from
+	room.then = "" if from == "room" else "room"
 	_swap(room)
+
+
+## Sitting down at the PC: the first time it boots and asks for the user, then it is just on.
+func enter_pc() -> void:
+	show_pc("desktop" if pc_booted else "boot")
 
 
 ## Test Lab's Bot Run button: a run the balance bot plays, to watch. Nothing from it is saved.

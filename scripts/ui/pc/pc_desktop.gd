@@ -11,7 +11,7 @@ signal log_off
 signal shut_down
 signal language_changed  # from the Settings window: pc_screen rebuilds the desktop
 signal debug_requested   # Start > Debug (debug builds): pc_screen opens Main's debug panel
-signal bedroom_requested # Test Lab: the taskbar's Bedroom button
+signal bedroom_requested # the taskbar's Bedroom button: get up from the PC
 
 const UI = preload("res://scripts/ui/ui.gd")
 const Settings = preload("res://scripts/ui/pc/pc_settings.gd")
@@ -27,7 +27,6 @@ const StoryDirector = preload("res://scripts/story/story_director.gd")
 const TASKBAR_HEIGHT := 48.0
 const ACCENT := Color("8f74e8")
 
-var bedroom := false  # Test Lab: came from the bedroom menu, so the taskbar leads back
 var icons: Array = []
 var start_button: Button
 var start_menu: PanelContainer
@@ -140,11 +139,10 @@ func _build_taskbar() -> void:
 	start_button.custom_minimum_size = Vector2(96, 36)
 	start_button.pressed.connect(toggle_start_menu)
 	row.add_child(start_button)
-	if bedroom:
-		var room := UI.button("Bedroom", 16, Color("b0468a"))
-		room.custom_minimum_size = Vector2(120, 36)
-		room.pressed.connect(func(): bedroom_requested.emit())
-		row.add_child(room)
+	var room := UI.button("Bedroom", 16, Color("b0468a"))
+	room.custom_minimum_size = Vector2(120, 36)
+	room.pressed.connect(func(): bedroom_requested.emit())
+	row.add_child(room)
 	var user := UI.label(SaveSlots.display_name(), 15, UI.MUTED)
 	user.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED  # the player's name
 	user.size_flags_vertical = Control.SIZE_SHRINK_CENTER

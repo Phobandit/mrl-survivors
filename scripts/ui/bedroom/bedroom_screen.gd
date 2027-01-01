@@ -1,27 +1,51 @@
 extends "res://assets/bedroom/preview.gd"
-## Test Lab: the bedroom as the between-runs menu (TODO 151). The look (room, lights, dither) is
-## Art's preview.gd; this adds the three things to click. The PC takes the camera to the monitors and
-## opens the desktop (whose taskbar leads back here), the toy cabinet moves to the shelf, the bed quits.
-## Mouse, or Left/Right and Accept; Esc leaves the shelf.
+## The bedroom, the menu between runs (TODO 151, 152, 154). The look (room, lights, dither) is Art's
+## preview.gd; this adds the camera moves and what can be clicked:
+##   room: the computer (sit down at the desk), the toy cabinet (shelf), the bed (quits)
+##   desk: the monitor, keyboard or mouse (into the PC)
+## The PC itself is pc_screen.gd, which draws the desktop inside the monitor with this screen as a
+## still backdrop (interactive = false, from = "use"). Mouse, or Left/Right and Accept; Esc goes back.
 
 const UI = preload("res://scripts/ui/ui.gd")
 const SaveSlots = preload("res://scripts/ui/pc/save_slot_manager.gd")
 const MOVE_TIME := 0.7
 const ACCENT := Color("ff6ec7")
-## Click boxes in the room's own coordinates (bedroom_handover.md); the glb's node names are generic.
+## Where the 16:9 desktop goes on the main monitor, and the two desk cameras (Art's values, in Godot
+## coordinates). USE_AWAY sets how much of the width the screen fills: 0.59 = 78%.
+const SCREEN_CENTER := Vector3(0.0, 1.14, 0.192)
+const SCREEN_SIZE := Vector2(0.679, 0.382)
+const USE_AWAY := 0.59
+const USE_FOV := 45.0
+const DESK_FROM := Vector3(0.0, 1.42, 1.25)
+const DESK_LOOK := Vector3(0.0, 0.96, 0.28)
+const DESK_FOV := 52.0
+## What can be clicked in each view: boxes in the room's coordinates (the glb's node names are
+## generic). A spot may have several boxes; they light up together.
 const SPOTS := {
-	"cabinet": {"name": "Toy shelf", "box": AABB(Vector3(-1.60, 0.0, 0.0), Vector3(0.71, 2.0, 0.5))},
-	"pc": {"name": "Computer", "box": AABB(Vector3(-0.85, 0.80, 0.0), Vector3(1.70, 0.60, 0.5))},
-	"bed": {"name": "Bed: quit the game", "box": AABB(Vector3(1.05, 0.0, 0.0), Vector3(1.14, 0.75, 2.0))},
+	"room": {
+		"cabinet": {"name": "Toy shelf", "boxes": [AABB(Vector3(-1.60, 0.0, 0.0), Vector3(0.71, 2.0, 0.5))]},
+		"pc": {"name": "Computer", "boxes": [AABB(Vector3(-0.85, 0.80, 0.0), Vector3(1.70, 0.60, 0.5))]},
+		"bed": {"name": "Bed: quit the game", "boxes": [AABB(Vector3(1.05, 0.0, 0.0), Vector3(1.14, 0.75, 2.0))]},
+	},
+	"desk": {
+		"computer": {"name": "Use the computer", "boxes": [
+			AABB(Vector3(-0.36, 0.93, 0.15), Vector3(0.72, 0.42, 0.06)),   # monitor
+			AABB(Vector3(-0.28, 0.79, 0.45), Vector3(0.44, 0.04, 0.15)),   # keyboard
+			AABB(Vector3(0.21, 0.78, 0.46), Vector3(0.12, 0.07, 0.12)),    # mouse
+		]},
+	},
 }
 
 var main
-var from := "room"    # the view it opens on; "pc" pulls back to the room (coming from the desktop)
+var from := "room"    # the view it opens on: "room", "desk" or "use" (monitor filling the screen)
+var then := ""        # a view to glide to straight away (pulling back from the PC)
+var interactive := true
 var at := "room"      # the view the camera is at or heading to
 var hovered := ""
 var moving := false
 var quit_armed := false  # the bed was clicked once
 var camera: Camera3D
+var views := {}          # view name -> {"xform", "fov"}
 var overlay: Control
 var shelf_panel: PanelContainer
 var back_button: Button
@@ -31,16 +55,29 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var black := ColorRect.new()
 	black.color = Color.BLACK
+	black.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	black.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(black)
 	super._ready()
 	for c in get_children():
 		if c is TextureRect:
 			c.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for key in cameras:
+		var c: Camera3D = cameras[key]
+		views[key] = {"xform": c.global_transform, "fov": c.fov}
+	views["desk"] = {"xform": Transform3D(Basis(), DESK_FROM).looking_at(DESK_LOOK), "fov": DESK_FOV}
+	views["use"] = {"xform": Transform3D(Basis(), SCREEN_CENTER + Vector3(0, 0, USE_AWAY)), "fov": USE_FOV}
 	camera = Camera3D.new()
 	view.add_child(camera)
-	_place(cameras.get(from, cameras["room"]))
+	camera.global_transform = views[from]["xform"]
+	camera.fov = views[from]["fov"]
 	camera.current = true
+	at = from
+	if not interactive:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_process_unhandled_input(false)
+		return
 
 	overlay = Control.new()
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -66,12 +103,10 @@ func _ready() -> void:
 	back_button.position = Vector2(20, 20)
 	back_button.custom_minimum_size = Vector2(120, 44)
 	back_button.pressed.connect(func(): go("room"))
-	back_button.visible = false
+	back_button.visible = at != "room"
 	add_child(back_button)
-
-	at = from
-	if from != "room":
-		go("room")
+	if then != "":
+		go(then)
 
 
 func _shoot(_folder: String) -> void:
@@ -82,45 +117,37 @@ func _unhandled_key_input(_event: InputEvent) -> void:
 	pass  # nor are its number keys
 
 
-func _place(c: Camera3D) -> void:
-	camera.global_transform = c.global_transform
-	camera.fov = c.fov
-	camera.keep_aspect = c.keep_aspect
-	camera.near = c.near
-	camera.far = c.far
-
-
-## Glides the camera to a named view, then runs `done`.
+## Glides the camera to a view, then runs `done`.
 func go(target: String, done: Callable = Callable()) -> void:
-	if moving or not cameras.has(target):
+	if moving or not views.has(target):
 		return
 	moving = true
 	at = target
 	_hover("")
 	shelf_panel.visible = false
 	back_button.visible = false
-	var to: Camera3D = cameras[target]
 	var start := camera.global_transform
 	var start_fov := camera.fov
 	var tween := create_tween().set_trans(Tween.TRANS_SINE)
 	tween.tween_method(func(k: float):
-		camera.global_transform = start.interpolate_with(to.global_transform, k)
-		camera.fov = lerpf(start_fov, to.fov, k), 0.0, 1.0, MOVE_TIME)
+		camera.global_transform = start.interpolate_with(views[target]["xform"], k)
+		camera.fov = lerpf(start_fov, views[target]["fov"], k), 0.0, 1.0, MOVE_TIME)
 	tween.tween_callback(func():
 		moving = false
 		shelf_panel.visible = at == "shelf"
-		back_button.visible = at == "shelf"
+		back_button.visible = at == "shelf" or at == "desk"
 		if done.is_valid():
 			done.call())
 
 
 func activate(id: String) -> void:
-	if moving or at != "room":
+	if moving or not spots().has(id):
 		return
 	match id:
 		"pc":
-			Sfx.play("message")
-			go("pc", func(): main.show_pc("desktop"))
+			go("desk")
+		"computer":
+			go("use", func(): main.enter_pc())
 		"cabinet":
 			go("shelf")
 		"bed":
@@ -132,8 +159,12 @@ func activate(id: String) -> void:
 			main.quit_game()
 
 
+func spots() -> Dictionary:
+	return SPOTS.get(at, {})
+
+
 func _hover(id: String) -> void:
-	if id == hovered:
+	if id == hovered or overlay == null:
 		return
 	hovered = id
 	quit_armed = false
@@ -150,52 +181,66 @@ func _offset() -> Vector2:
 	return (size - Vector2(SIZE) * _scale()) / 2.0
 
 
+func _to_screen(point: Vector3) -> Vector2:
+	return _offset() + camera.unproject_position(point) * _scale()
+
+
+## Where the monitor's picture appears on screen in the current view.
+func screen_rect() -> Rect2:
+	var half := Vector3(SCREEN_SIZE.x, SCREEN_SIZE.y, 0.0) / 2.0
+	var top_left := _to_screen(SCREEN_CENTER + Vector3(-half.x, half.y, 0.0))
+	return Rect2(top_left, _to_screen(SCREEN_CENTER + Vector3(half.x, -half.y, 0.0)) - top_left)
+
+
 func spot_at(pos: Vector2) -> String:
 	var p := (pos - _offset()) / _scale()
 	var origin := camera.project_ray_origin(p)
 	var dir := camera.project_ray_normal(p)
 	var best := ""
 	var best_d := INF
-	for id in SPOTS:
-		var hit = (SPOTS[id]["box"] as AABB).intersects_ray(origin, dir)
-		if hit != null and origin.distance_to(hit) < best_d:
-			best_d = origin.distance_to(hit)
-			best = id
+	for id in spots():
+		for box: AABB in spots()[id]["boxes"]:
+			var hit = box.intersects_ray(origin, dir)
+			if hit != null and origin.distance_to(hit) < best_d:
+				best_d = origin.distance_to(hit)
+				best = id
 	return best
 
 
-## The outline of a spot's box as it appears on screen.
-func outline(id: String) -> PackedVector2Array:
-	var box: AABB = SPOTS[id]["box"]
-	var points := PackedVector2Array()
-	for i in 8:
-		var corner := box.get_endpoint(i)
-		if not camera.is_position_behind(corner):
-			points.append(_offset() + camera.unproject_position(corner) * _scale())
-	return Geometry2D.convex_hull(points)
+## The outlines of a spot's boxes as they appear on screen.
+func outlines(id: String) -> Array:
+	var out: Array = []
+	for box: AABB in spots()[id]["boxes"]:
+		var points := PackedVector2Array()
+		for i in 8:
+			var corner := box.get_endpoint(i)
+			if not camera.is_position_behind(corner):
+				points.append(_to_screen(corner))
+		out.append(Geometry2D.convex_hull(points))
+	return out
 
 
 func _draw_overlay() -> void:
-	if hovered == "" or at != "room":
+	if hovered == "" or not spots().has(hovered):
 		return
-	var hull := outline(hovered)
-	if hull.size() < 4:
-		return
-	overlay.draw_colored_polygon(hull.slice(0, hull.size() - 1), Color(ACCENT, 0.10))
-	overlay.draw_polyline(hull, Color(ACCENT, 0.9), 3.0, true)
-	var text: String = "Click again to quit" if quit_armed else SPOTS[hovered]["name"]
-	var box := Rect2(hull[0], Vector2.ZERO)
-	for p in hull:
-		box = box.expand(p)
+	var around := Rect2()
+	for hull: PackedVector2Array in outlines(hovered):
+		if hull.size() < 4:
+			continue
+		overlay.draw_colored_polygon(hull.slice(0, hull.size() - 1), Color(ACCENT, 0.10))
+		overlay.draw_polyline(hull, Color(ACCENT, 0.9), 3.0, true)
+		for p in hull:
+			around = Rect2(p, Vector2.ZERO) if around == Rect2() else around.expand(p)
+	var text: String = "Click again to quit" if quit_armed else spots()[hovered]["name"]
 	var font := get_theme_default_font()
 	var wide := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
-	var where := Vector2(clampf(box.get_center().x - wide / 2.0, 8.0, size.x - wide - 8.0), maxf(box.position.y - 12.0, 30.0))
+	var where := Vector2(clampf(around.get_center().x - wide / 2.0, 8.0, size.x - wide - 8.0), maxf(around.position.y - 12.0, 30.0))
 	overlay.draw_rect(Rect2(where + Vector2(-8, -22), Vector2(wide + 16, 30)), Color(0.05, 0.03, 0.09, 0.85))
 	overlay.draw_string(font, where, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color.WHITE)
 
 
 func _on_overlay_input(event: InputEvent) -> void:
-	if moving or at != "room":
+	if moving:
 		return
 	if event is InputEventMouseMotion:
 		_hover(spot_at(event.position))
@@ -208,19 +253,16 @@ func _on_overlay_input(event: InputEvent) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if moving:
 		return
-	if at == "shelf":
-		if event.is_action_pressed("ui_cancel"):
-			get_viewport().set_input_as_handled()
-			go("room")
-		return
 	var step := int(event.is_action_pressed("ui_right")) - int(event.is_action_pressed("ui_left"))
-	var ids := SPOTS.keys()
-	if step != 0:
+	var ids := spots().keys()
+	if step != 0 and not ids.is_empty():
 		var i := ids.find(hovered)
-		_hover(ids[posmod(i + step, ids.size())] if i >= 0 else "pc")
+		_hover(ids[posmod(i + step, ids.size())] if i >= 0 else ids[mini(1, ids.size() - 1)])
 	elif event.is_action_pressed("ui_accept") and hovered != "":
 		activate(hovered)
 	elif event.is_action_pressed("ui_cancel"):
+		if at != "room":
+			go("room")
 		quit_armed = false
 		overlay.queue_redraw()
 	else:

@@ -1592,6 +1592,12 @@ func _check_pc() -> void:
 			await get_tree().process_frame
 			if page_is.call(PcDisclaimer):
 				bad.append("mouse click did not continue past the disclaimer")
+	# The disclaimer leads to the bedroom; sitting down at the PC boots it
+	if main.current.get_script() != main.Bedroom:
+		bad.append("disclaimer did not lead to the bedroom")
+	main.pc_booted = false
+	main.enter_pc()
+	await get_tree().process_frame
 	if not page_is.call(PcBoot):
 		bad.append("PC did not boot")
 	else:

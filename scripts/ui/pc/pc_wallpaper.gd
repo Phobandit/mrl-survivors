@@ -3,7 +3,7 @@ extends Control
 ## cover the screen (keeping its aspect, centered). Without one it falls back to a painted
 ## gradient with soft light blobs.
 
-const WALLPAPER_PATH := "res://assets/ui/pc/wallpaper.jpg"
+const WALLPAPER_PATH := "res://assets/ui/pc/wallpapers/towers.png"
 const TOP := Color("1b2350")
 const BOTTOM := Color("4a2a63")
 const BLOBS := [[Vector2(0.78, 0.28), 0.34, Color(0.65, 0.48, 0.95, 0.10)],
@@ -17,6 +17,7 @@ var _texture: Texture2D = null
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST  # pixel art, like the room
 	if WALLPAPER_PATH != "" and ResourceLoader.exists(WALLPAPER_PATH):
 		_texture = load(WALLPAPER_PATH)
 	resized.connect(queue_redraw)
