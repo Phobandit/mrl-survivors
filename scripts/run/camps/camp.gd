@@ -121,6 +121,8 @@ func _add_squares() -> void:
 
 ## Tests: after swapping the layout, takes the new fences (the old ones stay far from everything).
 func obstacles_reset(obstacles) -> void:
+	_built_for = -1
+	flow.clear()
 	for r in solid_rects():
 		obstacles.add(r)
 	shut_gates(obstacles)
@@ -129,6 +131,7 @@ func obstacles_reset(obstacles) -> void:
 ## The inner gates start shut: solid to walkers and shots.
 func shut_gates(obstacles) -> void:
 	gate_ids.clear()
+	_built_for = -1
 	for g in layout.get("inner_gates", []):
 		gate_ids.append(obstacles.add(Rect2(g["rect"].position + position, g["rect"].size)))
 
@@ -419,7 +422,37 @@ func _cell_center(c: Vector2i) -> Vector2:
 	return (Vector2(c) + Vector2(0.5, 0.5)) * Layout.TILE - layout["half"]
 
 
+# Steering runs for every chaser near a camp, every tick (feedback 149: it was the camps' lag), so
+# what stands in the way is gathered once per gate state and looked up from then on.
+var _blockers: Array[Rect2] = []  # everything a clear line has to miss, grown by BODY
+var _walk := {}                   # square -> walkable
+var _built_for := -1              # the open_level both were built for (-1 = rebuild)
+
+
+func _refresh_blockers() -> void:
+	_built_for = open_level
+	_walk.clear()
+	_blockers.clear()
+	for bd in layout["buildings"]:
+		_blockers.append(bd["rect"].grow(BODY))
+	for wl in layout["walls"]:
+		_blockers.append(wl["rect"].grow(BODY))
+	for g in layout["inner_gates"]:
+		if int(g["level"]) > open_level:
+			_blockers.append(g["rect"].grow(BODY))
+
+
 func _walkable(c: Vector2i) -> bool:
+	if _built_for != open_level:
+		_refresh_blockers()
+	var known = _walk.get(c)
+	if known == null:
+		known = _check_walkable(c)
+		_walk[c] = known
+	return known
+
+
+func _check_walkable(c: Vector2i) -> bool:
 	var grid: Vector2i = layout["grid"]
 	if c.x < -MARGIN_CELLS or c.y < -MARGIN_CELLS or c.x >= grid.x + MARGIN_CELLS or c.y >= grid.y + MARGIN_CELLS:
 		return false
@@ -436,14 +469,11 @@ func _walkable(c: Vector2i) -> bool:
 
 
 func _sight(a: Vector2, b: Vector2) -> bool:
-	for bd in layout["buildings"]:
-		if _segment_hits(a, b, bd["rect"].grow(BODY)):
-			return false
-	for wl in layout["walls"]:
-		if _segment_hits(a, b, wl["rect"].grow(BODY)):
-			return false
-	for g in layout["inner_gates"]:
-		if int(g["level"]) > open_level and _segment_hits(a, b, g["rect"].grow(BODY)):
+	if _built_for != open_level:
+		_refresh_blockers()
+	var box := Rect2(a.min(b), (b - a).abs())
+	for r in _blockers:
+		if box.intersects(r, true) and _segment_hits(a, b, r):  # most are nowhere near the line
 			return false
 	return true
 
@@ -517,36 +547,26 @@ func steer(e: Vector2, p: Vector2) -> Vector2:
 ## Liang-Barsky: does the segment a-b cross rectangle r?
 static func _segment_hits(a: Vector2, b: Vector2, r: Rect2) -> bool:
 	var d := b - a
+	var end := r.end
 	var t0 := 0.0
 	var t1 := 1.0
-	for side in 4:
-		var p := 0.0
-		var q := 0.0
-		match side:
-			0:
-				p = -d.x
-				q = a.x - r.position.x
-			1:
-				p = d.x
-				q = r.end.x - a.x
-			2:
-				p = -d.y
-				q = a.y - r.position.y
-			3:
-				p = d.y
-				q = r.end.y - a.y
-		if absf(p) < 0.00001:
-			if q < 0.0:
-				return false
-			continue
-		var k := q / p
-		if p < 0.0:
-			t0 = maxf(t0, k)
-		else:
-			t1 = minf(t1, k)
-		if t0 > t1:
+	if absf(d.x) < 0.00001:
+		if a.x < r.position.x or a.x > end.x:
 			return false
-	return true
+	else:
+		var k0 := (r.position.x - a.x) / d.x
+		var k1 := (end.x - a.x) / d.x
+		t0 = maxf(t0, minf(k0, k1))
+		t1 = minf(t1, maxf(k0, k1))
+	if absf(d.y) < 0.00001:
+		if a.y < r.position.y or a.y > end.y:
+			return false
+	else:
+		var k0 := (r.position.y - a.y) / d.y
+		var k1 := (end.y - a.y) / d.y
+		t0 = maxf(t0, minf(k0, k1))
+		t1 = minf(t1, maxf(k0, k1))
+	return t0 <= t1
 
 
 # --- Drawing --------------------------------------------------------------------------------------

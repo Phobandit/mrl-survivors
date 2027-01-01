@@ -14,6 +14,8 @@ const STEP_T := 0.16         # look-ahead: seconds per step...
 const STEPS := 6             # ...and how many of them
 const CHASERS := 60          # only the closest matter
 const REWARDS := ["cache", "trait_chest", "camp_chest", "event_chest", "chest"]
+const CLUMP_GEMS := 8        # it only walks out of its way for a pile of at least this many XP gems...
+const CLUMP_XP := 25         # ...or worth this much XP
 const CAMP_HP := 0.45        # only takes on camps above this health
 const GIVE_UP := 60.0        # seconds without progress before a goal is dropped for a while
 const SKIP_FOR := 90.0
@@ -45,7 +47,7 @@ const RARITY := [1.0, 1.8, 2.8, 4.5]  # a rarer card is simply more stat
 var main
 var camps_first := 1.0   # multiplies what a camp's chest is worth going to (0 = ignores camps)
 var camp_level := 1.0    # multiplies the levels in CAMP_READY
-var camp_reach := 3000.0 # how far it will go for a chest source
+var camp_reach := 9000.0 # how far it will go for a chest source
 var start_hp := 0.6   # health it wants before starting an event
 var start_level := 8.0
 # How it plays (balance_sim can override them by name, to compare).
@@ -277,19 +279,12 @@ func _goal(w, pos: Vector2, hp: float) -> Dictionary:
 	shrine = _nearest_shrine(w, pos, 1600.0)
 	if shrine != null:
 		return {"kind": "shrine", "key": shrine, "pos": shrine.position}
-	var gems: Array = w.pickups.filter(func(k): return is_instance_valid(k) and k.kind == "xp" and pos.distance_to(k.position) < 700.0 and not _skipped(w, k))
-	best_d = 0.0
-	for k in gems:  # worth: how many lie together there, for the walk it takes
-		var worth := 0.0
-		for o in gems:
-			if o.position.distance_squared_to(k.position) < 110.0 * 110.0:
-				worth += 1.0
-		worth /= 120.0 + pos.distance_to(k.position)
-		if worth > best_d:
-			best_d = worth
-			best = k
-	if best != null:
-		return {"kind": "gems", "key": best, "pos": best.position}
+	var clump = _gem_clump(w, pos, 700.0)
+	if clump != null:
+		return {"kind": "gems", "key": clump, "pos": clump.position}
+	var camp = _nearest_camp(w, pos)  # nothing better: make for a camp, ready or not
+	if camp != null:
+		return {"kind": "to_camp", "key": camp, "pos": camp.position}
 
 	var foe = null
 	best_d = 1200.0
@@ -310,6 +305,38 @@ func _nearest_shrine(w, pos: Vector2, reach: float):
 		if not s.used and d < reach and not _skipped(w, s):
 			reach = d
 			best = s
+	return best
+
+
+## The best large pile of XP gems within `reach` (single gems are picked up only in passing), or null.
+func _gem_clump(w, pos: Vector2, reach: float):
+	var gems: Array = w.pickups.filter(func(k): return is_instance_valid(k) and k.kind == "xp" and pos.distance_to(k.position) < reach and not _skipped(w, k))
+	var best = null
+	var best_k := 0.0
+	for k in gems:
+		var count := 0
+		var xp := 0.0
+		for o in gems:
+			if o.position.distance_squared_to(k.position) < 110.0 * 110.0:
+				count += 1
+				xp += float(o.value)
+		if count < CLUMP_GEMS and xp < CLUMP_XP:
+			continue
+		var worth: float = xp / (120.0 + pos.distance_to(k.position))
+		if worth > best_k:
+			best_k = worth
+			best = k
+	return best
+
+
+func _nearest_camp(w, pos: Vector2):
+	var best = null
+	if w.camps != null and camps_first > 0.0:
+		var d := INF
+		for c in w.camps.camps:
+			if not c.is_cleared() and c.size_id == "small" and not _skipped(w, c) and pos.distance_to(c.position) < d:
+				d = pos.distance_to(c.position)
+				best = c
 	return best
 
 
@@ -392,7 +419,7 @@ func _check_progress(w, goal: Dictionary, pos: Vector2) -> void:
 	if typeof(key) == TYPE_STRING:
 		return
 	var measure: float = goal.get("progress", 0.0)
-	if goal["kind"] in ["reward", "shrine", "gems", "to_event"]:
+	if goal["kind"] in ["reward", "shrine", "gems", "to_event", "to_camp"]:
 		measure = pos.distance_to(goal["pos"])
 	elif goal["kind"] in ["camp", "elite"]:
 		measure += minf(pos.distance_to(goal["pos"]), 999.0)
@@ -451,7 +478,7 @@ func _steer(w) -> void:
 			if w.park != null:
 				way = w.park.around(pos, way, p.radius)
 			want = (way - pos).normalized()
-			pull = 0.55 if goal["kind"] in ["reward", "event", "shrine", "to_event", "camp", "elite"] else 0.4
+			pull = 0.55 if goal["kind"] in ["reward", "event", "shrine", "to_event", "to_camp", "camp", "elite"] else 0.4
 		elif hold > 0.0:  # in range: circle it
 			want = (target - pos).normalized().orthogonal()
 			pull = 0.2

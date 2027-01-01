@@ -14,7 +14,7 @@ extends Node
 ##   power=N (0-5)        start with a ready-made loadout instead of earning one (see _apply_power)
 ##   limit=S              stop a run after S game seconds (result "limit")
 ##   out=<file>           append one JSON line per run
-##   set k=v,k=v          stage keys (or boss_hp) for this sim only
+##   set k=v,k=v          keys of the chosen stage (or boss_hp, its boss) for this sim only
 ##   outposts=k mediums=m camp counts for this sim only
 ## The real saves are never touched (Meta sandbox).
 ## Output: one "SIMRUN ..." line per run and a "SIMSUMMARY ..." line.
@@ -47,12 +47,16 @@ func _ready() -> void:
 		runs = int(args[1])
 	if args.size() > 2:
 		seed_base = int(args[2])
-	# Tuning overrides for this sim only: set key=value,key=value (Meadow stage keys, or
-	# boss_hp for the Gloomwarden), e.g. set hp_growth=100,damage_growth=300
+	# Tuning overrides for this sim only: set key=value,key=value (keys of the chosen stage, or
+	# boss_hp for its boss), e.g. set hp_growth=100,damage_growth=300
 	for a in args:
 		var kv := a.split("=", true, 1)
 		if kv.size() == 2 and opt.has(kv[0]):
 			opt[kv[0]] = kv[1]
+	if not GameData.STAGES.has(opt["stage"]):
+		push_error("No stage %s. Stages: %s" % [opt["stage"], ", ".join(PackedStringArray(GameData.STAGE_ORDER))])
+		get_tree().quit(1)
+		return
 	for a in args:
 		if a.begins_with("outposts="):
 			var k := int(a.trim_prefix("outposts="))
@@ -68,9 +72,9 @@ func _ready() -> void:
 			var p := kv.split("=")
 			if p.size() == 2:
 				if p[0] == "boss_hp":
-					GameData.BOSSES["gloomwarden"]["hp"] = float(p[1])
+					GameData.BOSSES[GameData.STAGES[opt["stage"]]["boss"]]["hp"] = float(p[1])
 				else:
-					GameData.STAGES["meadow"][p[0]] = float(p[1])
+					GameData.STAGES[opt["stage"]][p[0]] = float(p[1])
 		overrides = args[si + 1]
 	Meta.begin_test_sandbox()  # its own folder, never the real saves
 	Meta.no_save = true
@@ -91,6 +95,8 @@ func _ready() -> void:
 func _start_run() -> void:
 	seed(seed_base * 1000 + run_i)
 	Meta.reset()
+	for id in GameData.STAGE_ORDER:  # any stage asked for, cleared or not (else the run falls back to stage 1)
+		Meta.stages_cleared[id] = 1
 	Meta.selected_stage = opt["stage"]
 	Meta.selected_hero = opt["hero"]
 	if scenario == "geared":
@@ -183,7 +189,7 @@ func _finish(w, result: String) -> void:
 	for k in bot.goals:
 		spent[k] = roundi(float(bot.goals[k]))
 	var rec := {"run": run_i, "seed": seed_base * 1000 + run_i, "scenario": scenario, "power": power, "mode": opt["mode"],
-		"hero": opt["hero"], "stage": opt["stage"], "set": overrides, "result": result, "time": roundi(w.time),
+		"hero": opt["hero"], "stage": w.stage_id, "set": overrides, "result": result, "time": roundi(w.time),
 		"level": w.player.level, "kills": w.kills, "min_hp": snappedf(bot.min_hp, 0.01), "hp_at_6": snappedf(hp_at_6, 0.01),
 		"hp_lost_by_minute": lost, "level_by_minute": bot.levels, "weapons": weapons, "other_damage": roundi(float(w.damage_log.get("other", 0.0))),
 		"camps": cleared, "events": bot.event_results(), "goal_seconds": spent, "dodges": bot.dodges, "picks": bot.picks}
@@ -195,8 +201,8 @@ func _finish(w, result: String) -> void:
 	var wl: Array = []
 	for id in weapons:
 		wl.append("%s:L%d/T%d/%d" % [id, weapons[id]["level"], weapons[id]["traits"], weapons[id]["damage"]])
-	print("SIMRUN run=%d result=%s time=%d level=%d kills=%d min_hp=%.2f camps=%s events=%d weapons=%s" % [
-		run_i, result, rec["time"], rec["level"], rec["kills"], bot.min_hp, str(cleared), rec["events"].size(), ",".join(PackedStringArray(wl))])
+	print("SIMRUN stage=%s run=%d result=%s time=%d level=%d kills=%d min_hp=%.2f camps=%s events=%d weapons=%s" % [
+		w.stage_id, run_i, result, rec["time"], rec["level"], rec["kills"], bot.min_hp, str(cleared), rec["events"].size(), ",".join(PackedStringArray(wl))])
 	results.append({"victory": result == "victory", "time": w.time})
 	run_i += 1
 	started = false
