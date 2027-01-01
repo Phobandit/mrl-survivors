@@ -116,6 +116,7 @@ func _run() -> void:
 	for id in ["cabinet", "pc", "bed"]:
 		_check(room.spot_at(_centre(room, id)) == id, "clicking the middle of the %s hits it" % id)
 	await _shot("1_room")
+	_check(not room.powered, "the PC is off on launch")
 	room._hover("bed")
 	room.activate("bed")
 	_check(quits == 0 and room.quit_armed, "one click on the bed only asks")
@@ -154,6 +155,11 @@ func _run() -> void:
 	pc.page.stand_up.emit()
 	await _wait(1.2)
 	_check(main.current.get("at") != null, "Bedroom on Select User gets up from the desk")
+	_check(main.current.powered, "the PC stays on after it has booted")
+	await _shot("5c_room_on")
+	main.current.go("desk")
+	await _wait(1.0)
+	await _shot("5d_desk_on")
 	main.enter_pc()
 	await _wait(0.4)
 	pc = main.current

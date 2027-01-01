@@ -8,6 +8,13 @@ extends "res://assets/bedroom/preview.gd"
 
 const UI = preload("res://scripts/ui/ui.gd")
 const SaveSlots = preload("res://scripts/ui/pc/save_slot_manager.gd")
+const Wallpaper = preload("res://scripts/ui/pc/pc_wallpaper.gd")
+## The room model's screens (material names: main, left side, right upright), dark while the PC is
+## off, and the lights that stand for their glow (positions in lights.json).
+const MAIN_SCREEN := "img_d_w_wall_1.0"
+const SIDE_SCREENS := ["img_d_w_side_1.0", "img_d_p_wolf_1.0"]
+const SCREEN_LIGHTS := [Vector3(0.0, 1.12, 0.34), Vector3(-0.2, 1.25, 0.6)]
+const PC_LEDS := "led_purple"  # keyboard keys and tower fans (and a strip on the desk)
 const MOVE_TIME := 0.7
 const ACCENT := Color("ff6ec7")
 ## Where the 16:9 desktop goes on the main monitor, and the two desk cameras (Art's values, in Godot
@@ -40,6 +47,7 @@ var main
 var from := "room"    # the view it opens on: "room", "desk" or "use" (monitor filling the screen)
 var then := ""        # a view to glide to straight away (pulling back from the PC)
 var interactive := true
+var powered := false  # the PC has been switched on (set before it enters the tree)
 var at := "room"      # the view the camera is at or heading to
 var hovered := ""
 var moving := false
@@ -59,6 +67,7 @@ func _ready() -> void:
 	black.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(black)
 	super._ready()
+	_dress_screens()
 	for c in get_children():
 		if c is TextureRect:
 			c.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -115,6 +124,57 @@ func _shoot(_folder: String) -> void:
 
 func _unhandled_key_input(_event: InputEvent) -> void:
 	pass  # nor are its number keys
+
+
+## Off: every screen dark, with no glow from them, the keyboard or the tower. On: the side screens
+## as Art drew them and the desktop's wallpaper on the main one, exactly where the desktop is drawn
+## when sitting at it. The model's stand-in desktop icons are hidden either way.
+func _dress_screens() -> void:
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.012, 0.016, 0.024)
+	dark.roughness = 0.35
+	dark.metallic_specular = 0.2
+	var on_screen := AABB(Vector3(-SCREEN_SIZE.x / 2.0, SCREEN_CENTER.y - SCREEN_SIZE.y / 2.0, 0.17), Vector3(SCREEN_SIZE.x, SCREEN_SIZE.y, 0.08))
+	for mesh: MeshInstance3D in view.find_children("*", "MeshInstance3D", true, false):
+		var box := mesh.global_transform * mesh.get_aabb()
+		if box.size.x < 0.1 and on_screen.has_point(box.get_center()):
+			mesh.visible = false
+			continue
+		for s in mesh.mesh.get_surface_count():
+			var m := mesh.get_active_material(s)
+			if m == null:
+				continue
+			if powered and m.resource_name == MAIN_SCREEN:
+				mesh.visible = false  # the wallpaper below takes its place
+			elif not powered and (m.resource_name == MAIN_SCREEN or m.resource_name in SIDE_SCREENS
+					or (m.resource_name == PC_LEDS and box.size.x < 0.2)):  # not the long strip on the desk
+				mesh.set_surface_override_material(s, dark)
+	if not powered:
+		for light: OmniLight3D in view.find_children("*", "OmniLight3D", true, false):
+			for at_ in SCREEN_LIGHTS:
+				if light.position.is_equal_approx(at_):
+					light.visible = false
+		return
+	var image: Image = (load(Wallpaper.WALLPAPER_PATH) as Texture2D).get_image()
+	if image.is_compressed():
+		image.decompress()
+	image.generate_mipmaps()  # it is tiny from across the room
+	var paper := StandardMaterial3D.new()
+	paper.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	paper.albedo_texture = ImageTexture.create_from_image(image)
+	paper.albedo_color = Color(0.8, 0.8, 0.8)  # as bright as the desktop draws it
+	paper.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	# cropped like the desktop's: centred, covering the 16:9 screen
+	var cover := maxf(16.0 / image.get_width(), 9.0 / image.get_height())
+	var shown := Vector2(16.0 / (image.get_width() * cover), 9.0 / (image.get_height() * cover))
+	paper.uv1_scale = Vector3(shown.x, shown.y, 1.0)
+	paper.uv1_offset = Vector3((1.0 - shown.x) / 2.0, (1.0 - shown.y) / 2.0, 0.0)
+	var quad := MeshInstance3D.new()
+	quad.mesh = QuadMesh.new()
+	(quad.mesh as QuadMesh).size = SCREEN_SIZE
+	quad.material_override = paper
+	quad.position = SCREEN_CENTER
+	view.add_child(quad)
 
 
 ## Glides the camera to a view, then runs `done`.

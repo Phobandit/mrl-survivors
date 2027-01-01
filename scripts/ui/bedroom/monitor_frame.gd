@@ -22,6 +22,7 @@ func _ready() -> void:
 	room = Bedroom.new()
 	room.from = "use"
 	room.interactive = false
+	room.powered = true  # only shown while the PC is in use
 	add_child(room)
 	content = Control.new()
 	content.size = Vector2(LOGICAL)

@@ -144,6 +144,7 @@ func start_run() -> void:
 func show_bedroom(from: String = "room") -> void:
 	var room := Bedroom.new()
 	room.from = from
+	room.powered = pc_booted
 	room.then = "" if from == "room" else "room"
 	_swap(room)
 
