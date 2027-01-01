@@ -612,11 +612,16 @@ func _draw_sprite(body: Vector2, tint: Color = Color.WHITE) -> void:
 			art_sprite.centered = false
 			art_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 			add_child(art_sprite)
+		var hero: Dictionary = GameData.HEROES[hero_id]
+		var frames := int(hero.get("sprite_c_frames", 1))
 		art_sprite.texture = lab_tex
+		art_sprite.hframes = frames
+		art_sprite.frame = int(Time.get_ticks_msec() * 0.001 * float(hero.get("sprite_c_fps", 0.0))) % frames
 		art_sprite.visible = true
 		var kk := float(GameData.HEROES[hero_id].get("sprite_c_height", 84.0)) / lab_tex.get_height()
 		art_sprite.scale = Vector2(-kk if face_left else kk, kk)
-		art_sprite.position = body + Vector2((lab_tex.get_width() * kk * 0.5) if face_left else (-lab_tex.get_width() * kk * 0.5), radius + 2.0 - lab_tex.get_height() * kk)
+		var mid := float(hero.get("sprite_c_center", lab_tex.get_width() * 0.5 / frames))
+		art_sprite.position = body + Vector2(mid * kk if face_left else -mid * kk, radius + 2.0 - lab_tex.get_height() * kk)
 		var bl := invuln > 0.0 and int(invuln * 20.0) % 2 == 0
 		art_sprite.modulate = Color(1.6, 1.6, 1.6, 0.7) if bl and tint == Color.WHITE else tint
 		return
