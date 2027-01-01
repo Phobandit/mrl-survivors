@@ -1,76 +1,59 @@
 extends Control
-## The game's opening (and the PC's boot): the title logo and a filling bar on black, made to feel
-## like a real load: it fills unevenly, stalling now and then. Any key, click or controller button
-## skips it, but nothing on screen says so (it would break the illusion; feedback 2026-12-01).
+## The boot screen, the first thing the PC shows: the MRL-OS logo with a small line and a bar
+## under it, as an operating system starts up; the boot log (pc_boot_log.gd) follows. The look is
+## Art's "B2. Logo on black" mock-up (tools/stage_art/bedroom_boot_login.py). Any key, click or
+## controller button skips it.
 
 signal finished
 
-const UI = preload("res://scripts/ui/ui.gd")
+const T = preload("res://scripts/ui/pc/pc_theme.gd")
+const Scanlines = preload("res://scripts/ui/pc/pc_scanlines.gd")
+const BootLog = preload("res://scripts/ui/pc/pc_boot_log.gd")  # the bar fills the same way
 const TITLE_LOGO: Texture2D = preload("res://assets/ui/title_logo.png")
-const DURATION := 2.4  # was 1.2: a little longer, so it reads as a load
+const HEAD := Rect2(0, 0, 87, 73)  # the logo's character head
+const SHADOW := Color("781e52")
+const DURATION := 1.8
+const BLOCKS := 24
+const WORD_WIDTH := 660.0
 
 var _t := 0.0
 var _done := false
-var _bar: ProgressBar
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var bg := ColorRect.new()
-	bg.color = Color("05060a")
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
-	var v := UI.vbox(14)
-	center.add_child(v)
-	# The game's pixel-art title logo, scaled 2x with nearest filtering so it stays crisp
-	var logo := TextureRect.new()
-	logo.texture = TITLE_LOGO
-	logo.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	logo.custom_minimum_size = TITLE_LOGO.get_size() * 2.0
-	logo.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	v.add_child(logo)
-	v.add_child(UI.label("Starting up...", 16, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
-	_bar = ProgressBar.new()
-	_bar.show_percentage = false
-	_bar.max_value = 1.0
-	_bar.custom_minimum_size = Vector2(260, 8)
-	_bar.add_theme_stylebox_override("background", UI.style(Color(1, 1, 1, 0.08), Color(0, 0, 0, 0), 4, 0, 0.0))
-	_bar.add_theme_stylebox_override("fill", UI.style(Color("8f74e8"), Color(0, 0, 0, 0), 4, 0, 0.0))
-	v.add_child(_bar)
-	Sfx.play("boot", 0.0)  # computer start-up sounds (feedback 91)
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	add_child(Scanlines.new())
+	Sfx.play("boot", 0.0)  # computer start-up sounds (feedback 91); it runs on into the boot log
 
 
 func _process(delta: float) -> void:
 	_t += delta
-	_bar.value = load_curve(_t / DURATION)
+	queue_redraw()
 	if _t >= DURATION:
 		skip()
 
 
-## How full the bar is at share x of the time: quick at first, a stall around 40-55%, a slow
-## middle and a fast finish, like a real loading bar.
-static func load_curve(x: float) -> float:
-	x = clampf(x, 0.0, 1.0)
-	if x < 0.3:
-		return x / 0.3 * 0.42
-	if x < 0.5:
-		return 0.42 + (x - 0.3) / 0.2 * 0.04  # the stall
-	if x < 0.85:
-		return 0.46 + (x - 0.5) / 0.35 * 0.38
-	return 0.84 + (x - 0.85) / 0.15 * 0.16
+func _draw() -> void:
+	var font := T.font()
+	draw_rect(Rect2(Vector2.ZERO, size), T.BACK)
+	var head := HEAD.size * 4.0
+	draw_texture_rect_region(TITLE_LOGO, Rect2(Vector2(640 - head.x / 2.0, 44), head), HEAD)
+	var word_size := int(200.0 * WORD_WIDTH / font.get_string_size("MRL-OS", HORIZONTAL_ALIGNMENT_LEFT, -1, 200).x)
+	var at := Vector2(640 - WORD_WIDTH / 2.0, 505)  # the baseline
+	draw_string(font, at + Vector2(7, 7), "MRL-OS", HORIZONTAL_ALIGNMENT_LEFT, -1, word_size, SHADOW)
+	draw_string(font, at, "MRL-OS", HORIZONTAL_ALIGNMENT_LEFT, -1, word_size, T.ACCENT)
+	draw_rect(Rect2(421, 551, 438, 28), T.INK, false, 2.0)
+	var step := 432.0 / BLOCKS
+	for i in int(BLOCKS * BootLog.load_curve(_t / DURATION)):
+		draw_rect(Rect2(426 + i * step, 556, step - 4.0, 18), T.INK)
+	draw_string(font, Vector2(0, 592 + font.get_ascent(28)), Loc.t("Starting up..."), HORIZONTAL_ALIGNMENT_CENTER, 1280, 28, T.SOFT)
 
 
 func skip() -> void:
 	if _done:
 		return
 	_done = true
-	if _t < DURATION:
-		Sfx.stop("boot")  # skipped: the sound ends with the screen
 	finished.emit()
 
 

@@ -1547,11 +1547,12 @@ func _check_hero_picker_input(rs) -> void:
 	_report("HERO PICKER INPUT", ok, "%s, Next opens the stage page, Left/Right and Esc there=%s, locked token -> popup (Choose off)=%s, popup browses=%s, Choose picks=%s, Next and consumables on screen=%s" % [", ".join(steps), stage_nav_ok, locked_ok, browsed, chose_ok, on_screen])
 
 
-## PC: disclaimer (unskippable until its prompt) -> boot (skipped) -> Select User -> desktop -> apps and back -> Log Off -> Select User ->
+## PC: disclaimer (unskippable until its prompt) -> boot -> boot log (both skipped) -> Select User -> desktop -> apps and back -> Log Off -> Select User ->
 ## log in -> Shut Down (quits) ; Select User's Shut Down quits too, its Esc does nothing.
 func _check_pc() -> void:
 	const PcDisclaimer = preload("res://scripts/ui/pc/pc_disclaimer.gd")
 	const PcBoot = preload("res://scripts/ui/pc/pc_boot.gd")
+	const PcBootLog = preload("res://scripts/ui/pc/pc_boot_log.gd")
 	const PcLogin = preload("res://scripts/ui/pc/pc_login.gd")
 	const PcDesktop = preload("res://scripts/ui/pc/pc_desktop.gd")
 	const PcApps = preload("res://scripts/ui/pc/pc_apps.gd")
@@ -1600,6 +1601,11 @@ func _check_pc() -> void:
 	await get_tree().process_frame
 	if not page_is.call(PcBoot):
 		bad.append("PC did not boot")
+	else:
+		main.current.page.skip()
+		await get_tree().process_frame
+	if not page_is.call(PcBootLog):
+		bad.append("no boot log after the boot screen")
 	else:
 		main.current.page.skip()
 		await get_tree().process_frame
