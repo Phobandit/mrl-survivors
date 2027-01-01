@@ -6,6 +6,7 @@ extends Node
 ##   --traits  for each gun: a baseline run, then one run per event trait, comparing damage
 
 const MainScript = preload("res://scripts/main.gd")
+const TestHeroes = preload("res://tests/test_heroes.gd")
 const HERO_FOR := {"pistol": "vixen", "shotgun": "solenne", "smg": "pip", "rifle": "tock", "launcher": "vesper", "riot_shield": "brakka"}
 
 var main
@@ -20,6 +21,7 @@ func _ready() -> void:
 	args = OS.get_cmdline_user_args()
 	Meta.begin_test_sandbox()
 	Meta.reset()
+	TestHeroes.add(GameData.HEROES)
 	for hid in GameData.HEROES:
 		Meta.heroes[hid] = 1
 	main = MainScript.new()

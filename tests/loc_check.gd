@@ -28,9 +28,9 @@ func _ready() -> void:
 		print("LOCCHECK %s\t%s" % [misses[text], text.c_escape()])
 	# Switching back and forth restores the English data and translates it again
 	Loc.set_language("en", false)
-	var en_ok: bool = GameData.HEROES["wren"]["name"] == "Wren" and GameData.MOD_LABELS["armor"][0] == "Armor" and GameData.EQUIP_SLOT_NAMES["body"] == "Body Armor"
+	var en_ok: bool = GameData.HEROES["rizzi"]["name"] == "Rizzi" and GameData.MOD_LABELS["armor"][0] == "Armor" and GameData.EQUIP_SLOT_NAMES["body"] == "Body Armor"
 	Loc.set_language(lang, false)
-	var back_ok: bool = GameData.HEROES["wren"]["name"] == Loc.t("Wren") and GameData.HEROES["wren"]["name"] != "Wren"
+	var back_ok: bool = GameData.HEROES["rizzi"]["name"] == Loc.t("Rizzi") and GameData.HEROES["rizzi"]["name"] != "Rizzi"
 	print("LOCCHECK SWITCH: back to English restores the data %s, and back again translates it %s" % [en_ok, back_ok])
 	print("LOCCHECK DONE: %d untranslated" % n)
 	get_tree().quit()

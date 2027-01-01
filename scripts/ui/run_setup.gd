@@ -22,6 +22,7 @@ var hero_body: Control    # the hero page: hero, traits and consumables
 var stage_page: Control   # the stage page: pick the stage, then Start Run
 var stage_hero_label: Label
 var exit_button: Button
+var room_button: Button  # Bedroom, beside Exit Program (Test Lab only)
 var stage_buttons := {}  # stage id -> Button
 var tools_row: VBoxContainer
 var hero_holder: HBoxContainer
@@ -143,6 +144,17 @@ func _ready() -> void:
 	exit_button.pressed.connect(exit_program)
 	add_child(exit_button)
 	Tutorial.tag(exit_button, "exit_program")
+	if main.game_mode == "test":  # the bedroom menu prototype
+		room_button = UI.button("Bedroom", 16, Color("b0468a"))
+		room_button.custom_minimum_size = Vector2(150, 44)
+		room_button.anchor_top = 1
+		room_button.anchor_bottom = 1
+		room_button.offset_left = 200
+		room_button.offset_right = 350
+		room_button.offset_top = -64
+		room_button.offset_bottom = -20
+		room_button.pressed.connect(func(): main.show_bedroom())
+		add_child(room_button)
 	back_button = UI.button("Back", 16, Color("555c78"))
 	back_button.custom_minimum_size = Vector2(170, 44)
 	back_button.anchor_top = 1
@@ -165,6 +177,8 @@ func show_stage_page() -> void:
 	stage_page.visible = true
 	next_button.visible = false
 	exit_button.visible = false
+	if room_button != null:
+		room_button.visible = false
 	start_button.visible = true
 	if bot_button != null:
 		bot_button.visible = true
@@ -183,6 +197,8 @@ func show_hero_page() -> void:
 	stage_page.visible = false
 	next_button.visible = true
 	exit_button.visible = true
+	if room_button != null:
+		room_button.visible = true
 	start_button.visible = false
 	if bot_button != null:
 		bot_button.visible = false

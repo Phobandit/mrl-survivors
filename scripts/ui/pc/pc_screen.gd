@@ -59,6 +59,8 @@ func show_login() -> void:
 func show_desktop(with_settings: bool = false) -> void:
 	var d := Desktop.new()
 	d.app_opened.connect(open_app)
+	d.bedroom = main != null and main.bedroom_hub
+	d.bedroom_requested.connect(func(): main.show_bedroom("pc"))
 	d.log_off.connect(_on_log_off)
 	d.shut_down.connect(_on_shut_down)
 	d.language_changed.connect(func(): show_desktop(true))
