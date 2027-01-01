@@ -4,7 +4,7 @@ import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "enemy_art", "vixen_workflow", "scripts")); sys.dont_write_bytecode = True
 import furry
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
 OUT = os.path.join(HERE, "bedroom_art")
 furry.PRE = "masterpiece, best quality, newest, very aesthetic, official art, clean lineart, cel shading, "
 NEG = ("nsfw, nude, naked, topless, cleavage, underwear, panties, bra, swimsuit, bikini, leotard, short shorts, micro shorts, no pants, bottomless, see-through, sexually suggestive, seductive, "
@@ -41,3 +41,15 @@ for i, (label, im) in enumerate(pics):
     sheet.paste(im, (i * 290 + 17, 14), mask)
     d.text((i * 290 + 17, 794), "S%d. %s" % (i + 1, label), font=f, fill=(255, 255, 255))
 sheet.save(os.path.join(HERE, "..", "..", "shots", "dakimakura_tee.png"))
+
+# The five kept prints are cropped closer than the takes, so her face is big enough to read in the room.
+KEPT = ("starry_sky", "neon_city", "pastel_clouds", "sakura", "moon_set")   # takes 1 to 5
+DEFAULT = "pastel_clouds"
+GAME = os.path.join(HERE, "..", "..", "assets", "bedroom", "dakimakura")
+for i, name in enumerate(KEPT):
+    close = Image.open(os.path.join(OUT, "dk_tee_%d.png" % (i + 1))).convert("RGB").crop((30, 20, 226, 608))
+    close = ImageEnhance.Contrast(ImageEnhance.Brightness(close).enhance(0.72)).enhance(1.15)   # the headboard lamps light it up
+    small = close.filter(ImageFilter.MedianFilter(3)).resize((56, 168), Image.BOX)   # about its size on screen: no broken linework
+    small.save(os.path.join(GAME, name + ".png"))
+    if name == DEFAULT:
+        small.save(os.path.join(OUT, "dakimakura.png"))

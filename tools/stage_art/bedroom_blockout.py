@@ -142,6 +142,54 @@ def art(name, x, y, z, w, h, face="front", glow=0.28, turn=0.0):
     return o
 
 
+def daki(name, loc, w, length, thick, lean):
+    """A puffed body pillow with the print on its upper face, its head end raised by `lean`."""
+    nx, ny = 10, 24
+    front, back = picture(name, 0.12), mat("daki", (236, 234, 240), 0.95)
+    iw, ih = front.node_tree.nodes["Image Texture"].image.size
+    ratio = (w / length) / (iw / ih)
+    verts, faces, uvs, side = [], [], [], []
+    for face, sign in enumerate((1, -1)):
+        start = len(verts)
+        for j in range(ny + 1):
+            v = math.sin((j / ny * 2 - 1) * math.pi / 2)          # rows bunch up at the ends, where it curves
+            for i in range(nx + 1):
+                u = math.sin((i / nx * 2 - 1) * math.pi / 2)
+                puff = max(0.0, (1 - abs(u) ** 2.6) * (1 - abs(v) ** 6)) ** 0.5
+                waist = 1 - 0.07 * (1 - v * v) ** 0.5 * u * u * u * u   # the sides draw in between the corners
+                verts.append((u * w / 2 * waist * (1 - 0.06 * v ** 8), v * length / 2 * (1 - 0.03 * u ** 8),
+                              sign * (thick / 2 * puff + 0.006)))
+        for j in range(ny):
+            for i in range(nx):
+                q = [start + j * (nx + 1) + i + d for d in (0, 1, nx + 2, nx + 1)]
+                faces.append(q if sign > 0 else q[::-1])
+                side.append(face)
+    for j in range(ny + 1):
+        for i in range(nx + 1):
+            x, y = verts[j * (nx + 1) + i][:2]
+            uvs.append((0.5 + x / w * min(ratio, 1), 0.5 + y / length / max(ratio, 1)))
+    edge = [i for i in range(nx + 1)] + [j * (nx + 1) + nx for j in range(1, ny + 1)] \
+         + [ny * (nx + 1) + i for i in range(nx - 1, -1, -1)] + [j * (nx + 1) for j in range(ny - 1, 0, -1)]
+    n = (nx + 1) * (ny + 1)
+    for a, c in zip(edge, edge[1:] + edge[:1]):                   # the seam round the edge
+        faces.append((a, a + n, c + n, c))
+        side.append(1)
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.materials.append(front)
+    me.materials.append(back)
+    layer = me.uv_layers.new()
+    for poly, which in zip(me.polygons, side):
+        poly.material_index = which
+        poly.use_smooth = True                                    # facets would draw as lines across the print
+        for li in poly.loop_indices:
+            layer.data[li].uv = uvs[me.loops[li].vertex_index % n]
+    o = bpy.data.objects.new(name, me)
+    o.location, o.rotation_euler = loc, (lean, 0, 0)
+    bpy.context.collection.objects.link(o)
+    return o
+
+
 def load_toys():
     src = open(os.path.join(HERE, "..", "..", "scripts", "autoload", "game_data.gd"), encoding="utf-8").read()
     block = src[src.index("var RELICS := {"):]
@@ -520,10 +568,9 @@ def plush(x, y, z, r, rgb, kind):
         cone(x, y, z + r * 1.0, r * 0.4, 0.001, r * 0.6, m)
 
 
-plush(BX, -0.47, 0.73, 0.14, (110, 210, 140), "slime")
-if os.path.exists(os.path.join(ART, "dakimakura.png")):   # the chosen print, lying along the bed
-    box(BX - 0.29, -1.08, 0.655, 0.34, 0.99, 0.085, mat("daki", (236, 234, 240), 0.95), bevel=0.04)
-    art("dakimakura", BX - 0.29, -1.08, 0.6995, 0.30, 0.91, "up", 0.12)
+plush(BX - 0.24, -0.47, 0.73, 0.14, (110, 210, 140), "slime")
+if os.path.exists(os.path.join(ART, "dakimakura.png")):   # the chosen print on the right side, head on the pillow; the left is for getting in and out
+    daki("dakimakura", (BX + 0.27, -0.74, 0.72), 0.36, 0.90, 0.13, math.radians(11))
 if not GRIM:
     art("w_side", BX, -1.30, 0.6125, 0.74, 0.62, "up", 0.08)                # printed blanket
 
