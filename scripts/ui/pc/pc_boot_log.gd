@@ -91,7 +91,7 @@ func _draw() -> void:
 ## `at` is the text's top left corner.
 func _text(at: Vector2, text: String, font_size: int, color: Color) -> void:
 	var font := T.font()
-	draw_string(font, at + Vector2(0, font.get_ascent(font_size)), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+	draw_string(font, at + Vector2(0, font_size * 0.8), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
 
 
 ## How full the bar is at share x of the time: quick at first, a stall around 40-55%, a slow
