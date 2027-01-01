@@ -19,10 +19,10 @@ A category with nothing to give (weapons maxed, slots full, paths finished) neve
 | Weapon level | One level for the weapon you pick | Two levels for a random weapon |
 | Weapon (a new one) | Pick from 2; a third card 35% (Greater) or 70% (Grand) of the time; rerollable | (never random) |
 | Relic | One of up to three | One random relic plus crystals |
-| Hero package | Free picks, Rare or better | More upgrades at once, or better rarity |
+| Training (hero upgrades) | Free picks, Rare or better | More upgrades at once, or better rarity |
 | Currency | Crystals or a Silver Sigil / Key / Ingot | A random currency, a larger amount |
 
-- Hero package upgrades don't raise the hero's level.
+- Training upgrades don't raise the hero's level.
 - There are no relics yet: the event traits stand in for them.
 
 ## Chest tiers and sources
@@ -42,8 +42,8 @@ A category with nothing to give (weapons maxed, slots full, paths finished) neve
 
 | | Lesser | Greater | Grand |
 |---|---|---|---|
-| Hero package, chosen | 1 pick, Rare+ | 2 picks, Rare+ | 2 picks, Epic+ |
-| Hero package, random | 2 upgrades, Rare+ | 3 Rare+ or 2 Epic+ | 3 Epic+ |
+| Training, chosen | 1 pick, Rare+ | 2 picks, Rare+ | 2 picks, Epic+ |
+| Training, random | 2 upgrades, Rare+ | 3 Rare+ or 2 Epic+ | 3 Epic+ |
 | Currency, chosen | 12 crystals or 1 Silver | 20 or 1 | 40 or 2 |
 | Currency, random | 30 crystals or 2 Silver | 50 or 2 | 100 or 3 |
 | Crystals beside a random relic | 10 | 20 | 40 |

@@ -214,6 +214,9 @@ func take_damage(amount: float, kb: Vector2 = Vector2.ZERO, can_crit: bool = tru
 			queue_redraw()
 	var dealt := minf(amount, maxf(hp, 0.0))
 	world.damage_dealt += dealt
+	if world.damage_log != null:
+		var by: String = src0.id if src0 != null and is_instance_valid(src0) and "id" in src0 else "other"
+		world.damage_log[by] = float(world.damage_log.get(by, 0.0)) + dealt
 	hp -= amount
 	flash = 0.08
 	Sfx.play("crit" if crit else "hit")

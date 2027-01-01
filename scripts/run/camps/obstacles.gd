@@ -27,6 +27,11 @@ func add(r: Rect2) -> int:
 	return i
 
 
+## Takes rectangle i (from add) out again: an opened gate.
+func disable(i: int) -> void:
+	rects[i] = Rect2(-1e9, -1e9, 0, 0)
+
+
 ## pos pushed clear of every rectangle by a circle of radius rad.
 func resolve(p: Vector2, rad: float) -> Vector2:
 	var list = cells.get(Vector2i(floori(p.x / CELL), floori(p.y / CELL)))

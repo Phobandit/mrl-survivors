@@ -16,7 +16,7 @@ const SOURCES := {
 	"vault": {"name": "Vault Guardian", "tier": "grand", "trait": 0.5, "relic": 0.75},
 }
 
-# Per tier: cards dealt; hero package (picks and rarity floor when chosen, the two possible random
+# Per tier: cards dealt; training (picks and rarity floor when chosen, the two possible random
 # rolls as [upgrades, floor]); new weapons to choose from ("weapons", plus one with "extra" chance); currency (chosen / random amounts); crystals beside a random relic.
 # Rarity floors: 1 Rare, 2 Epic.
 const TIERS := {
@@ -95,10 +95,10 @@ static func _relic_card(t: Dictionary, random: bool) -> Dictionary:
 static func _hero_card(t: Dictionary, random: bool) -> Dictionary:
 	if random:
 		var r: Array = t["random"].pick_random()
-		return {"cat": "hero", "random": true, "title": "Hero package", "count": r[0], "floor": r[1],
+		return {"cat": "hero", "random": true, "title": "Training", "count": r[0], "floor": r[1],
 			"desc": "%d random upgrades, each %s or better." % [r[0], GameData.GENERIC_TIER_NAMES[r[1]]]}
 	var picks := int(t["picks"])
-	return {"cat": "hero", "random": false, "title": "Hero package", "count": picks, "floor": t["floor"],
+	return {"cat": "hero", "random": false, "title": "Training", "count": picks, "floor": t["floor"],
 		"desc": "%d free %s, each %s or better." % [picks, "pick" if picks == 1 else "picks", GameData.GENERIC_TIER_NAMES[t["floor"]]]}
 
 

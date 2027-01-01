@@ -13,3 +13,6 @@
 *.blend
 *.blend1
 __pycache__/
+
+# Balance bot results (tools/bot.ps1)
+/feedback/balance/

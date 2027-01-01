@@ -5,6 +5,7 @@ extends Node2D
 ## flag sit on a small live layer that animates only while the camp is near the hero.
 
 const Layout = preload("res://scripts/run/camps/camp_layout.gd")
+const Shapes = preload("res://scripts/run/camps/camp_shapes.gd")
 const MiniBoss = preload("res://scripts/run/camps/mini_boss.gd")
 const CreatureArt = preload("res://scripts/run/creature_art.gd")
 const CampArt = preload("res://scripts/run/camps/camp_art.gd")
@@ -37,6 +38,11 @@ var alerts := 0           # times this camp was alerted (tests)
 var packs := 0            # times its guards were packed away (tests)
 var frozen := false       # screenshots: the camp stays exactly as it is (no guards come out)
 var squat := false        # Test Lab's park: drawn as a squatter camp (camp_art.gd)
+# Shaped, sectioned camps (camp_shapes.gd; layout has "cells"):
+var shaped := false
+var open_level := 0       # sections 0..open_level can be walked; deeper gates are shut
+var gate_ids: Array = []  # per inner gate, its rectangle in the obstacle grid
+var flow := {}            # goal square -> {square: steps to it}, for chasers
 
 
 func setup(w, d, sid: String, pos: Vector2) -> void:
@@ -46,7 +52,10 @@ func setup(w, d, sid: String, pos: Vector2) -> void:
 	def = GameData.CAMPS[sid]
 	color = def["color"]
 	position = pos
-	layout = Layout.build(sid, def["entrances"])
+	shaped = world.camp_sections
+	layout = Shapes.build(sid, def["entrances"]) if shaped else Layout.build(sid, def["entrances"])
+	if not shaped:
+		_add_squares()
 	look = LOOKS.get(world.stage.get("decor", "meadow"), LOOKS["meadow"])
 	squat = CreatureArt.skin_c and world.stage.get("decor", "meadow") == "meadow"
 
@@ -96,6 +105,58 @@ func solid_rects() -> Array:
 	return out
 
 
+## A plain camp's squares, for steer() (shaped camps come with them).
+func _add_squares() -> void:
+	var grid := Vector2i((layout["half"] * 2.0 / Layout.TILE).round())
+	var solid := {}
+	for x in grid.x:
+		for y in grid.y:
+			var mid := _cell_center(Vector2i(x, y))
+			if layout["walls"].any(func(wl): return wl["rect"].grow(1.0).has_point(mid)):
+				solid[Vector2i(x, y)] = true
+	layout["grid"] = grid
+	layout["solid"] = solid
+	layout["inner_gates"] = []
+
+
+## Tests: after swapping the layout, takes the new fences (the old ones stay far from everything).
+func obstacles_reset(obstacles) -> void:
+	for r in solid_rects():
+		obstacles.add(r)
+	shut_gates(obstacles)
+
+
+## The inner gates start shut: solid to walkers and shots.
+func shut_gates(obstacles) -> void:
+	gate_ids.clear()
+	for g in layout.get("inner_gates", []):
+		gate_ids.append(obstacles.add(Rect2(g["rect"].position + position, g["rect"].size)))
+
+
+## Nobody left standing: the camp is cleared, or the next gate opens.
+func _check_progress() -> void:
+	if not guards.is_empty() or state == "cleared":
+		return
+	if roster.is_empty():
+		_clear()
+	elif state != "asleep" and roster.all(func(r): return int(r.get("sec", 0)) > open_level):
+		_open_next()
+
+
+func _open_next() -> void:
+	open_level += 1
+	flow.clear()
+	for i in layout["inner_gates"].size():
+		var g: Dictionary = layout["inner_gates"][i]
+		if int(g["level"]) == open_level:
+			world.obstacles.disable(gate_ids[i])
+			world.spawn_effect("ring", position + g["center"], color, 90.0, 0.5)
+	queue_redraw()
+	world.hud.show_banner(Loc.t("%s: a gate opens deeper in.") % title(), "warning")
+	_spawn_waiting()
+	_check_progress()  # (a section that drew no guards opens the next one too)
+
+
 func update(delta: float) -> void:
 	t += delta
 	var d := edge_dist(world.player.position)  # wake, pack and leash count from the walls, not the center
@@ -105,8 +166,8 @@ func update(delta: float) -> void:
 		for g in guards:
 			if not is_instance_valid(g) or g.dead:
 				guards = guards.filter(func(x): return is_instance_valid(x) and not x.dead)
-				if guards.is_empty() and roster.is_empty() and state != "cleared" and not world.boss_defeated:
-					_clear()
+				if not world.boss_defeated:
+					_check_progress()
 				break
 	if frozen:
 		return
@@ -157,6 +218,29 @@ func _roll() -> void:
 		roster.append({"type": world._pick_type(true, t), "elite": true, "chief": false, "hp": 1.0})
 	if def.get("chief", false):
 		roster.append({"type": "", "elite": false, "chief": true, "hp": 1.0})
+	if shaped:
+		_assign_sections()
+
+
+## Ordinary guards are shared out by each section's floor space; the Captain and the Warchief
+## hold the deepest one.
+func _assign_sections() -> void:
+	var sections: Array = layout["sections"]
+	var total := 0
+	for s in sections:
+		total += s.size()
+	var regulars: Array = roster.filter(func(r): return not r["elite"] and not r["chief"])
+	var k := 0
+	var upto := 0
+	for i in sections.size():
+		upto += sections[i].size()
+		var end: int = regulars.size() if i == sections.size() - 1 else roundi(float(regulars.size()) * upto / maxi(1, total))
+		while k < end:
+			regulars[k]["sec"] = i
+			k += 1
+	for r in roster:
+		if r["elite"] or r["chief"]:
+			r["sec"] = sections.size() - 1
 
 
 ## The Warchief's spot: in the yard, between the fire and the banner.
@@ -168,10 +252,27 @@ func chief_home() -> Vector2:
 func _wake() -> void:
 	if not rolled:
 		_roll()
-	var spots: Array = layout["floor"].duplicate()
-	spots.shuffle()
+	state = "idle"
+	_spawn_waiting()
+	_check_progress()
+
+
+## Puts out the guards of every open section (all of them in a camp without sections).
+func _spawn_waiting() -> void:
+	var by_section := {}  # section -> its open spots, shuffled
+	var later: Array = []
 	var i := 0
 	for r in roster:
+		var sec := int(r.get("sec", 0))
+		if sec > open_level:
+			later.append(r)
+			continue
+		if not by_section.has(sec):
+			var own: Array = layout["sections"][sec] if shaped else layout["floor"]
+			var list: Array = (own if not own.is_empty() else layout["floor"]).duplicate()
+			list.shuffle()
+			by_section[sec] = list
+		var spots: Array = by_section[sec]
 		var spot: Vector2 = spots[i % spots.size()] + Vector2(randf_range(-6, 6), randf_range(-6, 6))
 		i += 1
 		var e
@@ -190,14 +291,12 @@ func _wake() -> void:
 			if r["elite"]:
 				e.radius *= float(def.get("captain_size", 1.0))
 		e.camp = self
+		e.set_meta("sec", sec)
 		e.home = spot
 		e.guard_t = randf_range(0.5, 4.0)
 		e.hp = e.max_hp * float(r["hp"])
 		guards.append(e)
-	roster.clear()
-	state = "idle"
-	if guards.is_empty():
-		_clear()
+	roster = later
 
 
 ## Far away and calm: the guards are folded back into the roster (their HP kept) until you return.
@@ -205,7 +304,7 @@ func _pack() -> void:
 	for g in guards:
 		if g.dead:
 			continue
-		roster.append({"type": g.type_id, "elite": g.elite, "chief": "warchief" in g, "hp": g.hp / g.max_hp})
+		roster.append({"type": g.type_id, "elite": g.elite, "chief": "warchief" in g, "hp": g.hp / g.max_hp, "sec": g.get_meta("sec", 0)})
 		g.dead = true
 		g.visible = false
 	guards.clear()
@@ -256,8 +355,7 @@ func on_guard_killed(e) -> void:
 		return
 	if state == "idle" or state == "returning":
 		alert()
-	if guards.is_empty() and roster.is_empty() and state != "cleared":
-		_clear()
+	_check_progress()
 
 
 ## The Warchief fell: the Stronghold is cleared at once and the guards left standing flee
@@ -277,6 +375,10 @@ func _rout() -> void:
 ## Patrol: a nearby open spot (or any, now and then) for an idle guard to stroll to.
 func patrol_point(from: Vector2) -> Vector2:
 	var pts: Array = layout["floor"]
+	if shaped:  # stroll within its own section
+		var own: Array = layout["sections"][mini(int(layout["section_of"].get(_cell(from), 0)), layout["sections"].size() - 1)]
+		if not own.is_empty():
+			pts = own
 	for i in 6:
 		var p: Vector2 = pts.pick_random()
 		if p.distance_to(from) < 130.0 or randf() < 0.15:
@@ -300,90 +402,116 @@ func _clear() -> void:
 	director.on_camp_cleared(self)
 
 
-# --- Steering: how an enemy chasing target gets past the walls ------------------------------------
+# Chasers head straight for the target when nothing is between, else square by square along the
+# shortest way round fences and buildings (a flood from the target's square, kept until a gate opens).
 
-## Where an enemy at e should walk to reach p: p itself, a gate's waypoint or a corner around
-## the camp. Cheap and memoryless; the walls' sliding does the rest.
+const STEPS := [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]
+const MARGIN_CELLS := 2  # squares of open ground round the camp that paths may use
+const BODY := 12.0       # fences count this much wider when looking for a clear line
+
+
+func _cell(v: Vector2) -> Vector2i:
+	var u: Vector2 = (v + layout["half"]) / Layout.TILE
+	return Vector2i(floori(u.x), floori(u.y))
+
+
+func _cell_center(c: Vector2i) -> Vector2:
+	return (Vector2(c) + Vector2(0.5, 0.5)) * Layout.TILE - layout["half"]
+
+
+func _walkable(c: Vector2i) -> bool:
+	var grid: Vector2i = layout["grid"]
+	if c.x < -MARGIN_CELLS or c.y < -MARGIN_CELLS or c.x >= grid.x + MARGIN_CELLS or c.y >= grid.y + MARGIN_CELLS:
+		return false
+	if layout["solid"].has(c):
+		return false
+	var mid := _cell_center(c)
+	for b in layout["buildings"]:
+		if b["rect"].grow(6.0).has_point(mid):
+			return false
+	for g in layout["inner_gates"]:
+		if int(g["level"]) > open_level and g["rect"].grow(Layout.TILE * 0.3).has_point(_cell_center(c)):
+			return false
+	return true
+
+
+func _sight(a: Vector2, b: Vector2) -> bool:
+	for bd in layout["buildings"]:
+		if _segment_hits(a, b, bd["rect"].grow(BODY)):
+			return false
+	for wl in layout["walls"]:
+		if _segment_hits(a, b, wl["rect"].grow(BODY)):
+			return false
+	for g in layout["inner_gates"]:
+		if int(g["level"]) > open_level and _segment_hits(a, b, g["rect"].grow(BODY)):
+			return false
+	return true
+
+
+## The walkable square for a point: its own, else the nearest neighbour it can see.
+func _square_of(v: Vector2) -> Vector2i:
+	var grid: Vector2i = layout["grid"]
+	var c := _cell(v).clamp(Vector2i(-MARGIN_CELLS, -MARGIN_CELLS), grid + Vector2i(MARGIN_CELLS - 1, MARGIN_CELLS - 1))
+	if _walkable(c):
+		return c
+	var best := c
+	var cost := INF
+	for dx in [-1, 0, 1]:
+		for dy in [-1, 0, 1]:
+			var n := c + Vector2i(dx, dy)
+			if not _walkable(n):
+				continue
+			var k := v.distance_to(_cell_center(n)) + (0.0 if _sight(v, _cell_center(n)) else 1000.0)
+			if k < cost:
+				cost = k
+				best = n
+	return best
+
+
+func _flow_to(goal: Vector2i) -> Dictionary:
+	if flow.has(goal):
+		return flow[goal]
+	if flow.size() > 40:
+		flow.clear()
+	var steps := {goal: 0}
+	var queue: Array = [goal]
+	var head := 0
+	while head < queue.size():
+		var c: Vector2i = queue[head]
+		head += 1
+		for d in STEPS:
+			var n: Vector2i = c + d
+			if not steps.has(n) and _walkable(n):
+				steps[n] = int(steps[c]) + 1
+				queue.append(n)
+	flow[goal] = steps
+	return steps
+
+
 func steer(e: Vector2, p: Vector2) -> Vector2:
 	var le := e - position
 	var lp := p - position
-	var inner: Rect2 = layout["inner"]
-	var ein := inner.has_point(le)
-	var pin := inner.has_point(lp)
-	# The target stands in a gateway (within the wall footprint, not yet inside): use that gate.
-	# Treated as plain "outside", every line to it crossed the footprint and chasers ran to a corner.
-	if not pin:
-		for g in layout["gates"]:
-			var gn: Vector2 = g["normal"]
-			var half: float = g["width"] * 0.5
-			var at: Vector2 = lp - g["center"]
-			if absf(at.dot(gn.orthogonal())) > half or absf(at.dot(gn)) > Layout.TILE:
-				continue
-			var from: Vector2 = le - g["center"]
-			if absf(from.dot(gn.orthogonal())) < half and (absf(from.dot(gn)) < Layout.TILE or (from.dot(gn) < 0.0) == ein):
-				return p  # lined up with the gap: walk straight in
-			var mouth: Vector2 = g["inside"] if ein else g["outside"]
-			if le.distance_to(mouth) < 26.0:
-				return p
-			return position + (mouth if ein else _around(le, mouth))
-	if ein and pin:
+	if _sight(le, lp):
 		return p
-	if not ein and not pin:
-		return position + _around(le, lp)
-	# One side in, one out: through the gate that makes the trip shortest.
-	var best = null
-	var best_cost := INF
-	for g in layout["gates"]:
-		var near: Vector2 = g["inside"] if ein else g["outside"]
-		var far: Vector2 = g["outside"] if ein else g["inside"]
-		var cost := le.distance_to(near) + far.distance_to(lp)
-		if cost < best_cost:
-			best_cost = cost
-			best = g
-	if best == null:
-		return p
-	var n: Vector2 = best["normal"]
-	var off: Vector2 = le - best["center"]
-	# Already in the gateway: keep going through it.
-	if absf(off.dot(n.orthogonal())) < best["width"] * 0.5 and absf(off.dot(n)) < Layout.TILE * 1.8:
-		return position + (best["outside"] if ein else best["inside"])
-	var near_pt: Vector2 = best["inside"] if ein else best["outside"]
-	if le.distance_to(near_pt) < 26.0:
-		return position + (best["outside"] if ein else best["inside"])
-	return position + (near_pt if ein else _around(le, near_pt))
-
-
-## Outside the camp heading for lp (camp space): straight there, or via the corner of the
-## footprint that makes the trip shortest when the walls are in the way.
-func _around(le: Vector2, lp: Vector2) -> Vector2:
-	var box: Rect2 = layout["outer"].grow(-Layout.TILE * 0.3)
-	if not _segment_hits(le, lp, box):
-		return lp
-	var g: Rect2 = layout["outer"].grow(46.0)
-	var corners := [g.position, Vector2(g.end.x, g.position.y), g.end, Vector2(g.position.x, g.end.y)]
-	# What is left to walk from each corner: straight if clear, else by way of another corner.
-	# (Counting a straight line through the camp sent chasers to the far corner, to stall there.)
-	var rest: Array = []
-	for c in corners:
-		var left := INF
-		if not _segment_hits(c, lp, box):
-			left = c.distance_to(lp)
-		rest.append(left)
-	for turn in 2:
-		for i in 4:
-			for j in [(i + 1) % 4, (i + 3) % 4]:
-				rest[i] = minf(rest[i], corners[i].distance_to(corners[j]) + rest[j])
-	var best := lp
-	var best_cost := INF
-	for i in 4:
-		var c: Vector2 = corners[i]
-		if le.distance_to(c) < 20.0 or _segment_hits(le, c, box):
-			continue
-		var cost: float = le.distance_to(c) + rest[i]
-		if cost < best_cost:
-			best_cost = cost
-			best = c
-	return best
+	var steps := _flow_to(_square_of(lp))
+	var cur := _square_of(le)
+	if not steps.has(cur):
+		return p  # shut off from the target: press towards it
+	var way := _cell_center(cur)
+	for i in 6:  # look ahead for the farthest square along the way still in plain sight
+		if int(steps[cur]) == 0:
+			return p if le.distance_to(way) < 30.0 else position + way
+		var next := cur
+		for d in STEPS:
+			if int(steps.get(cur + d, 1 << 30)) < int(steps[cur]):
+				next = cur + d
+				break
+		var centre := _cell_center(next)
+		if le.distance_to(way) > 14.0 and not _sight(le, centre):
+			break
+		cur = next
+		way = centre
+	return position + way
 
 
 ## Liang-Barsky: does the segment a-b cross rectangle r?
@@ -429,11 +557,27 @@ func _draw() -> void:
 	var inner: Rect2 = layout["inner"]
 	# Trampled dirt inside the palisade, with darker patches and paths from the gates.
 	var dirt: Color = look["dirt"]
-	draw_rect(inner.grow(6.0), Color(dirt, 1.0 if squat else 0.9))  # the park's walk must not show through
+	var paved: Array = []  # a shaped camp: one patch per open square, reaching the fences
+	if shaped:
+		for cell: Vector2i in layout["open"]:  # out to a fence's line, back to it at an entrance
+			var r := Rect2(_cell_center(cell) - Vector2(Layout.TILE, Layout.TILE) * 0.5, Vector2(Layout.TILE, Layout.TILE))
+			for side in [[SIDE_LEFT, Vector2i.LEFT], [SIDE_TOP, Vector2i.UP], [SIDE_RIGHT, Vector2i.RIGHT], [SIDE_BOTTOM, Vector2i.DOWN]]:
+				var next: Vector2i = cell + side[1]
+				if layout["solid"].has(next):
+					r = r.grow_side(side[0], Layout.TILE * 0.5)
+				elif not layout["open"].has(next):
+					r = r.grow_side(side[0], -Layout.TILE * 0.5)
+			paved.append(r)
+		for r in paved:
+			draw_rect(r, dirt)
+	else:
+		draw_rect(inner.grow(6.0), Color(dirt, 1.0 if squat else 0.9))  # the park's walk must not show through
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(position)
 	for i in mini(int(inner.get_area() / 30000.0), 70):
 		var p := inner.position + Vector2(rng.randf(), rng.randf()) * inner.size
+		if shaped and not paved.any(func(r): return minf(r.size.x, r.size.y) > 80.0 and r.grow(-40.0).has_point(p)):
+			continue
 		draw_circle(p, rng.randf_range(18.0, 52.0), Color(dirt.darkened(0.25), 0.55))
 	for g in layout["gates"]:
 		# straight in from the gate, then across to the fire: an L-shaped trodden path
@@ -441,6 +585,9 @@ func _draw() -> void:
 		var start: Vector2 = g["center"] + n * 22.0
 		var bend: Vector2 = start - n * (start.dot(n))  # level with the camp's center line
 		var path_col := Color(dirt.lightened(0.08), 0.8)
+		if shaped:  # the way to the fire bends round fences, so only the mouth is trodden
+			draw_line(start, start - n * Layout.TILE * 2.0, path_col, 30.0)
+			continue
 		draw_line(start, bend, path_col, 30.0)
 		draw_line(bend, layout["fire"], path_col, 26.0)
 		draw_circle(bend, 15.0, path_col)
@@ -458,13 +605,17 @@ func _draw() -> void:
 		var side: Vector2 = g["normal"].orthogonal() * g["width"] * 0.5
 		items.append([g["center"].y + side.y + 12.0, "gatepost", g["center"] + side])
 		items.append([g["center"].y - side.y + 12.0, "gatepost", g["center"] - side])
+	for gate in layout.get("inner_gates", []):
+		items.append([gate["rect"].end.y, "innergate", gate])
 	items.append([layout["fire"].y + 8.0, "fire", layout["fire"]])
 	items.append([layout["banner"].y + 4.0, "banner", layout["banner"]])
 	items.sort_custom(func(a, b): return a[0] < b[0])
 	for it in items:
-		if squat and CampArt.item(self, it, cleared):
+		if squat and it[1] != "innergate" and CampArt.item(self, it, cleared):
 			continue
 		match it[1]:
+			"innergate":
+				_draw_inner_gate(it[2], cleared, dim)
 			"wall":
 				_draw_wall(it[2], dim)
 			"tent":
@@ -485,6 +636,24 @@ func _draw() -> void:
 				_scaled_at(it[2])
 				_draw_banner_pole(it[2], cleared)
 				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## A gate between two sections: shut and padlocked until its section's guards are dead.
+func _draw_inner_gate(g: Dictionary, cleared: bool, dim: float) -> void:
+	var shut: bool = int(g["level"]) > open_level and not cleared
+	var half: Vector2 = (Vector2.RIGHT if g["horizontal"] else Vector2.DOWN) * Layout.GATE * 0.5
+	var a: Vector2 = g["center"] - half
+	var b: Vector2 = g["center"] + half
+	if squat:
+		CampArt.gate(self, a, b, shut, g["into"], Color(0.66, 0.66, 0.72) if cleared else Color.WHITE)
+		return
+	for post in [a, b]:
+		_draw_stake(post + Vector2(0, 12), 12.0, 40.0, _wood(dim), true)
+	if shut:
+		var r: Rect2 = g["rect"]
+		draw_rect(r.grow_individual(0, 14, 0, 0), _wood(dim).darkened(0.15))
+		draw_rect(r.grow_individual(0, 14, 0, 0), OUTLINE, false, 2.0)
+		draw_rect(Rect2(g["center"] - Vector2(8, 14), Vector2(16, 14)), Color("d4a017"))
 
 
 func _wood(dim: float) -> Color:

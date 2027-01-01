@@ -86,6 +86,7 @@ var props_broken := 0
 var pending_splits: Array = []  # slimes to split next frame (see _spawn_splits)
 var ability_uses := {}  # enemy ability id -> times used this run (for tests and tuning)
 var damage_dealt := 0.0  # all damage the player dealt this run (for tests and tuning)
+var damage_log = null        # balance bot only: {weapon id: damage dealt} when set to a Dictionary
 var dmg_source = null    # the weapon whose code is running now: hits are credited to it
 var elite_kills := 0
 var boss_kills := 0
@@ -135,6 +136,7 @@ var trait_chests_opened := 0
 # Tiered chests (GAME_MODES "tier_chests", scripts/run/chests.gd): chests waiting to open (by
 # source), and the chest window on screen.
 var tier_chests := false
+var camp_sections := false        # GAME_MODES "camp_sections": shaped, gated camps (camps/camp_shapes.gd)
 var chest_queue: Array = []
 var chest_open := false
 var chest_view: Dictionary = {}  # {"stage": "cards" / "currency" / "result", "tier", "source", "rows"}
@@ -151,6 +153,7 @@ func _ready() -> void:
 		game_mode = "standard"
 	mode = GameData.GAME_MODES[game_mode]
 	tier_chests = bool(mode.get("tier_chests", false))
+	camp_sections = bool(mode.get("camp_sections", false))
 	GameData.paths_on = bool(mode.get("weapon_paths", false))  # cleared again in _exit_tree
 	GameData.paths_owner = get_instance_id()
 	stage_id =Meta.selected_stage if Meta.is_stage_unlocked(Meta.selected_stage) else "meadow"
@@ -1666,7 +1669,7 @@ func _show_weapon_reward() -> void:
 	var kind := _weapon_reward_kind()
 	offer = [] if kind == "package" else player.weapon_reward_options(kind, int(weapon_reward_queue[0].get("cards", GameData.WEAPON_REWARD_CARDS)))
 	weapon_reward_queue[0]["bonus"] = offer.is_empty()
-	if offer.is_empty():  # nothing to take (or a chest's hero package): a bonus level-up of Rare or better traits
+	if offer.is_empty():  # nothing to take (or a chest's training): a bonus level-up of Rare or better traits
 		offer = player.bonus_options(GameData.WEAPON_REWARD_CARDS, [], _bonus_floor())
 		if offer.is_empty():  # every generic stat banished: nothing at all
 			weapon_reward_queue.pop_front()
@@ -1702,7 +1705,7 @@ func weapon_reward_text() -> Array:
 	var r: Dictionary = weapon_reward_queue[0] if not weapon_reward_queue.is_empty() else {"kind": "level", "source": ""}
 	var src := Loc.t(String(r["source"]))
 	if r["kind"] == "package":
-		return ["HERO PACKAGE!", "%s chest: a free upgrade, %s or better." % [src, GameData.GENERIC_TIER_NAMES[_bonus_floor()]]]
+		return ["TRAINING!", "%s chest: a free upgrade, %s or better." % [src, GameData.GENERIC_TIER_NAMES[_bonus_floor()]]]
 	if r.get("bonus", false):
 		return [Loc.t("BONUS LEVEL-UP!"), Loc.t("%s reward: no weapon to offer, so every trait is Rare or better.") % src]
 	if r["kind"] == "new":

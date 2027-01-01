@@ -341,7 +341,7 @@ func _process(delta: float) -> void:
 	_update_traits(p)
 	health_globe.ratio = clampf(p.hp / p.max_hp, 0.0, 1.0)
 	health_globe.shield_ratio = clampf(p.shield / p.max_hp, 0.0, 1.0)
-	health_label.text = "%d / %d" % [ceili(maxf(0.0, p.hp)), roundi(p.max_hp)]
+	health_label.text = "%d / %d" % [mini(ceili(maxf(0.0, p.hp)), roundi(p.max_hp)), roundi(p.max_hp)]  # (216.4 max read 217 / 216)
 	shield_label.visible = p.shield > 0.0
 	shield_label.text = Loc.t("+%d shield") % ceili(p.shield)
 	_place_tooltip()

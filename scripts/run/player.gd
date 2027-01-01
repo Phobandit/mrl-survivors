@@ -105,6 +105,7 @@ func _recalc(initial: bool = false) -> void:
 		hp = max_hp
 	elif max_hp > old_max:
 		hp += max_hp - old_max
+	hp = minf(hp, max_hp)  # max can drop when a buff ends (TODO 143)
 
 
 ## Walks (or dashes) by motion; park props and camp walls block it (Test Lab), dodges included.

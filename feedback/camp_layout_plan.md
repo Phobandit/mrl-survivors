@@ -1,6 +1,6 @@
 # Camp shapes and gated sections (TODO 141, 142)
 
-Plan only: nothing is built. Test Lab only when it is.
+Built 2026-12-31 in Test Lab (GAME_MODES `camp_sections`, `scripts/run/camps/camp_shapes.gd`), not played.
 
 ## 141: camps that aren't rectangles
 
@@ -26,8 +26,17 @@ Plan only: nothing is built. Test Lab only when it is.
 - Chasers follow the chain of gates to reach you.
 - Rewards stay at the end.
 
-## Choices
+## Decided
 
-1. Right-angle shapes first (suggested), or slanted walls from the start?
-2. Which camps get sections: Garrison 2 and Stronghold 3 (suggested), or Strongholds only?
-3. Trigger: kill the section's guards (suggested), kill a key-holder, or hold / break something?
+Right-angle shapes first; Garrisons in 2 sections and Strongholds in 3; a gate opens when its
+section's guards are dead.
+
+## To check while playing
+
+- Whether a section's fight is big enough (guards are shared out by floor space).
+- Whether the Garrison keep, with the Captain and a few guards, feels worth the gate.
+- Whether enemies still snag anywhere inside a camp.
+
+## Later
+
+Slanted walls (new collision and chasing).

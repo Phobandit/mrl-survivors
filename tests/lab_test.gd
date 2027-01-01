@@ -130,9 +130,10 @@ func _clear_camp(w, sid: String):
 	var c = w.camps.spawn_camp(sid, w.player.position + Vector2(0, 16000))
 	w.player.position = c.position + Vector2(0, c.layout["half"].y + 700.0)
 	await _frames(3)
-	for e in c.guards.duplicate():
-		e.take_damage(e.hp + 10.0, Vector2.ZERO, false)
-	await _frames(2)
+	for section in 3:  # a sectioned camp brings out the next guards as each gate opens
+		for e in c.guards.duplicate():
+			e.take_damage(e.hp + 10.0, Vector2.ZERO, false)
+		await _frames(2)
 	return c
 
 

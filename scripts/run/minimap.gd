@@ -259,6 +259,10 @@ func _draw_camp(c, font: Font, pulse: float) -> void:
 	for wl in c.layout["walls"]:
 		var wr: Rect2 = wl["rect"]
 		draw_rect(Rect2(center + wr.position * map_scale, (wr.size * map_scale).max(Vector2(2, 2))), col)
+	for g in c.layout.get("inner_gates", []):
+		if int(g["level"]) > c.open_level and not cleared:
+			var gr: Rect2 = g["rect"]
+			draw_rect(Rect2(center + gr.position * map_scale, (gr.size * map_scale).max(Vector2(2, 2))), Color("ffd36b"))
 	for b in c.layout["buildings"]:
 		var br: Rect2 = b["rect"]
 		draw_rect(Rect2(center + br.position * map_scale, (br.size * map_scale).max(Vector2(1.5, 1.5))), Color(col, 0.55))

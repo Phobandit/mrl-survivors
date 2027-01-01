@@ -7,6 +7,7 @@ const World = preload("res://scripts/run/world.gd")
 const DebugMenu = preload("res://scripts/ui/debug_menu.gd")
 const PcScreen = preload("res://scripts/ui/pc/pc_screen.gd")
 const FeedbackNotes = preload("res://scripts/dev/feedback_notes.gd")
+const BotRun = preload("res://scripts/dev/bot_run.gd")
 
 var current: Node
 var debug_menu: CanvasLayer = null
@@ -123,6 +124,13 @@ func start_run() -> void:
 	w.game_mode = game_mode
 	_swap(w)
 	Tutorial.notify("run_started")
+
+
+## Test Lab's Bot Run button: a run the balance bot plays, to watch. Nothing from it is saved.
+func start_bot_run() -> void:
+	var bot_run := BotRun.new()
+	bot_run.main = self
+	add_child(bot_run)
 
 
 func _setup_input() -> void:

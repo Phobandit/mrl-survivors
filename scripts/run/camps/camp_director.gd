@@ -6,6 +6,7 @@ extends Node
 
 const CampScript = preload("res://scripts/run/camps/camp.gd")
 const Layout = preload("res://scripts/run/camps/camp_layout.gd")
+const Shapes = preload("res://scripts/run/camps/camp_shapes.gd")
 const Obstacles = preload("res://scripts/run/camps/obstacles.gd")
 const LOOK_CELL := 512.0
 const LOOK_PAD := 260.0  # enemies this close to a camp's footprint steer around / through it
@@ -17,7 +18,9 @@ var lookup := {}  # Vector2i (LOOK_CELL) -> camps whose footprint (+ LOOK_PAD) t
 
 
 ## Footprint radius of a size's template (the same at any rotation).
-static func template_radius(sid: String) -> float:
+func template_radius(sid: String) -> float:
+	if world.camp_sections:
+		return Shapes.radius(sid)
 	var rows: Array = Layout.TEMPLATES[sid]
 	return (Vector2(rows[0].length(), rows.size()) * Layout.TILE * 0.5).length()
 
@@ -89,6 +92,7 @@ func spawn_camp(sid: String, pos: Vector2, placed = null):
 		placed.append([pos, c.radius()])
 	for r in c.solid_rects():
 		obstacles.add(r)
+	c.shut_gates(obstacles)
 	var g: Rect2 = c.outer_rect().grow(LOOK_PAD)
 	for x in range(floori(g.position.x / LOOK_CELL), floori(g.end.x / LOOK_CELL) + 1):
 		for y in range(floori(g.position.y / LOOK_CELL), floori(g.end.y / LOOK_CELL) + 1):
@@ -163,9 +167,10 @@ func clear_nearest() -> void:
 		return
 	if best.state == "asleep":
 		best._wake()
-	for g in best.guards.duplicate():
-		if is_instance_valid(g) and not g.dead:
-			g.take_damage(g.hp + 1.0, Vector2.ZERO, false)
+	for section in 3:  # (a sectioned camp brings out the next guards as each gate opens)
+		for g in best.guards.duplicate():
+			if is_instance_valid(g) and not g.dead:
+				g.take_damage(g.hp + 1.0, Vector2.ZERO, false)
 
 
 ## {size: [cleared, total]} for the results screen.

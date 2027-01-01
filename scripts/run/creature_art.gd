@@ -227,6 +227,8 @@ static func baked_shadow(ci: CanvasItem, c: Vector2, r: float) -> bool:
 	return true
 
 
+static var _sprites := {}  # path -> Texture2D (null: no such file)
+
 ## The hand-made sprite for an enemy type, or null to keep its vector art. An enemy opts in with
 ## "sprite_override": "res://assets/enemies/<id>.png" in GameData.ENEMIES. The sprite is fitted
 ## into the same box the vector creature occupies (_extent), bottom-aligned, so hit radius,
@@ -235,9 +237,13 @@ static func sprite_override(type_id: String) -> Texture2D:
 	var path: String = GameData.ENEMIES.get(type_id, {}).get("sprite_override", "")
 	if not skin_c:  # (sprites are for the terminal-skin look, Test Lab, until they replace the vector art everywhere)
 		return null
-	if path == "" or not ResourceLoader.exists(path):
+	if path == "":
 		return null
-	return load(path) as Texture2D
+	# Kept: enemies ask on every redraw, and a texture nobody holds is read from disk again each
+	# time (the stutter of TODO 145).
+	if not _sprites.has(path):
+		_sprites[path] = load(path) if ResourceLoader.exists(path) else null
+	return _sprites[path]
 
 
 ## Draws tex into the creature's extent box around the origin: as large as fits, aspect kept,

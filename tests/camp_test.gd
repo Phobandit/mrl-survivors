@@ -81,6 +81,8 @@ func _run() -> void:
 	await _trait_milestones()
 	await _vault()
 	await _gateway()
+	await _behind_buildings()
+	await _sections()
 	print("CAMP TEST RESULT: %s" % ("PASS" if failures.is_empty() else "FAIL (%d)" % failures.size()))
 	for f in failures:
 		print("  - " + f)
@@ -923,3 +925,104 @@ func _gateway() -> void:
 			if at.distance_to(target) >= 30.0:
 				bad.append([g["normal"], k, at - target])
 	_check(bad.is_empty(), "chasers reach a player standing in a gateway (%d stuck: %s)" % [bad.size(), str(bad.slice(0, 3))])
+
+
+## TODO 141 / 142: every shaped template is walkable, deeper sections are shut until the guards
+## before them are dead, and chasers find their way through.
+func _sections() -> void:
+	var w = await _start("test", 12)
+	_check(w.camp_sections, "the Test Lab builds shaped camps")
+	var Shapes = load("res://scripts/run/camps/camp_shapes.gd")
+	var want := {"small": 1, "medium": 2, "large": 3}
+	var n := 0
+	for sid in want:
+		for pick in Shapes.TEMPLATES[sid].size():
+			for turn in 3:
+				var first: int = w.obstacles.rects.size()
+				var c = w.camps.spawn_camp(sid, Vector2(40000 + 4000 * n, 40000))
+				n += 1
+				c.frozen = true
+				var L: Dictionary = Shapes.build(sid, [3, 4], pick)
+				c.layout = L  # this exact template
+				for i in range(first, w.obstacles.rects.size()):  # drop the random layout's fences
+					w.obstacles.disable(i)
+				c.obstacles_reset(w.obstacles)
+				_check(L["sections"].size() == want[sid] and L["sections"].all(func(s): return s.size() >= 4),
+					"%s %d: %d sections with room for guards (%s)" % [sid, pick, want[sid], str(L["sections"].map(func(s): return s.size()))])
+				for level in want[sid]:
+					c.open_level = level
+					c.flow.clear()
+					var lost := 0
+					var shut := 0
+					for gate in L["gates"]:
+						var from: Vector2 = c.position + gate["outside"]
+						for sec in want[sid]:
+							var list: Array = L["sections"][sec]
+							var goal: Vector2 = c.position + list[(turn * 7) % list.size()]
+							var at := from
+							for step in 900:
+								var way: Vector2 = c.steer(at, goal)
+								at = w.obstacles.resolve(at + at.direction_to(way) * 7.0, 13.0)
+								if at.distance_to(goal) < 45.0:
+									break
+							var got := at.distance_to(goal) < 45.0
+							if sec <= level and not got:
+								lost += 1
+							elif sec > level and got:
+								shut += 1
+					_check(lost == 0 and shut == 0, "%s %d, open to %d: chasers reach open sections only (%d lost, %d leaked)" % [sid, pick, level, lost, shut])
+					if level + 1 < want[sid]:
+						for i in L["inner_gates"].size():
+							if int(L["inner_gates"][i]["level"]) == level + 1:
+								w.obstacles.disable(c.gate_ids[i])
+	# Guards: one section at a time
+	var g = w.camps.spawn_camp("large", w.player.position + Vector2(0, 16000))
+	w.player.position = g.position + Vector2(0, g.layout["half"].y + 700.0)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var total: int = g.guards.size() + g.roster.size()
+	_check(g.open_level == 0 and g.guards.size() > 0 and g.roster.size() > 0, "a Stronghold puts out its yard guards first (%d of %d)" % [g.guards.size(), total])
+	for section in 3:
+		var before: int = g.open_level
+		for e in g.guards.duplicate():
+			e.take_damage(e.hp + 1e6, Vector2.ZERO, false)
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		if section < 2:
+			_check(g.open_level == before + 1 and g.guards.size() > 0, "gate %d opens when its guards die, and the next ones come out" % (section + 1))
+	_check(g.is_cleared(), "killing the last section clears the camp")
+
+
+## TODO 144: a hero on one side of a hut, tent or crate stack doesn't leave chasers pressed
+## against the other; in plain and shaped camps, inside and from outside.
+func _behind_buildings() -> void:
+	for mode in ["standard", "test"]:
+		var w = await _start(mode, 31)
+		var tried := 0
+		var bad := []
+		for i in 8:
+			var sid: String = ["small", "medium", "large"][i % 3]
+			var c = w.camps.spawn_camp(sid, Vector2(60000 + 4000 * i, 60000))
+			c.frozen = true
+			c.open_level = 2
+			for id in c.gate_ids:
+				w.obstacles.disable(id)
+			for b in c.layout["buildings"]:
+				var r: Rect2 = b["rect"]
+				for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+					for rad in [13.0, 18.0]:
+						var reach: float = absf((r.size * d).x + (r.size * d).y) * 0.5
+						var goal: Vector2 = c.position + r.get_center() + d * (reach + 34.0)
+						var at: Vector2 = c.position + r.get_center() - d * (reach + 40.0)
+						if w.obstacles.blocked(goal, rad) or w.obstacles.blocked(at, rad):
+							continue  # no room on that side
+						tried += 1
+						for step in 600:
+							var way: Vector2 = w.camps.steer(at, goal)
+							at = w.obstacles.resolve(at + at.direction_to(way) * 6.0, rad)
+							if at.distance_to(goal) < 40.0:
+								break
+						if at.distance_to(goal) >= 40.0:
+							bad.append([sid, b["kind"], d, rad])
+		_check(bad.is_empty() and tried > 50, "%s camps: chasers walk round buildings (%d of %d stuck: %s)" % [mode, bad.size(), tried, str(bad.slice(0, 4))])

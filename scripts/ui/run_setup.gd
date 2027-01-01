@@ -15,6 +15,7 @@ const Portrait = preload("res://scripts/ui/hero_portrait.gd")
 
 var main
 var start_button: Button  # Start Run (on the stage page)
+var bot_button: Button    # Bot Run, beside it (Test Lab only)
 var next_button: Button   # Next (on the hero page): goes to the stage page
 var back_button: Button   # Back (on the stage page): returns to the hero page
 var hero_body: Control    # the hero page: hero, traits and consumables
@@ -99,6 +100,20 @@ func _ready() -> void:
 	start_button.visible = false
 	add_child(start_button)
 	Tutorial.tag(start_button, "start_run")
+	if main.game_mode == "test":  # watch the balance bot play instead
+		bot_button = UI.button("Bot Run", 22, Color("7a4fb5"))
+		bot_button.tooltip_text = "Watch the bot play this hero and stage. Nothing from the run is saved."
+		bot_button.anchor_left = 1
+		bot_button.anchor_right = 1
+		bot_button.anchor_top = 1
+		bot_button.anchor_bottom = 1
+		bot_button.offset_left = -500
+		bot_button.offset_right = -316
+		bot_button.offset_top = -76
+		bot_button.offset_bottom = -20
+		bot_button.pressed.connect(func(): main.start_bot_run())
+		bot_button.visible = false
+		add_child(bot_button)
 	# Next: the hero page's way forward, in the same corner (the tutorial's "Start Run" step
 	# points at whichever of the two is showing)
 	next_button = UI.button("Next", 26, Color("3a6fd8"))
@@ -151,6 +166,8 @@ func show_stage_page() -> void:
 	next_button.visible = false
 	exit_button.visible = false
 	start_button.visible = true
+	if bot_button != null:
+		bot_button.visible = true
 	back_button.visible = true
 	stage_hero_label.text = Loc.t("Playing as %s") % GameData.HEROES[Meta.selected_hero]["name"]
 	_style_stages()
@@ -167,6 +184,8 @@ func show_hero_page() -> void:
 	next_button.visible = true
 	exit_button.visible = true
 	start_button.visible = false
+	if bot_button != null:
+		bot_button.visible = false
 	back_button.visible = false
 	next_button.call_deferred("grab_focus")
 

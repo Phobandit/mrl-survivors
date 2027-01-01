@@ -1434,7 +1434,7 @@ var GAME_MODES := {
 		"pack_spawns": true, "rizzi_payday": true},  # merged from the Test Lab on 9 Dec 2026
 	"test": {"name": "Test Lab", "title": "TEST LAB", "color": Color("5fe08a"),
 		"desc": "Testing: events are planned at the start of a run (3-4 sites on the map, each waking in a time window), and enemies arrive in packs.",
-		"camps": true, "minimap": true, "pack_spawns": true, "rizzi_payday": true, "ui_c": true, "weapon_paths": true, "tier_chests": true},
+		"camps": true, "minimap": true, "pack_spawns": true, "rizzi_payday": true, "ui_c": true, "weapon_paths": true, "tier_chests": true, "camp_sections": true},
 }
 
 # --- Enemy camps (GAME_MODES "camps": both modes) --------------------------------------------
