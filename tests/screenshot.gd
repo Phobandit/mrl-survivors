@@ -249,7 +249,8 @@ func _ready() -> void:
 				d.set_process(false)
 			if page == "boot":
 				main.current.page.set_process(false)  # hold the boot screen
-				main.current.page._bar.value = 0.6
+				main.current.page._t = 1.1
+				main.current.page.queue_redraw()
 			await get_tree().process_frame
 			if "tasks" in args:  # tasks: Quests and Parley open first, then minimized by the page's window (taskbar buttons)
 				for app in load("res://scripts/ui/pc/pc_apps.gd").APPS:

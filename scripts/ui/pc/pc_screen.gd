@@ -1,11 +1,12 @@
 extends Control
-## The PC (Main.show_pc), where the game starts: disclaimer -> boot -> Select User -> desktop, as one screen
+## The PC (Main.show_pc), where the game starts: disclaimer -> boot -> boot log -> Select User -> desktop, as one screen
 ## that swaps its own page. Desktop icons open other screens through Main (pc_apps.gd); those
 ## screens come back with Main.show_pc("desktop"), which skips the boot and login while a user
 ## is logged in. Log Off returns to Select User; Shut Down (desktop or Select User) quits.
 
 const Disclaimer = preload("res://scripts/ui/pc/pc_disclaimer.gd")
 const Boot = preload("res://scripts/ui/pc/pc_boot.gd")
+const BootLog = preload("res://scripts/ui/pc/pc_boot_log.gd")
 const Login = preload("res://scripts/ui/pc/pc_login.gd")
 const Desktop = preload("res://scripts/ui/pc/pc_desktop.gd")
 const Apps = preload("res://scripts/ui/pc/pc_apps.gd")
@@ -16,7 +17,7 @@ const MonitorFrame = preload("res://scripts/ui/bedroom/monitor_frame.gd")
 
 var main
 var stage := "boot"  # where to start: "disclaimer", "boot", "login" or "desktop"
-var page: Control = null  # the shown page (disclaimer, boot, login or desktop)
+var page: Control = null  # the shown page (disclaimer, boot, boot log, login or desktop)
 var frame: Control = null    # the bedroom and its monitor, behind and around the pages
 
 
@@ -56,6 +57,12 @@ func show_disclaimer() -> void:
 
 func show_boot() -> void:
 	var b := Boot.new()
+	b.finished.connect(show_boot_log)
+	_set_page(b)
+
+
+func show_boot_log() -> void:
+	var b := BootLog.new()
 	b.finished.connect(show_login)
 	_set_page(b)
 
