@@ -8,12 +8,15 @@ const DebugMenu = preload("res://scripts/ui/debug_menu.gd")
 const PcScreen = preload("res://scripts/ui/pc/pc_screen.gd")
 const FeedbackNotes = preload("res://scripts/dev/feedback_notes.gd")
 const BotRun = preload("res://scripts/dev/bot_run.gd")
+const Bedroom = preload("res://scripts/ui/bedroom/bedroom_screen.gd")
 
 var current: Node
 var debug_menu: CanvasLayer = null
 var feedback: CanvasLayer = null  # dev feedback notes (F5), debug builds only
 var no_quit := false  # tests: quit_game() only emits quit_requested
 var game_mode := "standard"  # GameData.GAME_MODES id: which program runs start from
+
+var bedroom_hub := false  # Test Lab: the bedroom was opened, so the desktop offers a way back
 
 signal quit_requested
 
@@ -124,6 +127,14 @@ func start_run() -> void:
 	w.game_mode = game_mode
 	_swap(w)
 	Tutorial.notify("run_started")
+
+
+## Test Lab: the bedroom menu (TODO 151). from "pc" pulls the camera back from the monitors.
+func show_bedroom(from: String = "room") -> void:
+	bedroom_hub = true
+	var room := Bedroom.new()
+	room.from = from
+	_swap(room)
 
 
 ## Test Lab's Bot Run button: a run the balance bot plays, to watch. Nothing from it is saved.
